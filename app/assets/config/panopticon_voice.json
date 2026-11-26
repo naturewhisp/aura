@@ -4,7 +4,8 @@
   "base_speed": 1.0,
   "sentence_pause_ms": 300,
   "alert_rules": [
-    { "min_alert": 70, "speed_factor": 1.06, "pause_factor": 0.6 }
+    { "min_alert": 50, "speed_factor": 1.07, "pause_factor": 0.8 },
+    { "min_alert": 70, "speed_factor": 1.15, "pause_factor": 0.6 }
   ],
   "effects": {
     "highpass_hz": 140,

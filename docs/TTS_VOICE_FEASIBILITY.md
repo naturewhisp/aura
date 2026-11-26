@@ -710,3 +710,9 @@ allerta 0 → 25 → 56 → 87, sconfitta per blocco del sistema.
 - L'accelerazione del 6% non si distingue dalla variabilità tra battute (71–73 ms per lettera): con questi valori la
   voce di fatto **non cambia ritmo**, solo le pause. Da decidere se rendere la regola più marcata.
 - L'utente ha segnalato «qualsiàsi»: aggiunto «qualsìasi» al lessico (15 trascrizioni della fixture corrette).
+
+### 12.10 Regole di allerta più marcate
+
+Su richiesta dell'utente, il profilo di PANOPTICON ha ora due gradini: da allerta 50 velocità 1,07 e pause ×0,8; da
+allerta 70 velocità 1,15 e pause ×0,6. Sulla stessa battuta la voce dura 8,1 s, 7,7 s e 7,3 s (−5% e −10%), pause
+escluse. Non ancora ascoltato in gioco.

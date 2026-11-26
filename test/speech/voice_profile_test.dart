@@ -42,7 +42,7 @@ void main() {
       expect(p.identityId, 'panopticon');
       expect(p.voiceFile, 'im_nicola.bin');
       expect(p.effects.echoDelaysMs, [45, 90]);
-      expect(p.alertRules.single.minAlert, 70);
+      expect(p.alertRules.map((r) => r.minAlert), [50, 70]);
     });
 
     test('rifiuta chiavi sconosciute, valori fuori intervallo e percorsi', () {
@@ -90,7 +90,10 @@ void main() {
       final alarm = VoiceDirector.direct(profile, _cue(alert: 85));
       expect(calm.request.speed, 1.0);
       expect(calm.pause, const Duration(milliseconds: 300));
-      expect(alarm.request.speed, closeTo(1.06, 1e-9));
+      expect(alarm.request.speed, closeTo(1.15, 1e-9));
+      final tense = VoiceDirector.direct(profile, _cue(alert: 55));
+      expect(tense.request.speed, closeTo(1.07, 1e-9));
+      expect(tense.pause, const Duration(milliseconds: 240));
       expect(alarm.pause, const Duration(milliseconds: 180));
       expect(VoiceDirector.direct(profile, null).request.speed, 1.0);
     });

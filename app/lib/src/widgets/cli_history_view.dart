@@ -1,7 +1,9 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/rendering.dart';
 import 'package:aura_core/aura_core.dart';
+import '../speech/voice_service.dart';
 
 /// Widget che visualizza la cronologia dei messaggi scambiati tra l'utente e PANOPTICON.
 ///
@@ -20,6 +22,10 @@ class CLIHistoryView extends StatefulWidget {
   /// Lista dei log intermedi di caricamento dell'inferenza generati durante il turno corrente.
   final List<String> loadingLogs;
 
+  /// Avanzamento della voce sintetica: se una nuova battuta è in corso di
+  /// pronuncia, il testo la segue invece della macchina da scrivere.
+  final ValueListenable<VoiceReveal?>? voiceReveal;
+
   /// Costruisce una vista della cronologia [CLIHistoryView].
   const CLIHistoryView({
     super.key,
@@ -27,6 +33,7 @@ class CLIHistoryView extends StatefulWidget {
     required this.isLoading,
     required this.currentLoadingMessage,
     required this.loadingLogs,
+    this.voiceReveal,
   });
 
   @override
@@ -42,6 +49,10 @@ class _CLIHistoryViewState extends State<CLIHistoryView> {
   Timer? _typewriterTimer;
   int _charIndex = 0;
   String _lastTypewrittenMessageId = "";
+
+  /// Messaggio che segue la voce: testo completo e posizione della battuta pronunciata.
+  String? _voiceContent;
+  int _voiceOffset = 0;
 
   /// Flag che indica se lo scroll automatico è attivo.
   /// Disattivato quando l'utente scorre manualmente verso l'alto,
@@ -77,13 +88,19 @@ class _CLIHistoryViewState extends State<CLIHistoryView> {
   @override
   void didUpdateWidget(covariant CLIHistoryView oldWidget) {
     super.didUpdateWidget(oldWidget);
+    if (_voiceContent != null && oldWidget.voiceReveal != widget.voiceReveal) {
+      oldWidget.voiceReveal?.removeListener(_onVoiceReveal);
+      widget.voiceReveal?.addListener(_onVoiceReveal);
+    }
 
     // Avvia l'effetto macchina da scrivere solo se c'è un nuovo messaggio dell'IA
     if (widget.history.isNotEmpty) {
       final lastMsg = widget.history.last;
       final messageKey = "${widget.history.length}_${lastMsg.content.hashCode}";
       if (lastMsg.role == 'model' && messageKey != _lastTypewrittenMessageId) {
-        _startTypewriter(lastMsg.content, messageKey);
+        if (!_startVoiceSync(lastMsg.content, messageKey)) {
+          _startTypewriter(lastMsg.content, messageKey);
+        }
       }
     }
 
@@ -111,7 +128,57 @@ class _CLIHistoryViewState extends State<CLIHistoryView> {
     _scrollController.removeListener(_onScrollChanged);
     _scrollController.dispose();
     _typewriterTimer?.cancel();
+    _stopVoiceSync();
     super.dispose();
+  }
+
+  /// Fa seguire alla battuta [content] l'avanzamento della voce, se la voce la sta
+  /// pronunciando. Restituisce false se il testo deve usare la macchina da scrivere.
+  bool _startVoiceSync(String content, String messageId) {
+    _stopVoiceSync();
+    final reveal = widget.voiceReveal?.value;
+    if (reveal == null || reveal.done || reveal.line.isEmpty) return false;
+    final offset = content.indexOf(reveal.line);
+    if (offset < 0) return false;
+    _typewriterTimer?.cancel();
+    _lastTypewrittenMessageId = messageId;
+    _voiceContent = content;
+    _voiceOffset = offset;
+    widget.voiceReveal!.addListener(_onVoiceReveal);
+    _applyVoiceReveal(reveal);
+    return true;
+  }
+
+  void _onVoiceReveal() {
+    if (!mounted) return;
+    final reveal = widget.voiceReveal?.value;
+    final content = _voiceContent;
+    if (content == null) return;
+    // Una battuta diversa o conclusa: il testo va mostrato tutto.
+    if (reveal == null ||
+        reveal.done ||
+        content.indexOf(reveal.line) != _voiceOffset) {
+      setState(() => _typedText = content);
+      _stopVoiceSync();
+      _scheduleScrollToBottom();
+      return;
+    }
+    _applyVoiceReveal(reveal);
+  }
+
+  void _applyVoiceReveal(VoiceReveal reveal) {
+    final content = _voiceContent!;
+    final end = (_voiceOffset + reveal.revealed).clamp(0, content.length);
+    final next = content.substring(0, end);
+    if (next == _typedText) return;
+    setState(() => _typedText = next);
+    _scheduleScrollToBottom();
+  }
+
+  void _stopVoiceSync() {
+    if (_voiceContent == null) return;
+    widget.voiceReveal?.removeListener(_onVoiceReveal);
+    _voiceContent = null;
   }
 
   /// Listener sullo scroll: aggiorna il flag in base alla posizione dell'utente.
@@ -131,6 +198,7 @@ class _CLIHistoryViewState extends State<CLIHistoryView> {
   /// Avvia l'effetto macchina da scrivere per stampare il testo carattere per carattere.
   void _startTypewriter(String text, String messageId) {
     _typewriterTimer?.cancel();
+    _stopVoiceSync();
     _lastTypewrittenMessageId = messageId;
     _typedText = "";
     _charIndex = 0;

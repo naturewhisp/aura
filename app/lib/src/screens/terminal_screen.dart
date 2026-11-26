@@ -353,6 +353,8 @@ class _TerminalScreenState extends State<TerminalScreen>
                                                   .notifier.currentStepMessage,
                                               loadingLogs:
                                                   widget.notifier.loadingLogs,
+                                              voiceReveal: widget.notifier
+                                                  .voiceService?.reveal,
                                             );
                                   // Velo di leggibilità solo sulla colonna del
                                   // testo: dashboard e margini restano trasparenti

@@ -181,6 +181,42 @@ void main() {
     expect(ducking.last, isFalse);
   });
 
+  test('avanzamento: sincrono in partenza, per blocchi, concluso alla fine',
+      () async {
+    playback.holdPlayback = true;
+    final v = service();
+    const line = 'Primo blocco. Secondo blocco.';
+    final speaking = v.speak(line);
+    expect(v.reveal.value?.line, line,
+        reason: 'impostato prima del primo await');
+    expect(v.reveal.value?.done, isFalse);
+    await pumpEventQueue();
+    expect(v.reveal.value?.revealed, lessThan('Primo blocco.'.length + 1));
+    playback.current?.complete();
+    await pumpEventQueue();
+    expect(v.reveal.value?.revealed,
+        greaterThanOrEqualTo('Primo blocco. '.length));
+    playback.current?.complete();
+    await speaking;
+    expect(v.reveal.value?.done, isTrue);
+    expect(v.reveal.value?.revealed, line.length);
+  });
+
+  test('voce non consentita o interrotta: avanzamento concluso', () async {
+    playback.holdPlayback = true;
+    final v = service();
+    final speaking = v.speak('Uno. Due.');
+    await pumpEventQueue();
+    await v.stop();
+    await speaking;
+    expect(v.reveal.value?.done, isTrue);
+    allowed = false;
+    await v.speak('Tre.');
+    expect(v.reveal.value?.done, isTrue);
+    expect(v.reveal.value?.line, 'Uno. Due.',
+        reason: 'nessuna nuova battuta pubblicata');
+  });
+
   test('rilascio single-flight di motore e riproduzione', () async {
     final v = service();
     final d1 = v.dispose();

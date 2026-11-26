@@ -114,6 +114,22 @@ class VoiceAssetLocation {
   }
 }
 
+/// Avanzamento della battuta pronunciata, per sincronizzare il testo a schermo.
+@immutable
+class VoiceReveal {
+  const VoiceReveal(
+      {required this.line, required this.revealed, required this.done});
+
+  /// Testo della battuta passato a [VoiceService.speak].
+  final String line;
+
+  /// Caratteri di [line] già pronunciati (o in corso di pronuncia).
+  final int revealed;
+
+  /// Vero quando la battuta è finita, interrotta o fallita: il testo va mostrato tutto.
+  final bool done;
+}
+
 /// Fa parlare l'IA: pianifica, sintetizza, applica gli effetti e riproduce le battute.
 ///
 /// Ogni nuova battuta interrompe la precedente. La sintesi del blocco successivo
@@ -147,6 +163,15 @@ class VoiceService {
   /// Stato corrente della voce.
   final ValueNotifier<VoiceStatus> status;
 
+  /// Avanzamento della battuta in corso; null finché la voce non ha mai parlato.
+  ///
+  /// Viene impostato in modo **sincrono** all'inizio di [speak], prima che la vista
+  /// della chat riceva il nuovo messaggio, così la vista sa già che deve seguirla.
+  final ValueNotifier<VoiceReveal?> reveal = ValueNotifier(null);
+
+  /// Intervallo di aggiornamento dell'avanzamento durante un blocco.
+  static const Duration revealTick = Duration(milliseconds: 40);
+
   int _generation = 0;
   bool _ducked = false;
   bool _disposed = false;
@@ -159,23 +184,32 @@ class VoiceService {
   /// Completa quando la battuta è finita, interrotta o scartata; non lancia mai.
   Future<void> speak(String displayText, {ActorCue? cue}) async {
     final generation = ++_generation;
+    final chunks = _disposed || !isAvailable || !_isAllowed()
+        ? const <SpeechChunk>[]
+        : _planner.plan(displayText);
+    if (chunks.isEmpty) {
+      // Nessuna voce per questa battuta: chiude l'eventuale precedente e la ferma.
+      _finishReveal();
+      if (!_disposed) await _playback.stop();
+      return;
+    }
+    // Sincrono: la vista della chat lo legge quando riceve il nuovo messaggio.
+    reveal.value = VoiceReveal(line: displayText, revealed: 0, done: false);
     await _playback.stop();
-    if (_disposed || !isAvailable || !_isAllowed()) return;
     try {
       await _engine.initialize();
     } on SpeechEngineException catch (e) {
       debugPrint('[VOICE] Voce non disponibile (${e.code.name}): ${e.message}');
       status.value = VoiceStatus.unavailable;
+      if (generation == _generation) _finishReveal();
       return;
     }
     if (generation != _generation) return;
 
-    final chunks = _planner.plan(displayText);
-    if (chunks.isEmpty) return;
     final direction = VoiceDirector.direct(_profile, cue);
     // Non lancia mai: un errore o un'interruzione restituiscono null, così una sintesi
     // anticipata rimasta senza ascoltatori non produce errori asincroni non gestiti.
-    Future<Uint8List?> render(int i) async {
+    Future<({Uint8List wav, Duration speech})?> render(int i) async {
       try {
         final audio =
             await _engine.synthesize(chunks[i].phonemes, direction.request);
@@ -186,8 +220,11 @@ class VoiceService {
             : direction.pause.inMicroseconds * shaped.sampleRate ~/ 1000000;
         final padded = Float32List(shaped.samples.length + pauseSamples)
           ..setAll(0, shaped.samples);
-        return encodePcm16Wav(
-            SpeechAudio(samples: padded, sampleRate: shaped.sampleRate));
+        return (
+          wav: encodePcm16Wav(
+              SpeechAudio(samples: padded, sampleRate: shaped.sampleRate)),
+          speech: audio.duration,
+        );
       } on SpeechEngineException catch (e) {
         debugPrint('[VOICE] Sintesi interrotta (${e.code.name}): ${e.message}');
         return null;
@@ -197,30 +234,67 @@ class VoiceService {
       }
     }
 
+    Timer? ticker;
     try {
       var next = render(0);
       for (var i = 0; i < chunks.length; i++) {
-        final wav = await next;
-        if (wav == null || generation != _generation || !_isAllowed()) break;
+        final rendered = await next;
+        if (rendered == null || generation != _generation || !_isAllowed()) {
+          break;
+        }
         if (i + 1 < chunks.length) next = render(i + 1);
         status.value = VoiceStatus.speaking;
         await _duck(true);
-        await _playback.play(wav);
         if (generation != _generation) break;
+        // Il testo del blocco scorre alla velocità della voce: proporzionale al
+        // tempo trascorso sulla durata della sola voce (pausa esclusa).
+        final span = chunks[i].span;
+        final clock = Stopwatch()..start();
+        void update() {
+          if (generation != _generation) return;
+          final f = rendered.speech.inMicroseconds == 0
+              ? 1.0
+              : (clock.elapsedMicroseconds / rendered.speech.inMicroseconds)
+                  .clamp(0.0, 1.0)
+                  .toDouble();
+          final at = span.start + ((span.end - span.start) * f).floor();
+          reveal.value =
+              VoiceReveal(line: displayText, revealed: at, done: false);
+        }
+
+        update();
+        ticker = Timer.periodic(revealTick, (_) => update());
+        await _playback.play(rendered.wav);
+        ticker.cancel();
+        if (generation != _generation) break;
+        reveal.value =
+            VoiceReveal(line: displayText, revealed: span.end, done: false);
       }
     } catch (_) {
       debugPrint('[VOICE] Riproduzione della voce non riuscita.');
     } finally {
+      ticker?.cancel();
       if (generation == _generation) {
+        _finishReveal();
         await _duck(false);
         if (isAvailable) status.value = VoiceStatus.idle;
       }
     }
   }
 
+  /// Segna la battuta corrente come conclusa: la vista mostra tutto il testo.
+  void _finishReveal() {
+    final current = reveal.value;
+    if (current != null && !current.done) {
+      reveal.value = VoiceReveal(
+          line: current.line, revealed: current.line.length, done: true);
+    }
+  }
+
   /// Interrompe la battuta in corso.
   Future<void> stop() async {
     _generation++;
+    if (!_disposed) _finishReveal();
     await _playback.stop();
     await _duck(false);
     if (isAvailable && !_disposed) status.value = VoiceStatus.idle;
@@ -245,5 +319,6 @@ class VoiceService {
       await _engine.dispose();
     } catch (_) {}
     status.dispose();
+    reveal.dispose();
   }
 }

@@ -678,3 +678,18 @@ L'utente ha sentito la voce nella build di sviluppo:
   «de-in», «pre-i» venivano trattati come dittonghi. Sette trascrizioni della fixture cambiano di conseguenza, tutte
   correzioni («coinvolto», «reindirizzamento», «decidono»).
 - Il testo scorre più veloce del parlato: atteso, è la sincronizzazione della V3c.
+
+### 12.8 V3c completata (2026-11-26): sincronizzazione frase per frase
+
+- `VoiceService.reveal` pubblica l'avanzamento della battuta (`VoiceReveal`: testo, caratteri pronunciati, conclusa).
+  Viene impostato in modo **sincrono** all'inizio di `speak`, prima che la chat riceva il nuovo messaggio.
+- Durante ogni blocco il testo avanza in proporzione al tempo trascorso sulla durata della sola voce (pausa esclusa),
+  aggiornato ogni 40 ms; alla fine del blocco arriva alla sua fine.
+- `CLIHistoryView` riceve `voiceReveal`: per una nuova risposta che la voce sta pronunciando mostra subito l'eventuale
+  avviso di sistema che precede la battuta, poi segue la voce. Se la battuta finisce, viene interrotta o fallisce, il
+  testo compare tutto. Senza voce, o per messaggi che la voce non pronuncia, resta la macchina da scrivere.
+- Verifiche: 5 nuovi test (avanzamento del servizio, chat che segue la voce, ripiego sulla macchina da scrivere);
+  prova nella build di sviluppo con un turno reale: il testo avanza gradualmente per circa 30 secondi insieme ai blocchi
+  audio, invece di comparire in pochi secondi; chiusura senza processi residui.
+- Limiti: l'avanzamento dentro un blocco è lineare, non segue le singole parole (§12.1); mentre il primo blocco viene
+  sintetizzato il testo della battuta non compare (fino a circa 1–2 s). Non ascoltato dall'utente dopo la modifica.

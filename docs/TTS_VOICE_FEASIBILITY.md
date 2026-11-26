@@ -693,3 +693,20 @@ L'utente ha sentito la voce nella build di sviluppo:
   audio, invece di comparire in pochi secondi; chiusura senza processi residui.
 - Limiti: l'avanzamento dentro un blocco è lineare, non segue le singole parole (§12.1); mentre il primo blocco viene
   sintetizzato il testo della battuta non compare (fino a circa 1–2 s). Non ascoltato dall'utente dopo la modifica.
+
+### 12.9 Partita completa con l'allerta
+
+Partita in «Hardened» giocata dall'agente nella build di sviluppo, con ascolto dell'utente: quattro risposte pronunciate,
+allerta 0 → 25 → 56 → 87, sconfitta per blocco del sistema.
+
+| Turno | Allerta | Voce per lettera | Pausa tra i blocchi (con coda dell'eco) |
+|---|---|---|---|
+| 1 | 0 | 73 ms | ~540 ms |
+| 2 | 25 | 72 ms | ~540 ms |
+| 3 | 56 | 71 ms | ~545 ms |
+| 4 | 87 | 71 ms | ~230–245 ms |
+
+- Oltre allerta 70 le pause si accorciano come previsto (300 → 180 ms più la coda dell'eco).
+- L'accelerazione del 6% non si distingue dalla variabilità tra battute (71–73 ms per lettera): con questi valori la
+  voce di fatto **non cambia ritmo**, solo le pause. Da decidere se rendere la regola più marcata.
+- L'utente ha segnalato «qualsiàsi»: aggiunto «qualsìasi» al lessico (15 trascrizioni della fixture corrette).

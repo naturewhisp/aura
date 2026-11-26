@@ -46,6 +46,7 @@ const Map<String, String> _foreignLexicon = {
 
 /// Lessico di A.U.R.A.: grafia senza accenti → grafia con accento tonico e timbro.
 const Map<String, String> _stressLexicon = {
+  'qualsiasi': 'qualsìasi',
   'diciassette': 'diciassètte',
   'dodici': 'dódici',
   'quattordici': 'quattórdici',

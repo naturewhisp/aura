@@ -154,8 +154,8 @@ ActorAgent -> risposta pulita -> GameController -> testo a schermo (invariato)
   mai un turno fallito.
 - **Nessun effetto sul loop**: nessun cambiamento a prompt, Valutatore, replay o dataset LoRA.
 - **Annullamento** su nuovo turno, uscita, cambio schermata e perdita di focus secondo le preferenze.
-- **Distribuzione opzionale**: pacchetto scaricabile, non nell'installer. `CatalogArtifactType` oggi conosce solo
-  `runtime` e `model`; serve decidere se aggiungere un tipo voce.
+- **Distribuzione**: ipotesi iniziale superata. L'utente ha scelto di includere i file nell'installer, quindi niente
+  pacchetto scaricabile e nessun nuovo tipo di catalogo (§12.12).
 
 ### 6.1 Punti di integrazione verificati nel codice
 
@@ -548,7 +548,7 @@ revisione dell'utente prima della successiva; nessuna tranche anticipa il conten
 | **V1 — Testo e fonetica** | In `aura_core`: pulizia del testo (tag `<dialogo>`, numeri in lettere, sigle), divisione in frasi, fonetica italiana e lessico portati dallo spike, con test di regressione | Nessuno |
 | **V2 — Motore di sintesi** | Contratto `SpeechEngine`, motore silenzioso di ripiego e motore Kokoro tramite ONNX Runtime (FFI); file messi a mano in una cartella di sviluppo; prova da riga di comando | ONNX Runtime da fonte ufficiale, previo consenso |
 | **V3 — Voce nel gioco** (divisa in V3a, V3b, V3c) | Profilo voce accanto all'identità; regolazioni da `ActorCue`; catena di effetti; canale voce con abbassamento della musica combinato al focus; interruzione a ogni nuovo turno; nessuna voce al ripristino; **opzione voce on/off** (spenta per impostazione predefinita) e **sincronizzazione del testo** | Nessuno |
-| **V4 — Distribuzione** | Modello e libreria scaricabili dal catalogo firmato, verifica di hash e licenze; misura con il gioco attivo | Nessuno in più |
+| **V4 — Distribuzione** | Modello, voce e libreria inclusi in ZIP e installer, fissati per hash e verificati in modo fail-closed; licenze nelle note di terze parti (decisione dell'utente: niente download dal catalogo, vedi §12.12) | Nessuno in più |
 
 ### 12.1 Opzioni e sincronizzazione (V3)
 
@@ -751,3 +751,23 @@ L'utente ha segnalato altre pronunce errate e ha approvato un lessico automatico
   trattate come piane. Ora il confronto è sulla parola intera; ne è uscito «militano», che è sdrucciola. Aggiunta
   anche la o chiusa di «móstrano».
 - **Da fare:** altro ascolto in gioco.
+
+### 12.12 V4 completata (2026-12-01): voce nel pacchetto
+
+L'utente ha approvato l'inclusione dei file nell'installer e nello ZIP. Il nuovo peso è di circa 345 MB non compressi:
+modello 325,5 MB, libreria 20,6 MB, voce 0,5 MB.
+
+| Componente | Ruolo |
+|---|---|
+| `tool/speech/speech-runtime-lock.json` | Indirizzo, dimensione e hash di ogni file: modello e voce dal commit `1939ad2a8e416c0acfeecc08a694d14ef25f2231` di `onnx-community/Kokoro-82M-v1.0-ONNX` (SHA-256 uguali ai metadati LFS di Hugging Face); `onnxruntime.dll` estratta dal pacchetto NuGet `Microsoft.ML.OnnxRuntime` 1.32.0 (SHA-512 uguale a quello pubblicato da NuGet), con la sua licenza |
+| `tool/fetch_speech_assets.ps1` | Scarica, verifica ed estrae in modo fail-closed. Riusa la cache solo se gli hash corrispondono e non preleva file dalla macchina di build |
+| `tool/package_release.ps1` | Mette i file verificati in `speech/` accanto all'eseguibile, il percorso già usato da `VoiceAssetLocation`, e aggiunge Kokoro (Apache-2.0) e ONNX Runtime (MIT) a `THIRD_PARTY_NOTICES.txt`. Una cartella `speech/` copiata a mano nella build viene scartata |
+| `tool/verify_release_assets.ps1` | Ricontrolla dimensione e SHA-256 dei file vocali nel pacchetto |
+| `.github/workflows/release.yml` | Cache dei download vocali, indicizzata sull'hash del lock e comunque riverificata |
+
+Verifiche locali dello script di acquisizione:
+
+- Primo scaricamento in 52 s, con tutti i file verificati.
+- Il secondo avvio usa la cache.
+- Una voce alterata in cache viene scartata e riscaricata.
+- Un hash sbagliato nel lock blocca lo script.

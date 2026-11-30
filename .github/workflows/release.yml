@@ -270,6 +270,14 @@ jobs:
           flutter test
           if ($LASTEXITCODE -ne 0) { throw "[FAIL-CLOSED] App test suite fallita" }
 
+      # Cache dei file del motore vocale (~510 MB): package_release li riverifica comunque
+      # contro tool/speech/speech-runtime-lock.json, quindi una cache alterata viene scartata.
+      - name: Cache Speech Engine Downloads
+        uses: actions/cache@v4
+        with:
+          path: build/downloads_temp/speech
+          key: speech-assets-${{ hashFiles('tool/speech/speech-runtime-lock.json') }}
+
       - name: Acquire Deterministic llama.cpp Runtime Binaries
         shell: pwsh
         run: |

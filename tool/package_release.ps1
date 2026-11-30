@@ -73,6 +73,11 @@ New-Item -ItemType Directory -Path $stagingDir -Force | Out-Null
 Write-Host "Preparazione runtime multi-variante reali in staging..." -ForegroundColor Yellow
 Invoke-NativeCommand { & "$PSScriptRoot\build_llama_runtimes.ps1" -Version $Version -OutDir $runtimeStagingDir } "Staging runtime multi-variante"
 
+# 3b. Acquisizione verificata del motore vocale (Kokoro-82M + ONNX Runtime), hash-pinned
+$speechStagingDir = "$buildDir\speech-staging"
+Write-Host "Acquisizione del motore vocale in staging..." -ForegroundColor Yellow
+Invoke-NativeCommand { & "$PSScriptRoot\fetch_speech_assets.ps1" -OutDir $speechStagingDir } "Staging motore vocale"
+
 # 4. Compilazione pacchetto Flutter Release per Windows
 Write-Host "Compilazione Flutter Windows Release..." -ForegroundColor Yellow
 # Versione e commit sorgente vengono iniettati nel binario per la provenance dei replay
@@ -104,6 +109,11 @@ if (-not (Test-Path "$flutterBuildDir\aura_app.exe")) {
 Write-Host "Assemblaggio transazionale del bundle di rilascio..." -ForegroundColor Yellow
 Copy-Item -Path "$flutterBuildDir\*" -Destination $stagingDir -Recurse -Force
 Copy-Item -Path $runtimeStagingDir -Destination "$stagingDir\runtime" -Recurse -Force
+# La build Flutter locale puo' contenere una cartella speech/ copiata a mano: si usa solo quella verificata.
+if (Test-Path "$stagingDir\speech") {
+    Remove-Item -Path "$stagingDir\speech" -Recurse -Force
+}
+Copy-Item -Path $speechStagingDir -Destination "$stagingDir\speech" -Recurse -Force
 
 # Copia degli asset audio di distribuzione
 $audioDistDir = "$projectRoot\distribution\audio"
@@ -158,6 +168,19 @@ This package includes software developed by third parties under open source lice
    SHA-256 in tool/runtime/llama-runtime-lock.json.
    Redistributable components under the NVIDIA CUDA Toolkit EULA
    (https://docs.nvidia.com/cuda/eula/).
+
+4. Kokoro-82M v1.0 (speech/model.onnx, speech/voices/im_nicola.bin)
+   License: Apache License 2.0 (https://www.apache.org/licenses/LICENSE-2.0)
+   Copyright (c) hexgrad. ONNX export by onnx-community
+   (https://huggingface.co/onnx-community/Kokoro-82M-v1.0-ONNX), commit
+   1939ad2a8e416c0acfeecc08a694d14ef25f2231. Files are unmodified and pinned by
+   SHA-256 in tool/speech/speech-runtime-lock.json.
+
+5. ONNX Runtime 1.32.0 (speech/onnxruntime.dll)
+   License: MIT License (speech/licenses/ONNXRUNTIME_LICENSE.txt)
+   Copyright (c) Microsoft Corporation. Obtained unmodified from the official
+   NuGet package Microsoft.ML.OnnxRuntime 1.32.0, pinned by hash in
+   tool/speech/speech-runtime-lock.json.
 ===============================================================================
 "@
 Set-Content -Path $noticesFile -Value $noticesContent -Encoding UTF8

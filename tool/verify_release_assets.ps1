@@ -181,6 +181,28 @@ foreach ($track in $audioManifest.tracks) {
 }
 Write-Host "✅ Asset audio e manifest verificati con successo!" -ForegroundColor Green
 
+# 5b. Verifica dei file del motore vocale contro tool/speech/speech-runtime-lock.json (OBBLIGATORIO)
+$speechLock = Get-Content -Path "$projectRoot\tool\speech\speech-runtime-lock.json" -Raw | ConvertFrom-Json
+$speechPins = @()
+foreach ($asset in $speechLock.assets) {
+    if ($asset.extract) {
+        $speechPins += $asset.extract | Where-Object { $_.sha256 }
+    } else {
+        $speechPins += $asset
+    }
+}
+foreach ($pin in $speechPins) {
+    $speechFile = Join-Path "$bundleDir\speech" ($pin.dest -replace '/', '\')
+    if (-not (Test-Path $speechFile)) {
+        throw "[FAIL-CLOSED] File del motore vocale assente: $($pin.dest)"
+    }
+    if ((Get-Item $speechFile).Length -ne [long]$pin.sizeBytes -or
+        (Get-FileHash -Path $speechFile -Algorithm SHA256).Hash.ToLower() -ne $pin.sha256) {
+        throw "[FAIL-CLOSED] Dimensione o SHA-256 non corrispondenti per il file vocale $($pin.dest)"
+    }
+}
+Write-Host "✅ Motore vocale verificato ($($speechPins.Count) file)!" -ForegroundColor Green
+
 # 6. Verifica firma del catalogo modelli model-manifest.json via Dart
 $modelManifestPath = "$targetReleaseDir\model-manifest.json"
 if (-not (Test-Path $modelManifestPath)) {

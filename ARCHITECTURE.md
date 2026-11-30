@@ -842,7 +842,7 @@ Riferimento normativo: [WINDOWS_INSTALLER_AND_UPDATE_SPEC.md](docs/phase6/WINDOW
 La Fase 6.8 integra il runtime nativo multi-variante e il meccanismo di packaging e installazione per sistemi Windows:
 - **Runtime Multi-Variante Bundled**: Supporto a tre varianti native di `llama-server`: `win-x64-cuda` (CUDA 12 per GPU NVIDIA), `win-x64-vulkan` (per GPU AMD/Intel) e `win-x64-cpu-avx2` (CPU AVX2 con FMA).
 - **Rilevamento Istruzioni Hardware**: Detection sicura di CPUID, bit OSXSAVE ed emissione del registro `XGETBV(0)` con verifica maschera XCR0 per certificare il supporto YMM del sistema operativo prima di tentare l'avvio delle varianti AVX2.
-- **Packaging Pipeline Deterministica (`tool/package_release.ps1`)**: Script PowerShell fail-closed per compilare il binario Flutter Release, assemblare lo zip portable e compilare l'installer Inno Setup (`tool/aura_installer.iss`), verificando preventivamente la conformità dei PE Header (`Test-ValidPeExecutable`).
+- **Packaging Pipeline Deterministica (`tool/package_release.ps1`)**: Script PowerShell fail-closed per compilare il binario Flutter Release, assemblare lo zip portable e compilare l'installer Inno Setup (`tool/aura_installer.iss`), verificando preventivamente la conformità dei PE Header (`Test-ValidPeExecutable`). Include il motore vocale in `speech/` (Kokoro-82M, voce `im_nicola`, ONNX Runtime 1.32.0), acquisito da `tool/fetch_speech_assets.ps1` e fissato per hash in `tool/speech/speech-runtime-lock.json`; `tool/verify_release_assets.ps1` lo riverifica nel pacchetto.
 
 ### 11.13 Fase 6.9 — GitHub Actions CI/CD, Draft Releases, Ed25519 Catalog Signing & Distribution
 

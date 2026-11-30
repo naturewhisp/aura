@@ -299,11 +299,16 @@ class VoiceDirection {
 
 /// Traduce profilo e stato di gioco in indicazioni deterministiche per la voce.
 abstract final class VoiceDirector {
-  /// Applica la regola di allerta più alta raggiunta da [cue].
-  static VoiceDirection direct(VoiceProfile profile, ActorCue? cue) {
+  /// Applica la regola di allerta più alta raggiunta.
+  ///
+  /// [alertLevel], se indicato, prevale sull'allerta di [cue]: il cue viene
+  /// costruito prima di eventuali aggiustamenti di difficoltà (es. l'aumento
+  /// passivo in Hardened), mentre la voce deve seguire l'allerta mostrata.
+  static VoiceDirection direct(VoiceProfile profile, ActorCue? cue,
+      {int? alertLevel}) {
     var speed = profile.baseSpeed;
     var pause = profile.sentencePauseMs.toDouble();
-    final alert = cue?.alertLevel ?? 0;
+    final alert = alertLevel ?? cue?.alertLevel ?? 0;
     final rule =
         profile.alertRules.where((r) => alert >= r.minAlert).lastOrNull;
     if (rule != null) {

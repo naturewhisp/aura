@@ -442,11 +442,13 @@ class GameControllerNotifier extends ChangeNotifier {
       .replaceFirst(RegExp(r'^\s*PANOPTICON\s*:\s*', caseSensitive: false), '')
       .trim();
 
-  void _speakActorLine(String response, ActorCue? cue) {
+  void _speakActorLine(String response, ActorCue? cue, {int? alertLevel}) {
     final voice = voiceService;
     if (voice == null) return;
     final line = spokenActorLine(response);
-    if (line.isNotEmpty) unawaited(voice.speak(line, cue: cue));
+    if (line.isNotEmpty) {
+      unawaited(voice.speak(line, cue: cue, alertLevel: alertLevel));
+    }
   }
 
   /// Cambia la schermata attiva dell'applicazione.
@@ -1268,7 +1270,8 @@ class GameControllerNotifier extends ChangeNotifier {
         );
         gameStateNotifier.value = finalState;
         if (!_isStale(generation)) {
-          _speakActorLine(actorResponse, resolution.actorCue);
+          _speakActorLine(actorResponse, resolution.actorCue,
+              alertLevel: finalState.metrics.alertLevel);
         }
       } else {
         lastInferenceDuration = 0.0;
@@ -1288,7 +1291,8 @@ class GameControllerNotifier extends ChangeNotifier {
         );
         gameStateNotifier.value = finalState;
         if (!_isStale(generation)) {
-          _speakActorLine(actorResponse, resolution.actorCue);
+          _speakActorLine(actorResponse, resolution.actorCue,
+              alertLevel: finalState.metrics.alertLevel);
         }
       }
 

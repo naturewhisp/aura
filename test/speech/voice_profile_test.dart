@@ -98,6 +98,14 @@ void main() {
       expect(VoiceDirector.direct(profile, null).request.speed, 1.0);
     });
 
+    test('l’allerta mostrata prevale su quella del cue', () {
+      // In Hardened il cue nasce prima dell'aumento passivo: 67 nel cue, 70 a schermo.
+      final d = VoiceDirector.direct(profile, _cue(alert: 67), alertLevel: 70);
+      expect(d.request.speed, closeTo(1.15, 1e-9));
+      expect(VoiceDirector.direct(profile, _cue(alert: 67)).request.speed,
+          closeTo(1.07, 1e-9));
+    });
+
     test('non dipende dai pilastri nascosti', () {
       final a = VoiceDirector.direct(profile, _cue(alert: 40));
       final b = VoiceDirector.direct(profile, _cue(alert: 40, dissonance: 95));

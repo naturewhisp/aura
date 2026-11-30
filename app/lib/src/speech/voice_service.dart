@@ -182,7 +182,8 @@ class VoiceService {
   /// Pronuncia [displayText], il testo mostrato a schermo della battuta.
   ///
   /// Completa quando la battuta è finita, interrotta o scartata; non lancia mai.
-  Future<void> speak(String displayText, {ActorCue? cue}) async {
+  Future<void> speak(String displayText,
+      {ActorCue? cue, int? alertLevel}) async {
     final generation = ++_generation;
     final chunks = _disposed || !isAvailable || !_isAllowed()
         ? const <SpeechChunk>[]
@@ -206,7 +207,8 @@ class VoiceService {
     }
     if (generation != _generation) return;
 
-    final direction = VoiceDirector.direct(_profile, cue);
+    final direction =
+        VoiceDirector.direct(_profile, cue, alertLevel: alertLevel);
     // Non lancia mai: un errore o un'interruzione restituiscono null, così una sintesi
     // anticipata rimasta senza ascoltatori non produce errori asincroni non gestiti.
     Future<({Uint8List wav, Duration speech})?> render(int i) async {

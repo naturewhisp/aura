@@ -438,6 +438,8 @@ class GameControllerNotifier extends ChangeNotifier {
   static String spokenActorLine(String response) => response
       .replaceAll(RegExp(r'</?(?:dialogo|dialogue)>', caseSensitive: false), '')
       .replaceFirst(RegExp(r'^\s*\[[^\]\n]*\]\s*'), '')
+      // Il nome di chi parla («PANOPTICON:») è un'etichetta, non va pronunciato.
+      .replaceFirst(RegExp(r'^\s*PANOPTICON\s*:\s*', caseSensitive: false), '')
       .trim();
 
   void _speakActorLine(String response, ActorCue? cue) {

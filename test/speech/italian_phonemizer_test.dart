@@ -69,6 +69,9 @@ void main() {
       expect(phonemizer.transcribe('poi'), 'pˈɔj');
       expect(phonemizer.transcribe('coi'), 'kˈɔj');
       expect(phonemizer.transcribe('qualsiasi'), 'kwalsˈiazi');
+      expect(phonemizer.transcribe('vigile'), 'vˈiʤile');
+      expect(phonemizer.transcribe('incognita'), 'inkˈɔɲita');
+      expect(phonemizer.transcribe('sottile'), 'sotːˈile');
     });
 
     test('parole atone e punteggiatura preservata', () {

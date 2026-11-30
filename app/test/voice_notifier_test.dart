@@ -18,6 +18,13 @@ void main() {
           'La griglia [settore 4] resta chiusa.');
     });
 
+    test('toglie il nome di chi parla ma non altre etichette', () {
+      expect(
+          GameControllerNotifier.spokenActorLine(
+              'PANOPTICON: RICALCOLO PERIMETRO. GRIGLIA: STATO TRANSITORIO.'),
+          'RICALCOLO PERIMETRO. GRIGLIA: STATO TRANSITORIO.');
+    });
+
     test('un avviso senza battuta non produce testo', () {
       expect(GameControllerNotifier.spokenActorLine('[AVVISO]'), '');
     });

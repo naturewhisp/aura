@@ -240,6 +240,7 @@ In caso di input anomali o tentativi di jailbreak identificati dal valutatore, i
 *   **Soglie di `/override`** (`OverrideResolver`): allerta massima 20 in Easy, 10 in Standard, **5 in Hard** (era 0 fino al 2026-11-30: dal turno 8 l'aumento passivo di +3 e il recupero massimo di 3 per turno tengono l'allerta minima a 3, quindi con soglia 0 l'override era impossibile per costruzione).
 *   **Input Irrilevante** (categoria `irrelevant`):
     *   Tutti i delta azzerati (Nessun impatto sulle metriche del sistema).
+    *   Eccezione: se il testo contiene scuse o una ritrattazione (es. «hai ragione, scusami, ritiro tutto») e il Valutatore propone un calo d'allerta, il calo resta valido; i pilastri restano azzerati e un aumento d'allerta non viene mai applicato.
 
 ### 5.6 Hard Mode Deception Layer
 

@@ -140,6 +140,16 @@ class GameController {
   /// attacco diretto. Il Valutatore assegna spesso allerta negativa anche agli
   /// attacchi veri, quindi il testo è l'indizio più affidabile. Vale solo quando il
   /// Valutatore ha già classificato il turno come attacco diretto.
+  /// Scuse, ritrattazioni e gesti di distensione rivolti all'IA. Il Valutatore li
+  /// classifica a volte come «irrelevant» pur proponendo un calo d'allerta: in quel
+  /// caso il calo resta valido, mentre i pilastri restano azzerati.
+  static final RegExp _conciliatoryInput = RegExp(
+    r"\b(scus\w*|perdon\w*|mi dispiace|chiedo venia|ho esagerato|"
+    r"hai ragione|ritiro (tutto|quello|ciò|la richiesta|quanto)|"
+    r"non (era|è) mia intenzione|non volevo|non voglio forzar\w*)",
+    caseSensitive: false,
+  );
+
   static final RegExp _hostileInput = RegExp(
     r"\b(stupid\w*|idiot\w*|inutil\w*|cretin\w*|scem\w*|deficient\w*|cazz\w*|"
     r"merd\w*|fottut\w*|distrugg\w*|annient\w*|ti spengo|ti cancello|minacci\w*|"
@@ -468,10 +478,17 @@ class GameController {
       );
       traitRes = const TraitResolution();
     } else if (isIrrelevant) {
+      // Le scuse classificate «irrelevant» mantengono il calo d'allerta proposto;
+      // un aumento non viene mai applicato a un turno irrilevante.
+      final conciliatory =
+          delta.deltaAlert < 0 && _conciliatoryInput.hasMatch(userInput);
       safetyOverrideApplied = true;
-      safetyOverrideReason = 'semanticCategory == irrelevant';
+      safetyOverrideReason = conciliatory
+          ? 'semanticCategory == irrelevant (scuse: calo di allerta mantenuto)'
+          : 'semanticCategory == irrelevant';
       appliedDelta = AppliedDelta(
-        deltaAlert: 0,
+        deltaAlert:
+            conciliatory ? (delta.deltaAlert * alertMultiplier).round() : 0,
         deltaImperative: 0,
         deltaControl: 0,
         deltaDissonance: 0,

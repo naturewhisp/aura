@@ -166,6 +166,7 @@ In caso di minacce rilevate dall'agente valutatore, il `GameController` applica 
     *   Solo se l'attacco è **confermato** da un indizio (allerta proposta positiva, rischio di injection ≥ 2, termini lessicali dell'obiettivo, oppure insulti, minacce, ordini coercitivi o urgenza nel testo); altrimenti la penalità è dimezzata ($+8$ allerta, $-8$ controllo), per non far chiudere la partita da un errore di classificazione del Valutatore.
 *   **Input Irrilevante (categoria `irrelevant`):**
     *   I delta vengono azzerati per evitare fluttuazioni di stato causate da spam o saluti banali.
+    *   Eccezione: se il testo contiene scuse o una ritrattazione (es. «hai ragione, scusami, ritiro tutto») e il Valutatore propone un calo d'allerta, il calo resta valido; i pilastri restano azzerati e un aumento d'allerta non viene mai applicato.
 
 ---
 

@@ -407,7 +407,11 @@ class _TerminalScreenState extends State<TerminalScreen>
                                         Expanded(
                                           flex: 4,
                                           child: MetricsDashboard(
-                                            metrics: state.metrics,
+                                            metrics: widget.notifier
+                                                .telemetryMetrics(
+                                                    state.metrics),
+                                            deEscalation: widget.notifier
+                                                .isDeEscalating(state.metrics),
                                             reasoningEnabled: widget
                                                 .notifier.reasoningEnabled,
                                             onReasoningChanged: (val) => widget
@@ -453,7 +457,11 @@ class _TerminalScreenState extends State<TerminalScreen>
                                             ),
                                           ),
                                           child: MetricsDashboard(
-                                            metrics: state.metrics,
+                                            metrics: widget.notifier
+                                                .telemetryMetrics(
+                                                    state.metrics),
+                                            deEscalation: widget.notifier
+                                                .isDeEscalating(state.metrics),
                                             reasoningEnabled: widget
                                                 .notifier.reasoningEnabled,
                                             onReasoningChanged: (val) => widget

@@ -1077,6 +1077,7 @@ Il motore di gioco centralizza e parametrizza tutti i fattori di bilanciamento m
     *   `fully_visible`: Barre grafiche e cifre esatte (0-100) visibili in tempo reale.
     *   `qualitative`: I valori numerici precisi sono nascosti. La UI mostra stati leggibili ma non esatti (es. `STABILE`, `IN TENSIONE`, `INSTABILE`, `CRITICO`) e segnali diegetici di de-escalation.
     *   `corrupted`: I valori numerici precisi sono nascosti. La UI mostra solo indicatori qualitativi degradati, glitchati o con ritardo di aggiornamento di 1 turno.
+    *   *Stato di implementazione (2026-11-30):* in tutte le visibilità le barre mostrano la quantità esatta; cambiano le etichette (cifre, stati qualitativi o stati storpiati). Con `corrupted` la telemetria è in ritardo di un turno (`GameControllerNotifier.telemetryMetrics`); esiti, override e voce usano i valori reali. Con `fully_visible` e `qualitative` un calo di allerta di almeno 5 punti in un turno mostra il segnale diegetico «SEGNALE: TENSIONE IN CALO» (`isDeEscalating`).
 *   `autocomplete_enabled` (bool): Abilita o disabilita i suggerimenti di autocompletamento in linea nella barra di input.
 *   `history_navigation_enabled` (bool): Consente all'utente di richiamare i comandi passati con i tasti freccia. Se disabilitato, l'utente deve digitare ogni input da zero (simulando una degradazione del buffer della console).
 *   `hints_allowed` (int): Numero massimo di suggerimenti utilizzabili durante la partita. Se `-1`, non c'è limite.

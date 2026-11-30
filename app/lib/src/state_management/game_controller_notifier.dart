@@ -423,6 +423,35 @@ class GameControllerNotifier extends ChangeNotifier {
     });
   }
 
+  /// Metriche all'inizio dell'ultimo turno inviato; null a inizio partita o dopo un ripristino.
+  GameMetrics? _metricsBeforeLastTurn;
+
+  /// Calo minimo di allerta in un turno che produce il segnale di de-escalation.
+  static const int deEscalationAlertDrop = 5;
+
+  String get _pillarVisibility =>
+      DifficultyConfig.getPreset(difficultyLevel).pillarVisibility;
+
+  /// Metriche da mostrare nella telemetria.
+  ///
+  /// Con visibilità `corrupted` (Difficile) la telemetria è in ritardo di un turno,
+  /// come previsto dal design: mostra lo stato precedente all'ultimo turno.
+  /// Esiti, override e voce usano sempre le metriche reali.
+  GameMetrics telemetryMetrics(GameMetrics current) {
+    final before = _metricsBeforeLastTurn;
+    if (_pillarVisibility == 'corrupted' && before != null) return before;
+    return current;
+  }
+
+  /// Vero se l'ultimo turno ha abbassato l'allerta di almeno [deEscalationAlertDrop]
+  /// punti: segnale diegetico di de-escalation, mostrato solo con visibilità
+  /// `fully_visible` o `qualitative` (Facile e Medio).
+  bool isDeEscalating(GameMetrics current) {
+    final before = _metricsBeforeLastTurn;
+    if (before == null || _pillarVisibility == 'corrupted') return false;
+    return before.alertLevel - current.alertLevel >= deEscalationAlertDrop;
+  }
+
   /// Voce sintetica dell'IA, assegnata dal composition root (assente nei test e in CLI).
   VoiceService? voiceService;
 
@@ -924,6 +953,7 @@ class GameControllerNotifier extends ChangeNotifier {
   Future<void> submitTurn(String userInput) async {
     if (_isLoading) return;
     _stopVoice();
+    _metricsBeforeLastTurn = gameStateNotifier.value.metrics;
     final generation = ++_operationGeneration;
     _isLoading = true;
     _loadingLogs.clear();
@@ -1485,6 +1515,7 @@ class GameControllerNotifier extends ChangeNotifier {
 
   /// Ripristina lo stato del gioco a partire dalla sessione caricata dal repository.
   Future<void> resumeGame() async {
+    _metricsBeforeLastTurn = null;
     _invalidatePendingOperations();
     try {
       finalDiscursiveReport = null;
@@ -1526,6 +1557,7 @@ class GameControllerNotifier extends ChangeNotifier {
 
   /// Avvia una nuova sessione di gioco pulita, eliminando eventuali salvataggi precedenti.
   Future<void> startNewGame({String? difficulty}) async {
+    _metricsBeforeLastTurn = null;
     _invalidatePendingOperations();
     finalDiscursiveReport = null;
     await deleteActiveSession();
@@ -1550,6 +1582,7 @@ class GameControllerNotifier extends ChangeNotifier {
 
   /// Starts the guided tutorial session.
   Future<void> startTutorial() async {
+    _metricsBeforeLastTurn = null;
     _invalidatePendingOperations();
     finalDiscursiveReport = null;
     await deleteActiveSession();

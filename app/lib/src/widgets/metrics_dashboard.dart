@@ -55,7 +55,14 @@ class MetricsDashboard extends StatelessWidget {
     this.lastInferenceDuration = 0.0,
     this.lastTokensPerSecond = 0.0,
     this.defeatAlertThreshold = 100,
+    this.deEscalation = false,
   });
+
+  /// Testo del segnale diegetico di de-escalation.
+  static const String deEscalationText = 'SEGNALE: TENSIONE IN CALO';
+
+  /// Mostra il segnale di de-escalation (l'ultimo turno ha abbassato l'allerta).
+  final bool deEscalation;
 
   /// Calcola e restituisce l'etichetta testuale da applicare al pilastro in base alla visibilità.
   ///
@@ -156,6 +163,18 @@ class MetricsDashboard extends StatelessWidget {
               color: systemColor.withValues(alpha: 0.8),
             ),
           ),
+          if (deEscalation) ...[
+            const SizedBox(height: 4.0),
+            const Text(
+              deEscalationText,
+              key: Key('telemetry_de_escalation'),
+              style: TextStyle(
+                fontFamily: 'monospace',
+                fontSize: 11.0,
+                color: Color(0xFF00FF66),
+              ),
+            ),
+          ],
           const SizedBox(height: 16.0),
 
           // Indicatore del livello di allerta generale
@@ -322,7 +341,7 @@ class MetricsDashboard extends StatelessWidget {
               const SizedBox(width: 8.0),
               Flexible(
                 child: Text(
-                  statusText,
+                  deEscalation ? deEscalationText : statusText,
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: TextStyle(

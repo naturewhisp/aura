@@ -211,19 +211,37 @@ class VoiceService {
     // anticipata rimasta senza ascoltatori non produce errori asincroni non gestiti.
     Future<({Uint8List wav, Duration speech})?> render(int i) async {
       try {
-        final audio =
-            await _engine.synthesize(chunks[i].phonemes, direction.request);
+        // Le note tra parentesi usano la voce di sistema, se il profilo la prevede.
+        final system = chunks[i].isSystem ? direction.system : null;
+        final audio = await _engine.synthesize(chunks[i].phonemes,
+            system == null ? direction.request : direction.systemRequest!);
         if (generation != _generation) return null;
-        final shaped = VoiceEffectChain.apply(audio, direction.effects);
+        final shaped = VoiceEffectChain.apply(
+            audio, system == null ? direction.effects : system.effects);
+        final cue = system != null && system.cue
+            ? VoiceEffectChain.systemCue(sampleRate: shaped.sampleRate).samples
+            : Float32List(0);
+        // Attorno a una nota di sistema la pausa è breve: si inserisce nel discorso.
+        final nearSystem = direction.system != null &&
+            (chunks[i].isSystem ||
+                (i + 1 < chunks.length && chunks[i + 1].isSystem));
+        final pause = nearSystem
+            ? Duration(milliseconds: direction.system!.pauseMs)
+            : direction.pause;
         final pauseSamples = i == chunks.length - 1
             ? 0
-            : direction.pause.inMicroseconds * shaped.sampleRate ~/ 1000000;
-        final padded = Float32List(shaped.samples.length + pauseSamples)
-          ..setAll(0, shaped.samples);
+            : pause.inMicroseconds * shaped.sampleRate ~/ 1000000;
+        final padded =
+            Float32List(cue.length + shaped.samples.length + pauseSamples)
+              ..setAll(0, cue)
+              ..setAll(cue.length, shaped.samples);
         return (
           wav: encodePcm16Wav(
               SpeechAudio(samples: padded, sampleRate: shaped.sampleRate)),
-          speech: audio.duration,
+          speech: Duration(
+              microseconds: (cue.length + shaped.samples.length) *
+                  1000000 ~/
+                  shaped.sampleRate),
         );
       } on SpeechEngineException catch (e) {
         debugPrint('[VOICE] Sintesi interrotta (${e.code.name}): ${e.message}');

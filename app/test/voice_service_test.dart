@@ -217,6 +217,30 @@ void main() {
         reason: 'nessuna nuova battuta pubblicata');
   });
 
+  test('le note tra parentesi usano la voce di sistema con il segnale',
+      () async {
+    final v = VoiceService(
+      engine: engine,
+      playback: playback,
+      profile: VoiceProfile(
+        identityId: 'panopticon',
+        voiceFile: 'im_nicola.bin',
+        sentencePauseMs: 300,
+        system: const VoiceSystemSettings(speedFactor: 1.25, pauseMs: 100),
+      ),
+      isAllowed: () => allowed,
+      setDucked: (d) async => ducking.add(d),
+    );
+    await v.speak('Analisi. [Ricalibrazione in corso] Fine.');
+    expect(engine.speeds, [1.0, 1.25, 1.0]);
+    final cue = VoiceEffectChain.systemCue().samples.length;
+    // Blocco normale prima della nota: pausa breve (100 ms) invece di 300 ms.
+    expect(playback.played[0].length, 44 + (2400 + 2400) * 2);
+    // Nota di sistema: segnale + voce + pausa breve.
+    expect(playback.played[1].length, 44 + (cue + 2400 + 2400) * 2);
+    expect(playback.played[2].length, 44 + 2400 * 2);
+  });
+
   test('rilascio single-flight di motore e riproduzione', () async {
     final v = service();
     final d1 = v.dispose();

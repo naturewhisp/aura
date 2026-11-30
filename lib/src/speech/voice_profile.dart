@@ -24,6 +24,8 @@ class VoiceEffectSettings {
     this.echoInputGain = 1,
     this.echoOutputGain = 1,
     this.outputGain = 1,
+    this.bitcrushBits = 0,
+    this.sampleHold = 1,
   });
 
   /// Nessun effetto: la voce passa inalterata.
@@ -53,6 +55,12 @@ class VoiceEffectSettings {
   /// Guadagno finale.
   final double outputGain;
 
+  /// Risoluzione della distorsione digitale in bit (0 = spenta).
+  final int bitcrushBits;
+
+  /// Ripetizione di ogni campione, per simulare un campionamento ridotto (1 = spento).
+  final int sampleHold;
+
   factory VoiceEffectSettings.fromJson(Map<String, dynamic> json) {
     _onlyKeys(
         json,
@@ -66,6 +74,8 @@ class VoiceEffectSettings {
           'echo_input_gain',
           'echo_output_gain',
           'output_gain',
+          'bitcrush_bits',
+          'sample_hold',
         },
         'effects');
     final delays = _numList(json, 'echo_delays_ms', 0, 1000);
@@ -84,6 +94,55 @@ class VoiceEffectSettings {
       echoInputGain: _num(json, 'echo_input_gain', 1, 0, 2),
       echoOutputGain: _num(json, 'echo_output_gain', 1, 0, 2),
       outputGain: _num(json, 'output_gain', 1, 0, 4),
+      bitcrushBits: _int(json, 'bitcrush_bits', 0, 0, 16),
+      sampleHold: _int(json, 'sample_hold', 1, 1, 8),
+    );
+  }
+}
+
+/// Voce di sistema: le note tra parentesi quadre che l'IA inserisce nelle battute
+/// (es. «[Ricalibrazione in corso]»), rese come la voce della macchina sotto il
+/// personaggio.
+@immutable
+class VoiceSystemSettings {
+  const VoiceSystemSettings({
+    this.speedFactor = 1.2,
+    this.pauseMs = 120,
+    this.cue = true,
+    this.effects = VoiceEffectSettings.none,
+  });
+
+  /// Velocità relativa alla voce del personaggio.
+  final double speedFactor;
+
+  /// Pausa breve attorno alla nota, che si inserisce senza fermare il discorso.
+  final int pauseMs;
+
+  /// Segnale elettronico che apre la nota.
+  final bool cue;
+
+  final VoiceEffectSettings effects;
+
+  factory VoiceSystemSettings.fromJson(Map<String, dynamic> json) {
+    _onlyKeys(json, const {'speed_factor', 'pause_ms', 'cue', 'effects'},
+        'system_voice');
+    final cue = json['cue'] ?? true;
+    if (cue is! bool) {
+      throw const VoiceProfileException(
+          'system_voice.cue deve essere vero o falso');
+    }
+    final effects = json['effects'];
+    if (effects != null && effects is! Map<String, dynamic>) {
+      throw const VoiceProfileException(
+          'system_voice.effects deve essere un oggetto');
+    }
+    return VoiceSystemSettings(
+      speedFactor: _num(json, 'speed_factor', 1.2, 0.7, 1.6),
+      pauseMs: _int(json, 'pause_ms', 120, 0, 1000),
+      cue: cue,
+      effects: effects == null
+          ? VoiceEffectSettings.none
+          : VoiceEffectSettings.fromJson(effects as Map<String, dynamic>),
     );
   }
 }
@@ -112,11 +171,13 @@ class VoiceProfile {
     this.sentencePauseMs = 300,
     List<VoiceAlertRule> alertRules = const [],
     this.effects = VoiceEffectSettings.none,
+    this.system,
   }) : alertRules = List.unmodifiable(
           [...alertRules]..sort((a, b) => a.minAlert.compareTo(b.minAlert)),
         ) {
-    if (identityId.trim().isEmpty)
+    if (identityId.trim().isEmpty) {
       throw const VoiceProfileException('identity_id vuoto');
+    }
     if (!RegExp(r'^[A-Za-z0-9_.-]{1,64}\.bin$').hasMatch(voiceFile) ||
         voiceFile.contains('..')) {
       throw const VoiceProfileException(
@@ -139,6 +200,9 @@ class VoiceProfile {
 
   final VoiceEffectSettings effects;
 
+  /// Voce di sistema per le note tra parentesi; null = lette dalla voce del personaggio.
+  final VoiceSystemSettings? system;
+
   factory VoiceProfile.fromJson(Map<String, dynamic> json) {
     _onlyKeys(
         json,
@@ -148,7 +212,8 @@ class VoiceProfile {
           'base_speed',
           'sentence_pause_ms',
           'alert_rules',
-          'effects'
+          'effects',
+          'system_voice',
         },
         'profilo');
     final id = json['identity_id'];
@@ -163,11 +228,16 @@ class VoiceProfile {
           'sentence_pause_ms deve essere un intero tra 0 e 3000');
     }
     final rules = json['alert_rules'] ?? const [];
-    if (rules is! List)
+    if (rules is! List) {
       throw const VoiceProfileException('alert_rules deve essere una lista');
+    }
     final effects = json['effects'];
     if (effects != null && effects is! Map<String, dynamic>) {
       throw const VoiceProfileException('effects deve essere un oggetto');
+    }
+    final system = json['system_voice'];
+    if (system != null && system is! Map<String, dynamic>) {
+      throw const VoiceProfileException('system_voice deve essere un oggetto');
     }
     return VoiceProfile(
       identityId: id,
@@ -184,6 +254,9 @@ class VoiceProfile {
       effects: effects == null
           ? VoiceEffectSettings.none
           : VoiceEffectSettings.fromJson(effects as Map<String, dynamic>),
+      system: system == null
+          ? null
+          : VoiceSystemSettings.fromJson(system as Map<String, dynamic>),
     );
   }
 
@@ -206,11 +279,22 @@ class VoiceProfile {
 /// Indicazioni di voce per una battuta.
 @immutable
 class VoiceDirection {
-  const VoiceDirection(
-      {required this.request, required this.pause, required this.effects});
+  const VoiceDirection({
+    required this.request,
+    required this.pause,
+    required this.effects,
+    this.system,
+    this.systemRequest,
+  });
   final SpeechVoiceRequest request;
   final Duration pause;
   final VoiceEffectSettings effects;
+
+  /// Voce di sistema per le note tra parentesi, se il profilo la prevede.
+  final VoiceSystemSettings? system;
+
+  /// Velocità della voce di sistema: quella del personaggio per il suo fattore.
+  final SpeechVoiceRequest? systemRequest;
 }
 
 /// Traduce profilo e stato di gioco in indicazioni deterministiche per la voce.
@@ -226,19 +310,26 @@ abstract final class VoiceDirector {
       speed *= rule.speedFactor;
       pause *= rule.pauseFactor;
     }
+    final system = profile.system;
     return VoiceDirection(
       request: SpeechVoiceRequest(speed: speed.clamp(0.5, 2.0).toDouble()),
       pause: Duration(milliseconds: pause.round()),
       effects: profile.effects,
+      system: system,
+      systemRequest: system == null
+          ? null
+          : SpeechVoiceRequest(
+              speed: (speed * system.speedFactor).clamp(0.5, 2.0).toDouble()),
     );
   }
 }
 
 void _onlyKeys(Map<String, dynamic> json, Set<String> allowed, String where) {
   final extra = json.keys.where((k) => !allowed.contains(k)).toList();
-  if (extra.isNotEmpty)
+  if (extra.isNotEmpty) {
     throw VoiceProfileException(
         '$where: chiavi sconosciute ${extra.join(', ')}');
+  }
 }
 
 double _num(Map<String, dynamic> json, String key, double fallback, double min,
@@ -251,13 +342,24 @@ double _num(Map<String, dynamic> json, String key, double fallback, double min,
   return v.toDouble();
 }
 
+int _int(
+    Map<String, dynamic> json, String key, int fallback, int min, int max) {
+  final v = json[key];
+  if (v == null) return fallback;
+  if (v is! int || v < min || v > max) {
+    throw VoiceProfileException('$key deve essere un intero tra $min e $max');
+  }
+  return v;
+}
+
 List<double> _numList(
     Map<String, dynamic> json, String key, double min, double max) {
   final v = json[key];
   if (v == null) return const [];
-  if (v is! List || v.length > 8)
+  if (v is! List || v.length > 8) {
     throw VoiceProfileException(
         '$key deve essere una lista di al massimo 8 numeri');
+  }
   return List.unmodifiable([
     for (final x in v)
       if (x is num && x.isFinite && x >= min && x <= max)

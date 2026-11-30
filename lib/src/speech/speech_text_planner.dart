@@ -7,8 +7,12 @@ import 'speech_text_normalizer.dart';
 /// Blocco di una battuta pronto per la sintesi.
 @immutable
 class SpeechChunk {
-  const SpeechChunk(
-      {required this.span, required this.spokenText, required this.phonemes});
+  const SpeechChunk({
+    required this.span,
+    required this.spokenText,
+    required this.phonemes,
+    this.isSystem = false,
+  });
 
   /// Porzione del testo mostrato a schermo a cui il blocco corrisponde.
   final SpeechSpan span;
@@ -18,6 +22,10 @@ class SpeechChunk {
 
   /// Trascrizione fonetica di [spokenText].
   final String phonemes;
+
+  /// Vero per una nota di sistema tra parentesi quadre (es. «[Ricalibrazione in
+  /// corso]»), da pronunciare con la voce di sistema anziché quella del personaggio.
+  final bool isSystem;
 }
 
 /// Trasforma il testo di una battuta in blocchi da pronunciare.
@@ -43,14 +51,44 @@ class SpeechTextPlanner {
   /// la fine della frase. Eventuali tag residui non vengono comunque pronunciati.
   ///
   /// I blocchi che dopo la normalizzazione restano senza fonemi vengono scartati.
+  /// Le note tra parentesi quadre diventano blocchi a sé con [SpeechChunk.isSystem]:
+  /// la posizione comprende le parentesi, il testo pronunciato no.
   List<SpeechChunk> plan(String displayText) {
     final out = <SpeechChunk>[];
-    for (final span in segmenter.split(displayText)) {
+    var from = 0;
+    for (final m in [..._systemNote.allMatches(displayText), null]) {
+      final to = m?.start ?? displayText.length;
+      if (to > from) _planPlain(displayText, from, to, out);
+      if (m != null) {
+        final spoken = normalizer.normalize(m.group(1)!).replaceAll('\n', ' ');
+        final phonemes = phonemizer.transcribe(spoken);
+        if (phonemes.trim().isNotEmpty) {
+          out.add(SpeechChunk(
+            span: SpeechSpan(m.start, m.end, m.group(0)!),
+            spokenText: spoken,
+            phonemes: phonemes,
+            isSystem: true,
+          ));
+        }
+        from = m.end;
+      }
+    }
+    return out;
+  }
+
+  static final _systemNote = RegExp(r'\[([^\[\]\n]{1,120})\]');
+
+  void _planPlain(String text, int start, int end, List<SpeechChunk> out) {
+    final part = text.substring(start, end);
+    for (final span in segmenter.split(part)) {
       final spoken = normalizer.normalize(span.text).replaceAll('\n', ' ');
       final phonemes = phonemizer.transcribe(spoken);
       if (phonemes.trim().isEmpty) continue;
-      out.add(SpeechChunk(span: span, spokenText: spoken, phonemes: phonemes));
+      out.add(SpeechChunk(
+        span: SpeechSpan(start + span.start, start + span.end, span.text),
+        spokenText: spoken,
+        phonemes: phonemes,
+      ));
     }
-    return out;
   }
 }

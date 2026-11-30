@@ -10,6 +10,37 @@ import 'voice_profile.dart';
 /// `highpass`, `lowpass`, `acompressor`, `aecho`, `volume`), senza dipendenze
 /// native. L'uscita viene limitata a [-1, 1].
 abstract final class VoiceEffectChain {
+  /// Segnale elettronico che apre una nota di sistema: due toni brevi e un attimo
+  /// di silenzio, con attacco e rilascio morbidi per evitare clic.
+  static SpeechAudio systemCue({int sampleRate = 24000}) {
+    final tone = (0.045 * sampleRate).round();
+    final gap = (0.025 * sampleRate).round();
+    final out = Float32List(tone * 2 + gap * 2);
+    void write(int start, double hz) {
+      for (var i = 0; i < tone; i++) {
+        final env =
+            math.min(1.0, math.min(i, tone - 1 - i) / (0.005 * sampleRate));
+        out[start + i] =
+            0.12 * env * math.sin(2 * math.pi * hz * i / sampleRate);
+      }
+    }
+
+    write(0, 1760);
+    write(tone + gap, 2350);
+    return SpeechAudio(samples: out, sampleRate: sampleRate);
+  }
+
+  /// Distorsione digitale: ripete ogni campione [hold] volte e riduce la
+  /// risoluzione a [bits] bit (0 = risoluzione invariata).
+  static void _digitize(Float64List x, int hold, int bits) {
+    final levels = bits > 0 ? math.pow(2, bits - 1).toDouble() : 0.0;
+    var held = 0.0;
+    for (var i = 0; i < x.length; i++) {
+      if (i % hold == 0) held = x[i];
+      x[i] = levels > 0 ? (held * levels).round() / levels : held;
+    }
+  }
+
   /// Applica [settings] ad [audio] e restituisce un nuovo audio.
   static SpeechAudio apply(SpeechAudio audio, VoiceEffectSettings settings) {
     if (audio.isEmpty) return audio;
@@ -24,6 +55,9 @@ abstract final class VoiceEffectChain {
     if (settings.compressorRatio > 1 && settings.compressorThresholdDb < 0) {
       _compress(
           x, sr, settings.compressorThresholdDb, settings.compressorRatio);
+    }
+    if (settings.sampleHold > 1 || settings.bitcrushBits > 0) {
+      _digitize(x, settings.sampleHold, settings.bitcrushBits);
     }
     if (settings.echoDelaysMs.isNotEmpty) {
       x = _echo(x, sr, settings);

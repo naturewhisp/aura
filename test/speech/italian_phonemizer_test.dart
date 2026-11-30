@@ -72,6 +72,10 @@ void main() {
       expect(phonemizer.transcribe('vigile'), 'vˈiʤile');
       expect(phonemizer.transcribe('incognita'), 'inkˈɔɲita');
       expect(phonemizer.transcribe('sottile'), 'sotːˈile');
+      expect(phonemizer.transcribe('i file di configurazione'),
+          startsWith('i fˈaɪl'));
+      expect(phonemizer.transcribe('il file'), 'il fˈaɪl');
+      expect(phonemizer.transcribe('le file serrate'), startsWith('le fˈile'));
       expect(phonemizer.transcribe('dinamico'), 'dinˈamiko');
       expect(phonemizer.transcribe('amico'), 'amˈiko');
       expect(phonemizer.transcribe('esterne'), 'estˈɛrne');

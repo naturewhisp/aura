@@ -316,14 +316,25 @@ class ItalianPhonemizer {
   /// Restituisce la trascrizione fonetica di [t], parola per parola.
   ///
   /// Punteggiatura e spazi restano al loro posto; gli apostrofi vengono rimossi.
+  static const _feminineBeforeFile = {
+    'le', 'delle', 'nelle', 'alle', 'sulle', 'dalle', 'tra', 'fra', //
+    'queste', 'quelle', 'poche', 'molte', 'lunghe', 'ordinate', 'serrate',
+  };
+
   String transcribe(String t) {
     t = t.toLowerCase().replaceAll('’', "'").replaceAll('…', '...');
     final b = StringBuffer();
+    var previousWord = '';
     for (final m in _tok.allMatches(t)) {
       final x = m.group(0)!;
-      b.write(RegExp('[a-zàèéìòóù]').hasMatch(x[0])
-          ? _word(x)
-          : x.replaceAll("'", ''));
+      final isWord = RegExp('[a-zàèéìòóù]').hasMatch(x[0]);
+      if (isWord && x == 'file') {
+        // «il file» (informatico) si legge all'inglese; «le file» (righe) all'italiana.
+        b.write(_feminineBeforeFile.contains(previousWord) ? 'fˈile' : 'fˈaɪl');
+      } else {
+        b.write(isWord ? _word(x) : x.replaceAll("'", ''));
+      }
+      if (isWord) previousWord = x;
     }
     return b
         .toString()

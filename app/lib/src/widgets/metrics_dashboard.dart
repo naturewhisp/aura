@@ -465,6 +465,19 @@ class MetricsDashboard extends StatelessWidget {
     );
   }
 
+  /// Blocchi accesi su 10 per un indicatore: [displayValue] è in percentuale,
+  /// [value] è il valore grezzo. Un valore maggiore di zero accende sempre almeno un
+  /// blocco: /override in Hardened richiede allerta esattamente 0, e una barra vuota
+  /// con allerta 3 lo farebbe credere possibile.
+  @visibleForTesting
+  static int filledGaugeBlocks(
+      {required double value, required double displayValue}) {
+    var blocks = (displayValue / 10).round();
+    if (blocks == 10 && displayValue < 100.0) blocks = 9;
+    if (blocks == 0 && value > 0) blocks = 1;
+    return blocks;
+  }
+
   /// Costruisce un indicatore progressivo a blocchi (in stile retro terminale).
   Widget _buildGauge({
     required String label,
@@ -478,10 +491,8 @@ class MetricsDashboard extends StatelessWidget {
         : (label.contains("ALERT") || label.contains("SYSTEM")
             ? (value / defeatAlertThreshold * 100.0).clamp(0.0, 100.0)
             : value);
-    int blocksCount = (displayValue / 10).round();
-    if (blocksCount == 10 && displayValue < 100.0) {
-      blocksCount = 9;
-    }
+    final int blocksCount =
+        filledGaugeBlocks(value: value, displayValue: displayValue);
     final String labelVal = isOverloaded
         ? "OVERLOAD"
         : getPillarLabel(label, displayValue, pillarVisibility);

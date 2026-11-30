@@ -42,11 +42,17 @@ const Map<String, String> _foreignLexicon = {
   'hardened': 'hˈɑɹdənd',
   'character': 'kˈɛɹəktɚ',
   'routine': 'rutˈin',
+  'feedback': 'fˈidbɛk',
 };
 
 /// Lessico di A.U.R.A.: grafia senza accenti → grafia con accento tonico e timbro.
 const Map<String, String> _stressLexicon = {
   'alterano': 'àlterano',
+  // Wiktionary dà «vuote»/«vuoti» con la o chiusa: qui restano alle regole (o aperta).
+  // «nomi» verrebbe derivato da «nomo» (nòmo) di Wiktionary: è il plurale di «nome».
+  'nomi': 'nómi',
+  'vuote': 'vuote',
+  'vuoti': 'vuoti',
   'alterino': 'àlterino',
   'alterne': 'altèrne',
   'caverne': 'cavèrne',

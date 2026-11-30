@@ -1,6 +1,15 @@
 import 'package:meta/meta.dart';
 
 part 'italian_phonemizer_data.dart';
+part 'italian_stress_wiktionary.dart';
+
+/// Lessico degli accenti: le voci curate a mano prevalgono su quelle generate.
+class _OwnLexicon {
+  const _OwnLexicon(this.extra);
+  final Map<String, String> extra;
+  String? operator [](String w) => _stressLexicon[w] ?? extra[w];
+  bool containsKey(String w) => this[w] != null;
+}
 
 class _Seg {
   _Seg(this.s, this.n, this.a);
@@ -15,12 +24,21 @@ class _Seg {
 /// L'ingresso deve essere già normalizzato (vedi [SpeechTextNormalizer]).
 @immutable
 class ItalianPhonemizer {
-  ItalianPhonemizer()
-      : _re = {for (final e in _patterns.entries) e.key: RegExp(e.value)};
+  /// Usa il lessico proprio e, per le parole che non vi compaiono, l'accento
+  /// ricavato da Wiktionary (vedi `tool/speech/generate_stress_lexicon.dart`).
+  ItalianPhonemizer() : _extra = _wiktionaryStress;
 
-  final Map<String, RegExp> _re;
+  /// Variante con accenti aggiuntivi espliciti al posto di quelli di Wiktionary:
+  /// serve allo strumento che genera il lessico e ai test.
+  const ItalianPhonemizer.withStressOverrides(Map<String, String> overrides)
+      : _extra = overrides;
+
+  static final Map<String, RegExp> _re = {
+    for (final e in _patterns.entries) e.key: RegExp(e.value)
+  };
+  final Map<String, String> _extra;
   Map<String, String> get _lex => _foreignLexicon;
-  Map<String, String> get _own => _stressLexicon;
+  _OwnLexicon get _own => _OwnLexicon(_extra);
   Set<String> get _atone => _atone_;
   Set<String> get _atone2 => _atone2_;
   static const _v = 'aeiouàèéìòóù';

@@ -716,3 +716,34 @@ allerta 0 → 25 → 56 → 87, sconfitta per blocco del sistema.
 Su richiesta dell'utente, il profilo di PANOPTICON ha ora due gradini: da allerta 50 velocità 1,07 e pause ×0,8; da
 allerta 70 velocità 1,15 e pause ×0,6. Sulla stessa battuta la voce dura 8,1 s, 7,7 s e 7,3 s (−5% e −10%), pause
 escluse. Non ancora ascoltato in gioco.
+
+### 12.11 Accenti da Wiktionary (2026-11-30)
+
+L'utente ha segnalato altre pronunce errate e ha approvato un lessico automatico (strada 1 di §11.10).
+
+- **Fonte:** estratto Wiktionary di kaikki.org (`kaikki.org-dictionary-Italian.jsonl`, 779.439.733 byte, scaricato
+  il 2026-11-30). Lo scaricamento è stato filtrato al volo e sono rimaste solo parola e IPA con l'accento: 87.057
+  parole. Licenza CC-BY-SA 4.0, citata nell'intestazione del file generato.
+- **Generazione:** `tool/speech/generate_stress_lexicon.dart` confronta, parola per parola, la posizione dell'accento
+  e il timbro di e/o prodotti dalle regole con quelli di Wiktionary.
+  - Se differiscono, cerca la grafia accentata che li riproduce.
+  - Salva solo le parole da correggere, in `lib/src/speech/italian_stress_wiktionary.dart`.
+  - Su 76.718 parole confrontabili, 64.636 sono già corrette dalle regole, 12.051 vengono corrette e 31 restano
+    irrisolte.
+  - Le parole con varianti di accento discordi restano alle regole.
+- **Precedenza:** viene prima il lessico proprio (`_stressLexicon`), poi Wiktionary, poi le regole.
+- **Effetto sui replay:** `tool/speech/compare_stress_lexicon.dart` ha confrontato 118 replay (17.702 parole).
+  - Cambiano 23 parole distinte, per 52 occorrenze, per esempio «crescita» (prima «crescìta»), «vènga», «mantèngo»,
+    «espórre», «avérne», «dovrésti», «pòri».
+  - Il lessico proprio copriva già le parole più frequenti: il guadagno riguarda soprattutto quelle nuove.
+- **Eccezioni rimaste:** Wiktionary dà «vuote»/«vuoti» con la o chiusa, quindi il lessico proprio le lascia alle
+  regole (o aperta).
+- **Fixture:** «dono» è ora «dóno», come nei dizionari. Le 59 trascrizioni della fixture cambiate sono state
+  rigenerate dopo averne controllato le parole.
+- **Limite:** gli omografi distinti solo dal senso (àncora/ancòra) non si risolvono e restano al lessico proprio.
+- **Forme flesse:** Wiktionary riporta la pronuncia quasi solo per il lemma. In una partita di prova l'utente ha
+  sentito «anomàla». Il generatore ora deriva da ogni lemma in -o (esclusi -co, -go, -io) le forme in -a, -i, -e con
+  lo stesso accento. Le parole confrontate passano a 112.936 e le correzioni a 25.592. Sui replay si aggiunge solo
+  «anomala»; nessun'altra parola cambia.
+- **Inglese:** aggiunto «feedback» (fˈidbɛk), che veniva letto all'italiana.
+- **Da fare:** altro ascolto in gioco.

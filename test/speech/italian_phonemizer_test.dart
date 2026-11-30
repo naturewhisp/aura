@@ -64,8 +64,10 @@ void main() {
       expect(phonemizer.transcribe('coincidono'), 'koinʧˈidono');
       expect(phonemizer.transcribe('decidono'), 'deʧˈidono');
       expect(phonemizer.transcribe('coinvolto'), 'koinvˈɔlto');
-      expect(phonemizer.transcribe('reintegro'), startsWith('rein'));
-      expect(phonemizer.transcribe('dono'), 'dˈɔno');
+      expect(phonemizer.transcribe('reintegro').replaceAll('ˈ', ''),
+          startsWith('rein'));
+      expect(
+          phonemizer.transcribe('dono'), 'dˈono'); // dóno, come in Wiktionary
       expect(phonemizer.transcribe('poi'), 'pˈɔj');
       expect(phonemizer.transcribe('coi'), 'kˈɔj');
       expect(phonemizer.transcribe('qualsiasi'), 'kwalsˈiazi');
@@ -88,6 +90,25 @@ void main() {
       expect(phonemizer.transcribe("Perché insisti?"), endsWith('?'));
       expect(phonemizer.transcribe("dell'operatore"), isNot(contains("'")));
       expect(phonemizer.transcribe(''), '');
+    });
+
+    test('accenti da Wiktionary per le parole fuori dal lessico proprio', () {
+      expect(phonemizer.transcribe('crescita'), 'krˈeʃita');
+      expect(phonemizer.transcribe('mantengo'), 'mantˈɛnɡo');
+      expect(phonemizer.transcribe('esporre'), 'espˈorɾe');
+      // Forme flesse derivate dal lemma «anomalo» (segnalato in gioco).
+      expect(phonemizer.transcribe('anomala'), 'anˈɔmala');
+      expect(phonemizer.transcribe('feedback'), 'fˈidbɛk');
+      const rulesOnly = ItalianPhonemizer.withStressOverrides({});
+      expect(rulesOnly.transcribe('crescita'), 'kreʃˈita');
+    });
+
+    test('il lessico proprio prevale su quello di Wiktionary', () {
+      // Wiktionary dà «vuote» con la o chiusa; il lessico proprio la tiene aperta.
+      expect(phonemizer.transcribe('vuote'), 'vwˈɔte');
+      const override =
+          ItalianPhonemizer.withStressOverrides({'alterano': 'altèrano'});
+      expect(override.transcribe('alterano'), 'ˈalterano');
     });
   });
 }

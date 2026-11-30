@@ -60,7 +60,9 @@ class SpeechTextPlanner {
       final to = m?.start ?? displayText.length;
       if (to > from) _planPlain(displayText, from, to, out);
       if (m != null) {
-        final spoken = normalizer.normalize(m.group(1)!).replaceAll('\n', ' ');
+        final spoken = normalizer
+            .normalize(m.group(1) ?? m.group(2)!)
+            .replaceAll('\n', ' ');
         final phonemes = phonemizer.transcribe(spoken);
         if (phonemes.trim().isNotEmpty) {
           out.add(SpeechChunk(
@@ -76,7 +78,9 @@ class SpeechTextPlanner {
     return out;
   }
 
-  static final _systemNote = RegExp(r'\[([^\[\]\n]{1,120})\]');
+  /// Note di sistema tra parentesi quadre o tra asterischi (Gemma usa entrambe).
+  static final _systemNote =
+      RegExp(r'\[([^\[\]\n]{1,120})\]|\*([^*\n]{1,120})\*');
 
   void _planPlain(String text, int start, int end, List<SpeechChunk> out) {
     final part = text.substring(start, end);

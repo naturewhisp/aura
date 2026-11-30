@@ -9,7 +9,7 @@ const Map<String, String> _patterns = {
   'AMB_ANO':
       r'(umano|lontano|invano|strano|sovrano|italiano|urbano|quotidiano|arcano|profano|sano|vano|piano|mano|grano|insano|militano)$',
   'PIANE_ICO':
-      r'(nemic|(?:^|in)amic|^antic|fatic|formic|radic|matric|felic|attric|trice|tric[ie]|mendic|vescic|intric)(o|a|he|hi|i|e)$',
+      r'(nemic|^(?:in)?amic|^antic|fatic|formic|radic|matric|felic|attric|trice|tric[ie]|mendic|vescic|intric)(o|a|he|hi|i|e)$',
   'PIANE_ONO':
       r'^(abbandono|perdono|frastuono|suono|tono|sono|dono|trono|buono|icono|condono)$',
   'SDR':
@@ -46,6 +46,21 @@ const Map<String, String> _foreignLexicon = {
 
 /// Lessico di A.U.R.A.: grafia senza accenti → grafia con accento tonico e timbro.
 const Map<String, String> _stressLexicon = {
+  'alterano': 'àlterano',
+  'alterino': 'àlterino',
+  'alterne': 'altèrne',
+  'caverne': 'cavèrne',
+  'cisterne': 'cistèrne',
+  'esterne': 'estèrne',
+  'eterne': 'etèrne',
+  'inferne': 'infèrne',
+  'interne': 'intèrne',
+  'lanterne': 'lantèrne',
+  'moderne': 'modèrne',
+  'singole': 'sìngole',
+  'singoli': 'sìngoli',
+  'superne': 'supèrne',
+  'taverne': 'tavèrne',
   'agile': 'àgile',
   'agili': 'àgili',
   'debole': 'dèbole',

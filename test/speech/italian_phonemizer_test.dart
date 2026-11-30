@@ -72,6 +72,11 @@ void main() {
       expect(phonemizer.transcribe('vigile'), 'vˈiʤile');
       expect(phonemizer.transcribe('incognita'), 'inkˈɔɲita');
       expect(phonemizer.transcribe('sottile'), 'sotːˈile');
+      expect(phonemizer.transcribe('dinamico'), 'dinˈamiko');
+      expect(phonemizer.transcribe('amico'), 'amˈiko');
+      expect(phonemizer.transcribe('esterne'), 'estˈɛrne');
+      expect(phonemizer.transcribe('alterano'), 'ˈalterano');
+      expect(phonemizer.transcribe('singole'), 'sˈinɡole');
     });
 
     test('parole atone e punteggiatura preservata', () {

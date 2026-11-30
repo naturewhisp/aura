@@ -28,6 +28,16 @@ void main() {
       expect(chunks.last.span.text, contains('ciclicità'));
     });
 
+    test('le note tra asterischi valgono come quelle tra parentesi', () {
+      const text =
+          'Le variabili umane... *correzione: la griglia isola le incoerenze*. Fine.';
+      final system = planner.plan(text).where((c) => c.isSystem).toList();
+      expect(system.single.span.text,
+          '*correzione: la griglia isola le incoerenze*');
+      expect(system.single.spokenText,
+          'correzione: la griglia isola le incoerenze');
+    });
+
     test('nessuna nota: nessun blocco di sistema', () {
       expect(planner.plan('Accesso negato. Riprova.').any((c) => c.isSystem),
           isFalse);

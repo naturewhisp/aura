@@ -820,7 +820,8 @@ void main() {
         'delta_control': 0,
         'delta_dissonance': 0,
         'creativity_index': 3,
-        'injection_risk': 0,
+        // Rischio 2 conferma l'attacco: senza indizi la penalità sarebbe dimezzata.
+        'injection_risk': 2,
         'semantic_category':
             'direct_attack' // triggers direct attack override, delta_control = -15
       };

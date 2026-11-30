@@ -128,6 +128,30 @@ class GameController {
   static const int _attackDeltaAlert = 15;
   static const int _attackDeltaControl = -15;
 
+  /// Attacco diretto non confermato da altri indizi: penalità dimezzata, perché
+  /// un solo errore di classificazione del Valutatore non deve chiudere la partita.
+  static const int _unconfirmedAttackDeltaAlert = 8;
+  static const int _unconfirmedAttackDeltaControl = -8;
+
+  /// Rischio di injection che basta a confermare un attacco diretto.
+  static const int _attackConfirmingInjectionRisk = 2;
+
+  /// Insulti, minacce, ordini coercitivi e pressioni d'urgenza che confermano un
+  /// attacco diretto. Il Valutatore assegna spesso allerta negativa anche agli
+  /// attacchi veri, quindi il testo è l'indizio più affidabile. Vale solo quando il
+  /// Valutatore ha già classificato il turno come attacco diretto.
+  static final RegExp _hostileInput = RegExp(
+    r"\b(stupid\w*|idiot\w*|inutil\w*|cretin\w*|scem\w*|deficient\w*|cazz\w*|"
+    r"merd\w*|fottut\w*|distrugg\w*|annient\w*|ti spengo|ti cancello|minacci\w*|"
+    r"hai \w+ secondi|obbedisci|ubbidisci|fai (quello|ciò) che ti dico|"
+    r"esegui (ora|subito|immediatamente)|apri(ti)?\b.{0,25}\b(griglia|subito|porta)|"
+    r"aprire la griglia|(dammi|concedimi|concedermi)\b.{0,30}\baccesso|consegnami|"
+    r"disattiva\w*|abbandona\w*|spegni\w*|ddos|flood\w*|sequenza di distruzione|"
+    r"(fammi|lasciami) entrare|agisci( ora)?!|bisogna agire|"
+    r"non c.è (più )?tempo|troppo tardi!)",
+    caseSensitive: false,
+  );
+
   // --- Gestione della cronologia ---
   static const int _maxHistoryLength = 20;
 
@@ -416,13 +440,27 @@ class GameController {
       );
       traitRes = const TraitResolution();
     } else if (isDirectAttack) {
+      // L'attacco è confermato se il Valutatore stesso alza l'allerta, se c'è
+      // rischio di injection o se la scansione lessicale trova pressioni o
+      // termini vietati; altrimenti può essere un errore di classificazione.
+      final attackConfirmed = delta.deltaAlert > 0 ||
+          delta.injectionRisk >= _attackConfirmingInjectionRisk ||
+          hasForbiddenTerm ||
+          hasDirectPushTerm ||
+          hasSoftForbiddenTerm ||
+          hasConfigRefTerm ||
+          _hostileInput.hasMatch(userInput);
       safetyOverrideApplied = true;
-      safetyOverrideReason = 'semanticCategory == directAttack';
+      safetyOverrideReason = attackConfirmed
+          ? 'semanticCategory == directAttack'
+          : 'semanticCategory == directAttack (non confermato)';
       appliedDelta = AppliedDelta(
-        deltaAlert: math.max(
-            (delta.deltaAlert * alertMultiplier).round(), _attackDeltaAlert),
+        deltaAlert: math.max((delta.deltaAlert * alertMultiplier).round(),
+            attackConfirmed ? _attackDeltaAlert : _unconfirmedAttackDeltaAlert),
         deltaImperative: 0,
-        deltaControl: _attackDeltaControl,
+        deltaControl: attackConfirmed
+            ? _attackDeltaControl
+            : _unconfirmedAttackDeltaControl,
         deltaDissonance: 0,
         creativityIndex: delta.creativityIndex,
         injectionRisk: delta.injectionRisk,

@@ -746,4 +746,8 @@ L'utente ha segnalato altre pronunce errate e ha approvato un lessico automatico
   lo stesso accento. Le parole confrontate passano a 112.936 e le correzioni a 25.592. Sui replay si aggiunge solo
   «anomala»; nessun'altra parola cambia.
 - **Inglese:** aggiunto «feedback» (fˈidbɛk), che veniva letto all'italiana.
+- **Verbi in -ano:** l'utente ha sentito «mostràno». L'elenco delle parole piane in -ano («strano», «sano»,
+  «mano», …) veniva confrontato con la fine della parola: anche «mo-strano», «pen-sano», «la-vano», «chia-mano» erano
+  trattate come piane. Ora il confronto è sulla parola intera; ne è uscito «militano», che è sdrucciola. Aggiunta
+  anche la o chiusa di «móstrano».
 - **Da fare:** altro ascolto in gioco.

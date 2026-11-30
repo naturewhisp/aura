@@ -99,6 +99,10 @@ void main() {
       // Forme flesse derivate dal lemma «anomalo» (segnalato in gioco).
       expect(phonemizer.transcribe('anomala'), 'anˈɔmala');
       expect(phonemizer.transcribe('feedback'), 'fˈidbɛk');
+      // Verbi in -ano che finiscono come «strano», «sano», «mano» (segnalato in gioco).
+      expect(phonemizer.transcribe('mostrano'), 'mˈostrano');
+      expect(phonemizer.transcribe('pensano'), 'pˈɛnsano');
+      expect(phonemizer.transcribe('strano'), 'strˈano');
       const rulesOnly = ItalianPhonemizer.withStressOverrides({});
       expect(rulesOnly.transcribe('crescita'), 'kreʃˈita');
     });

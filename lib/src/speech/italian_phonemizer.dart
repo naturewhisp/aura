@@ -289,7 +289,7 @@ class ItalianPhonemizer {
                 RegExp(r'[nm](?![aeiouɛɔjwnm])|rs[aeo]|rre|rm[aeio]$')
                         .matchAsPrefix(tail) !=
                     null ||
-                RegExp(r'(post[oaie]|(dott|rott|ridott)[oaie]|mostr[aeoi]|ascolt[oaie]|risors[ae]|forz[ae]_|scansiono|torr.|corr.)$')
+                RegExp(r'(post[oaie]|(dott|rott|ridott)[oaie]|mostr([aeoi]|ano)|ascolt[oaie]|risors[ae]|forz[ae]_|scansiono|torr.|corr.)$')
                     .hasMatch(w)) ||
             RegExp(r'(forte|morte|porta|norma|enorme|^corpo|oste|^costo)$')
                 .hasMatch(w);

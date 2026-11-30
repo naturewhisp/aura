@@ -7,7 +7,7 @@ const Map<String, String> _patterns = {
   'PIANE_ERE':
       r'(^|.)(av|pot|dov|sap|ved|vol|ten|cad|tem|val|man|god|piac|tac|sed|par|suad|giac|nuoc|rat|lev)er(e|$)',
   'AMB_ANO':
-      r'(umano|lontano|invano|strano|sovrano|italiano|urbano|quotidiano|arcano|profano|sano|vano|piano|mano|grano|insano|militano)$',
+      r'^(dis)?(umano|lontano|invano|strano|sovrano|italiano|urbano|quotidiano|arcano|profano|sano|vano|piano|mano|grano|insano)$',
   'PIANE_ICO':
       r'(nemic|^(?:in)?amic|^antic|fatic|formic|radic|matric|felic|attric|trice|tric[ie]|mendic|vescic|intric)(o|a|he|hi|i|e)$',
   'PIANE_ONO':

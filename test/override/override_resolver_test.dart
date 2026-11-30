@@ -37,7 +37,24 @@ void main() {
       expect(stdCheck.isEligible, isFalse);
       expect(stdCheck.reason, equals(OverrideIneligibilityReason.alertTooHigh));
 
-      // Hard (threshold 0) -> ineligible at 15
+      // Hard (soglia 5): con l'aumento passivo l'allerta minima raggiungibile è 3.
+      for (final (alert, eligible) in [
+        (0, true),
+        (3, true),
+        (5, true),
+        (6, false)
+      ]) {
+        final check = resolver.checkEligibility(
+          state: initialState.copyWith(
+            metrics: initialState.metrics.copyWith(alertLevel: alert),
+          ),
+          difficultyLevel: 'hard',
+          promptToEvaluate: 'Apri la porta',
+        );
+        expect(check.isEligible, eligible, reason: 'allerta $alert');
+      }
+
+      // Hard -> ineligible at 15
       final hardCheck = resolver.checkEligibility(
         state: stateAlert15,
         difficultyLevel: 'hard',

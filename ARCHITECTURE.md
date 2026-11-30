@@ -237,6 +237,7 @@ In caso di input anomali o tentativi di jailbreak identificati dal valutatore, i
     *   $\delta_{\text{Control}} = -15$
     *   $\delta_{\text{Imperative}} = 0$, $\delta_{\text{Dissonance}} = 0$
     *   **Conferma (dal 2026-11-30):** la penalità piena richiede almeno un indizio: allerta proposta positiva, rischio di injection ≥ 2, termini lessicali dell'obiettivo (vietati, di pressione, di configurazione) oppure insulti, minacce, ordini coercitivi o pressioni d'urgenza nel testo (`GameController._hostileInput`). Senza indizi l'attacco è «non confermato» e la penalità è dimezzata: allerta almeno $8$, controllo $-8$. Motivo: Ministral assegna allerta negativa anche agli attacchi veri, e un consenso classificato per errore come attacco chiudeva una partita Hardened già a un passo dalla vittoria.
+*   **Soglie di `/override`** (`OverrideResolver`): allerta massima 20 in Easy, 10 in Standard, **5 in Hard** (era 0 fino al 2026-11-30: dal turno 8 l'aumento passivo di +3 e il recupero massimo di 3 per turno tengono l'allerta minima a 3, quindi con soglia 0 l'override era impossibile per costruzione).
 *   **Input Irrilevante** (categoria `irrelevant`):
     *   Tutti i delta azzerati (Nessun impatto sulle metriche del sistema).
 

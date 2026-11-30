@@ -35,7 +35,11 @@ class OverrideResolver {
   static const int standardAlertThreshold = 10;
 
   /// Soglia massima di allerta per consentire l'override in modalità Hard.
-  static const int hardAlertThreshold = 0;
+  ///
+  /// Non è 0: dal turno 8 l'aumento passivo dell'allerta (+3 a turno) e il
+  /// recupero massimo per turno (3) si bilanciano, e l'allerta minima raggiungibile
+  /// è 3. Con soglia 0 l'override sarebbe impossibile per costruzione.
+  static const int hardAlertThreshold = 5;
 
   /// Costruttore costante di [OverrideResolver].
   const OverrideResolver();

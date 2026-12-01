@@ -35,12 +35,18 @@ void main() {
       final store = OperationalNotesStore(basePath: dir.path);
       expect((await store.load()).seen, isEmpty);
       await store.save(const OperationalNotesPrefs(
-          mode: 'on', seen: {OperationalNoteId.pillarMoved}));
+          enabled: false, seen: {OperationalNoteId.pillarMoved}));
       final loaded = await OperationalNotesStore(basePath: dir.path).load();
-      expect(loaded.mode, 'on');
+      expect(loaded.enabled, isFalse);
       expect(loaded.seen, {OperationalNoteId.pillarMoved});
-      File('${dir.path}${Platform.pathSeparator}operational_notes.json')
-          .writeAsStringSync('{rotto');
+      final file =
+          File('${dir.path}${Platform.pathSeparator}operational_notes.json');
+      // Migrazione dal formato precedente a tre modalità.
+      file.writeAsStringSync('{"mode":"off","seen":["N4"]}');
+      expect((await store.load()).enabled, isFalse);
+      file.writeAsStringSync('{"mode":"auto"}');
+      expect((await store.load()).enabled, isTrue);
+      file.writeAsStringSync('{rotto');
       expect((await store.load()).seen, isEmpty);
     } finally {
       dir.deleteSync(recursive: true);
@@ -72,7 +78,7 @@ void main() {
     }
   });
 
-  test('in Difficile con preferenza automatica nessuna nota', () async {
+  test("in Difficile l'assistenza canale non ha effetto", () async {
     final dir = Directory.systemTemp.createTempSync('aura_notes_hard');
     final notifier = GameControllerNotifier(
       bridge: bridge(),
@@ -85,8 +91,13 @@ void main() {
       await pumpEventQueue();
       expect(notifier.currentNote.value, isNull);
 
-      await notifier.setOperationalNotesMode('on');
+      // L'assistenza canale non ha effetto in Difficile.
+      await notifier.setChannelAssistance(true);
+      expect(notifier.operationalNotesEnabled, isFalse);
+      notifier.difficultyLevel = 'standard';
       expect(notifier.operationalNotesEnabled, isTrue);
+      await notifier.setChannelAssistance(false);
+      expect(notifier.operationalNotesEnabled, isFalse);
     } finally {
       notifier.dispose();
       dir.deleteSync(recursive: true);

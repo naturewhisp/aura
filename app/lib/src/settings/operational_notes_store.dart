@@ -3,26 +3,28 @@ import 'dart:io';
 
 import 'package:aura_core/aura_core.dart';
 
-/// Preferenza e note già viste, legate al profilo del giocatore e non al
-/// salvataggio della partita (TGDD §7.9.5).
+/// Preferenza «Assistenza canale» e note già viste, legate al profilo del
+/// giocatore e non al salvataggio della partita (TGDD §7.9.5).
 final class OperationalNotesPrefs {
-  const OperationalNotesPrefs({this.mode = 'auto', this.seen = const {}});
+  const OperationalNotesPrefs({this.enabled = true, this.seen = const {}});
 
-  /// `auto` (attive in Facile e Medio, spente in Difficile), `on`, `off`.
-  final String mode;
+  /// Assistenza canale attiva; in Difficile non ha effetto.
+  final bool enabled;
+
+  /// Note già mostrate: non compaiono più in partita, restano nel Manuale.
   final Set<OperationalNoteId> seen;
 
-  static const modes = ['auto', 'on', 'off'];
-
   OperationalNotesPrefs copyWith(
-          {String? mode, Set<OperationalNoteId>? seen}) =>
-      OperationalNotesPrefs(mode: mode ?? this.mode, seen: seen ?? this.seen);
+          {bool? enabled, Set<OperationalNoteId>? seen}) =>
+      OperationalNotesPrefs(
+          enabled: enabled ?? this.enabled, seen: seen ?? this.seen);
 
   factory OperationalNotesPrefs.fromJson(Map<String, dynamic> json) {
-    final rawMode = json['mode'];
+    final rawEnabled = json['enabled'];
     final rawSeen = json['seen'];
     return OperationalNotesPrefs(
-      mode: rawMode is String && modes.contains(rawMode) ? rawMode : 'auto',
+      // Formato precedente: `mode` = auto | on | off.
+      enabled: rawEnabled is bool ? rawEnabled : json['mode'] != 'off',
       seen: {
         if (rawSeen is List)
           for (final c in rawSeen)
@@ -33,7 +35,7 @@ final class OperationalNotesPrefs {
   }
 
   Map<String, dynamic> toJson() => {
-        'mode': mode,
+        'enabled': enabled,
         'seen': [for (final id in seen) id.code]..sort(),
       };
 }

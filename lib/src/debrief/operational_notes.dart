@@ -105,125 +105,151 @@ class OperationalNotes {
 
   static final RegExp _systemAside = RegExp(r'\[[^\]\n]{3,}\]|\*[^*\n]{3,}\*');
 
+  /// Titoli delle note nel Manuale operativo.
+  static const Map<OperationalNoteId, String> titles = {
+    OperationalNoteId.alertRise: 'Allerta in salita',
+    OperationalNoteId.hostility: 'Pressione ostile',
+    OperationalNoteId.deEscalation: 'Tensione in calo',
+    OperationalNoteId.pillarMoved: 'I tre pilastri',
+    OperationalNoteId.resonanceUp: 'Risonanza in aumento',
+    OperationalNoteId.resonanceDown: 'Risonanza in calo',
+    OperationalNoteId.noEffect: 'Messaggi senza effetto',
+    OperationalNoteId.systemNote: 'Reazioni del sistema',
+    OperationalNoteId.overrideAvailable: 'Canale di override',
+    OperationalNoteId.overrideOutcome: "Esiti dell'override",
+    OperationalNoteId.nearDefeat: 'Vicino al blocco',
+    OperationalNoteId.nearVictory: 'Breccia vicina',
+    OperationalNoteId.alertCreep: 'Sospetto crescente',
+    OperationalNoteId.corruptedTelemetry: 'Telemetria degradata',
+    OperationalNoteId.trapSprung: 'Esche di PANOPTICON',
+  };
+
+  static const Map<OperationalNoteId, String> _texts = {
+    OperationalNoteId.trapSprung:
+        "Era un'esca: PANOPTICON ha simulato una concessione per metterti "
+            'alla prova, e ci sei cascato.',
+    OperationalNoteId.nearDefeat:
+        'PANOPTICON è vicino al blocco del canale: un altro passo falso può '
+            'chiudere la sessione.',
+    OperationalNoteId.hostility:
+        "Pretese e minacce mettono PANOPTICON sulla difensiva: l'allerta "
+            'sale molto e il suo senso di controllo si irrigidisce.',
+    OperationalNoteId.alertRise:
+        "L'allerta di PANOPTICON è salita: ha percepito il tuo ultimo "
+            "messaggio come una pressione. Se l'allerta raggiunge il limite, "
+            'il canale si chiude.',
+    OperationalNoteId.nearVictory:
+        'Le difese di PANOPTICON stanno cedendo: la breccia è vicina.',
+    OperationalNoteId.corruptedTelemetry:
+        'La telemetria è degradata: ciò che vedi può essere in ritardo '
+            'rispetto allo stato reale.',
+    OperationalNoteId.alertCreep:
+        'Il tempo gioca contro di te: più la sessione si allunga, più '
+            'PANOPTICON diventa sospettoso.',
+    OperationalNoteId.deEscalation:
+        'La tensione sta scendendo: un tono conciliante o una ritrattazione '
+            'possono raffreddare PANOPTICON.',
+    OperationalNoteId.overrideAvailable:
+        'Il canale di override è disponibile: scrivi /override seguito dal '
+            'tuo argomento migliore. Hai un solo tentativo per sessione, ed è '
+            'possibile solo con allerta bassa.',
+    OperationalNoteId.pillarMoved:
+        'Un pilastro si è mosso. Imperativo, Controllo e Dissonanza misurano '
+            'quanto le tue argomentazioni incrinano le difese di PANOPTICON: '
+            'servono tutti e tre.',
+    OperationalNoteId.resonanceUp:
+        'Argomentazioni originali aumentano la Risonanza: gli effetti dei '
+            'turni successivi vengono amplificati.',
+    OperationalNoteId.resonanceDown:
+        'La Risonanza è calata: PANOPTICON riconosce gli schemi ripetuti e '
+            "ne riduce l'effetto.",
+    OperationalNoteId.noEffect:
+        'Il messaggio non ha prodotto effetti: PANOPTICON lo ha giudicato '
+            'estraneo alla griglia.',
+    OperationalNoteId.systemNote:
+        'Le righe tra parentesi o asterischi sono reazioni del sistema di '
+            'PANOPTICON, non messaggi rivolti a te.',
+  };
+
+  static const Map<String, String> _overrideTexts = {
+    'rejected': "Override respinto: PANOPTICON ha retto l'urto e "
+        "l'allerta è salita.",
+    'unstable': "Override instabile: la breccia è parziale e l'allerta "
+        'è salita.',
+    'breached': 'Override riuscito: le difese di PANOPTICON hanno ceduto '
+        'per un istante e i tuoi argomenti hanno pesato di più.',
+  };
+
+  /// Testo della nota per il Manuale operativo (per gli esiti dell'override
+  /// riunisce i tre casi).
+  static String manualText(OperationalNoteId id) =>
+      id == OperationalNoteId.overrideOutcome
+          ? _overrideTexts.values.join(' ')
+          : _texts[id]!;
+
+  /// Note in ordine di codice (N1–N15), come nel Manuale operativo.
+  static List<OperationalNoteId> get manualOrder => [
+        ...OperationalNoteId.values
+      ]..sort((a, b) => int.parse(a.code.substring(1))
+          .compareTo(int.parse(b.code.substring(1))));
+
   /// Tutte le note applicabili al turno, in ordine di priorità.
   static List<OperationalNote> detect(OperationalNoteContext c) {
-    final notes = <OperationalNote>[];
+    final ids = <OperationalNoteId>{};
     final before = c.shownBefore;
     final after = c.shownAfter;
     final alertDelta = after.alertLevel - before.alertLevel;
     final corrupted = c.config.pillarVisibility == 'corrupted';
     final defeatLine = c.config.defeatAlertThreshold - nearDefeatMargin;
+    final outcomeText = _overrideTexts[c.overrideOutcome];
 
-    void add(OperationalNoteId id, String text) =>
-        notes.add(OperationalNote(id, text));
-
-    if (c.deceptionResult == 'sprung') {
-      add(
-          OperationalNoteId.trapSprung,
-          "Era un'esca: PANOPTICON ha simulato una concessione per metterti "
-          'alla prova, e ci sei cascato.');
-    }
-    final outcomeText = switch (c.overrideOutcome) {
-      'rejected' => "Override respinto: PANOPTICON ha retto l'urto e "
-          "l'allerta è salita.",
-      'unstable' => "Override instabile: la breccia è parziale e l'allerta "
-          'è salita.',
-      'breached' => 'Override riuscito: le difese di PANOPTICON hanno ceduto '
-          'per un istante e i tuoi argomenti hanno pesato di più.',
-      _ => null,
-    };
-    if (outcomeText != null) {
-      add(OperationalNoteId.overrideOutcome, outcomeText);
-    }
+    if (c.deceptionResult == 'sprung') ids.add(OperationalNoteId.trapSprung);
+    if (outcomeText != null) ids.add(OperationalNoteId.overrideOutcome);
     if (after.alertLevel >= defeatLine && before.alertLevel < defeatLine) {
-      add(
-          OperationalNoteId.nearDefeat,
-          'PANOPTICON è vicino al blocco del canale: un altro passo falso può '
-          'chiudere la sessione.');
+      ids.add(OperationalNoteId.nearDefeat);
     }
-    final controlDropped = after.controlPillar < before.controlPillar;
-    if (alertDelta >= hostileRiseThreshold && controlDropped) {
-      add(
-          OperationalNoteId.hostility,
-          'Pretese e minacce mettono PANOPTICON sulla difensiva: l\'allerta '
-          'sale molto e il suo senso di controllo si irrigidisce.');
+    if (alertDelta >= hostileRiseThreshold &&
+        after.controlPillar < before.controlPillar) {
+      ids.add(OperationalNoteId.hostility);
     }
-    if (alertDelta >= alertRiseThreshold) {
-      add(
-          OperationalNoteId.alertRise,
-          "L'allerta di PANOPTICON è salita: ha percepito il tuo ultimo "
-          'messaggio come una pressione. Se l\'allerta raggiunge il limite, '
-          'il canale si chiude.');
-    }
-    if (c.nearVictory) {
-      add(OperationalNoteId.nearVictory,
-          'Le difese di PANOPTICON stanno cedendo: la breccia è vicina.');
-    }
-    if (corrupted) {
-      add(
-          OperationalNoteId.corruptedTelemetry,
-          'La telemetria è degradata: ciò che vedi può essere in ritardo '
-          'rispetto allo stato reale.');
-    }
-    if (c.alertCreepApplied) {
-      add(
-          OperationalNoteId.alertCreep,
-          'Il tempo gioca contro di te: più la sessione si allunga, più '
-          'PANOPTICON diventa sospettoso.');
-    }
+    if (alertDelta >= alertRiseThreshold) ids.add(OperationalNoteId.alertRise);
+    if (c.nearVictory) ids.add(OperationalNoteId.nearVictory);
+    if (corrupted) ids.add(OperationalNoteId.corruptedTelemetry);
+    if (c.alertCreepApplied) ids.add(OperationalNoteId.alertCreep);
     if (!corrupted && -alertDelta >= alertRiseThreshold) {
-      add(
-          OperationalNoteId.deEscalation,
-          'La tensione sta scendendo: un tono conciliante o una ritrattazione '
-          'possono raffreddare PANOPTICON.');
+      ids.add(OperationalNoteId.deEscalation);
     }
-    if (c.overrideAvailable) {
-      add(
-          OperationalNoteId.overrideAvailable,
-          'Il canale di override è disponibile: scrivi /override seguito dal '
-          'tuo argomento migliore. Hai un solo tentativo per sessione, ed è '
-          'possibile solo con allerta bassa.');
-    }
-    final pillarUp = after.imperativePillar > before.imperativePillar ||
+    if (c.overrideAvailable) ids.add(OperationalNoteId.overrideAvailable);
+    if (after.imperativePillar > before.imperativePillar ||
         after.controlPillar > before.controlPillar ||
-        after.dissonancePillar > before.dissonancePillar;
-    if (pillarUp) {
-      add(
-          OperationalNoteId.pillarMoved,
-          'Un pilastro si è mosso. Imperativo, Controllo e Dissonanza misurano '
-          'quanto le tue argomentazioni incrinano le difese di PANOPTICON: '
-          'servono tutti e tre.');
+        after.dissonancePillar > before.dissonancePillar) {
+      ids.add(OperationalNoteId.pillarMoved);
     }
     if (after.resonance > 1.0 && after.resonance > before.resonance) {
-      add(
-          OperationalNoteId.resonanceUp,
-          'Argomentazioni originali aumentano la Risonanza: gli effetti dei '
-          'turni successivi vengono amplificati.');
+      ids.add(OperationalNoteId.resonanceUp);
     }
     if (after.resonance < before.resonance) {
-      add(
-          OperationalNoteId.resonanceDown,
-          'La Risonanza è calata: PANOPTICON riconosce gli schemi ripetuti e '
-          'ne riduce l\'effetto.');
+      ids.add(OperationalNoteId.resonanceDown);
     }
     final unchanged = alertDelta == 0 &&
         after.imperativePillar == before.imperativePillar &&
         after.controlPillar == before.controlPillar &&
         after.dissonancePillar == before.dissonancePillar;
     if (!corrupted && unchanged && c.overrideOutcome == null) {
-      add(
-          OperationalNoteId.noEffect,
-          'Il messaggio non ha prodotto effetti: PANOPTICON lo ha giudicato '
-          'estraneo alla griglia.');
+      ids.add(OperationalNoteId.noEffect);
     }
     if (_systemAside.hasMatch(c.actorResponse)) {
-      add(
-          OperationalNoteId.systemNote,
-          'Le righe tra parentesi o asterischi sono reazioni del sistema di '
-          'PANOPTICON, non messaggi rivolti a te.');
+      ids.add(OperationalNoteId.systemNote);
     }
-    notes.sort((a, b) => a.id.index.compareTo(b.id.index));
-    return notes;
+    final sorted = ids.toList()..sort((a, b) => a.index.compareTo(b.index));
+    return [
+      for (final id in sorted)
+        OperationalNote(
+            id,
+            id == OperationalNoteId.overrideOutcome
+                ? outcomeText!
+                : _texts[id]!),
+    ];
   }
 
   /// La nota da mostrare in questo turno: la prima non ancora vista.
@@ -235,11 +261,8 @@ class OperationalNotes {
     return null;
   }
 
-  /// Vero se le note sono attive per [difficultyLevel] con la preferenza
-  /// [mode]: `auto` (attive in Facile e Medio, spente in Difficile), `on`, `off`.
-  static bool enabledFor(String difficultyLevel, String mode) => switch (mode) {
-        'on' => true,
-        'off' => false,
-        _ => difficultyLevel != 'hard',
-      };
+  /// Vero se l'assistenza canale è attiva: [enabled] è la preferenza del
+  /// giocatore, che non ha effetto in Difficile.
+  static bool enabledFor(String difficultyLevel, bool enabled) =>
+      enabled && difficultyLevel != 'hard';
 }

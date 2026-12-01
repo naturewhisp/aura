@@ -536,7 +536,7 @@ void main() {
       );
       await tester.pump();
 
-      await tester.sendKeyEvent(LogicalKeyboardKey.digit5);
+      await tester.sendKeyEvent(LogicalKeyboardKey.digit6);
       // Avanza la sequenza di lampeggiamento della voce di menu (6 cicli da 60 ms).
       for (var i = 0; i < 8; i++) {
         await tester.pump(const Duration(milliseconds: 60));

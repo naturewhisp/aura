@@ -6,6 +6,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:aura_core/aura_offline.dart';
 import '../state_management/game_controller_notifier.dart';
+import 'operational_manual_screen.dart';
 import '../state_management/ui_failure_message.dart';
 import '../audio/audio_manager.dart';
 import '../speech/voice_service.dart';
@@ -106,7 +107,7 @@ class _BootMenuScreenState extends State<BootMenuScreen>
   // Indici e chiavi globali per la navigazione del menu ed effetti di lampeggiamento
   int _selectedMenuIndex = 0;
   int? _flashingIndex;
-  final List<GlobalKey> _menuKeys = List.generate(6, (index) => GlobalKey());
+  final List<GlobalKey> _menuKeys = List.generate(7, (index) => GlobalKey());
 
   LlamaServerDetectionResult? _detectionResult;
   LocalInferenceSnapshot? _runtimeSnapshot;
@@ -403,7 +404,7 @@ class _BootMenuScreenState extends State<BootMenuScreen>
     if (_flashingIndex != null) return;
     int prev = _selectedMenuIndex;
     do {
-      _selectedMenuIndex = (_selectedMenuIndex - 1 + 6) % 6;
+      _selectedMenuIndex = (_selectedMenuIndex - 1 + 7) % 7;
     } while (_selectedMenuIndex == 2 &&
         !widget.notifier.activeSessionExists &&
         _selectedMenuIndex != prev);
@@ -416,7 +417,7 @@ class _BootMenuScreenState extends State<BootMenuScreen>
     if (_flashingIndex != null) return;
     int prev = _selectedMenuIndex;
     do {
-      _selectedMenuIndex = (_selectedMenuIndex + 1) % 6;
+      _selectedMenuIndex = (_selectedMenuIndex + 1) % 7;
     } while (_selectedMenuIndex == 2 &&
         !widget.notifier.activeSessionExists &&
         _selectedMenuIndex != prev);
@@ -511,6 +512,11 @@ class _BootMenuScreenState extends State<BootMenuScreen>
         });
         break;
       case 5:
+        setState(() {
+          _subScreen = "manual";
+        });
+        break;
+      case 6:
         unawaited(_disconnect());
     }
   }
@@ -635,6 +641,9 @@ class _BootMenuScreenState extends State<BootMenuScreen>
         } else if (event.logicalKey == LogicalKeyboardKey.digit5 ||
             event.logicalKey == LogicalKeyboardKey.numpad5) {
           _executeOption(5);
+        } else if (event.logicalKey == LogicalKeyboardKey.digit6 ||
+            event.logicalKey == LogicalKeyboardKey.numpad6) {
+          _executeOption(6);
         }
       } else if (_subScreen == "replays" &&
           event.logicalKey == LogicalKeyboardKey.escape) {
@@ -644,7 +653,7 @@ class _BootMenuScreenState extends State<BootMenuScreen>
         setState(() {
           _subScreen = "replays";
         });
-      } else if (_subScreen == "settings" &&
+      } else if ((_subScreen == "settings" || _subScreen == "manual") &&
           event.logicalKey == LogicalKeyboardKey.escape) {
         _backToMainMenu();
       }
@@ -756,6 +765,11 @@ class _BootMenuScreenState extends State<BootMenuScreen>
         return _buildReplayDetailScreen();
       case "settings":
         return _buildSettingsScreen();
+      case "manual":
+        return OperationalManualScreen(
+          seen: widget.notifier.notesPrefs.seen,
+          onBack: _backToMainMenu,
+        );
       case "onboarding":
         final services = _services();
         return FirstRunModelSetupScreen(
@@ -982,9 +996,17 @@ class _BootMenuScreenState extends State<BootMenuScreen>
                 _buildMenuButton(
                   5,
                   "5",
+                  "MANUALE OPERATIVO",
+                  "Rileggi le note di analisi del canale già rilevate in partita",
+                  () => _executeOption(5),
+                ),
+                const SizedBox(height: 12.0),
+                _buildMenuButton(
+                  6,
+                  "6",
                   "DISCONNETTI",
                   "Chiudi il terminale e disconnetti il link neurale",
-                  () => _executeOption(5),
+                  () => _executeOption(6),
                 ),
               ],
             ),
@@ -1344,44 +1366,15 @@ class _BootMenuScreenState extends State<BootMenuScreen>
               const SizedBox(height: 24.0),
 
               // Note operative contestuali (TGDD §7.9)
-              _buildDropdownSetting(
-                "NOTE OPERATIVE IN PARTITA",
-                widget.notifier.notesPrefs.mode,
-                const ["auto", "on", "off"],
+              _buildToggleSetting(
+                "ASSISTENZA CANALE",
+                "Note che spiegano una volta sola cosa è appena successo in partita. Nessun effetto in difficoltà Difficile. Le note già viste restano nel Manuale operativo.",
+                widget.notifier.notesPrefs.enabled,
                 (val) {
-                  if (val != null) {
-                    setState(() {
-                      unawaited(widget.notifier.setOperationalNotesMode(val));
-                    });
-                  }
+                  setState(() {
+                    unawaited(widget.notifier.setChannelAssistance(val));
+                  });
                 },
-                labels: const {
-                  "auto": "AUTOMATICHE (SPENTE IN DIFFICILE)",
-                  "on": "SEMPRE ATTIVE",
-                  "off": "SPENTE",
-                },
-              ),
-              const SizedBox(height: 6.0),
-              Row(
-                children: [
-                  Expanded(
-                    child: Text(
-                      "Spiegano una volta sola cosa è appena successo. Già viste: ${widget.notifier.notesPrefs.seen.length} su ${OperationalNoteId.values.length}.",
-                      key: const Key('operational_notes_seen'),
-                      style: const TextStyle(
-                        fontFamily: 'monospace',
-                        color: Color(0xFFFFB000),
-                        fontSize: 11.0,
-                        fontWeight: FontWeight.bold,
-                      ),
-                    ),
-                  ),
-                  _buildRetroLinkButton("MOSTRA DI NUOVO", () {
-                    setState(() {
-                      unawaited(widget.notifier.resetOperationalNotes());
-                    });
-                  }),
-                ],
               ),
               const SizedBox(height: 24.0),
 

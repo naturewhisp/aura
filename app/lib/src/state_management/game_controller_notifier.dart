@@ -474,9 +474,9 @@ class GameControllerNotifier extends ChangeNotifier {
   final ValueNotifier<OperationalNote?> currentNote =
       ValueNotifier<OperationalNote?>(null);
 
-  /// Vero se le note sono attive per la difficoltà corrente.
+  /// Vero se l'assistenza canale è attiva nella difficoltà corrente.
   bool get operationalNotesEnabled =>
-      OperationalNotes.enabledFor(difficultyLevel, notesPrefs.mode);
+      OperationalNotes.enabledFor(difficultyLevel, notesPrefs.enabled);
 
   Future<void> _loadNotesPrefs() async {
     notesPrefs = await _notesStore.load();
@@ -492,17 +492,9 @@ class GameControllerNotifier extends ChangeNotifier {
     }
   }
 
-  /// Imposta la preferenza: `auto`, `on` oppure `off`.
-  Future<void> setOperationalNotesMode(String mode) async {
-    if (!OperationalNotesPrefs.modes.contains(mode)) return;
-    notesPrefs = notesPrefs.copyWith(mode: mode);
-    notifyListeners();
-    await _saveNotesPrefs();
-  }
-
-  /// «Mostra di nuovo le note operative»: azzera l'elenco delle note viste.
-  Future<void> resetOperationalNotes() async {
-    notesPrefs = notesPrefs.copyWith(seen: const {});
+  /// Attiva o disattiva l'assistenza canale (senza effetto in Difficile).
+  Future<void> setChannelAssistance(bool enabled) async {
+    notesPrefs = notesPrefs.copyWith(enabled: enabled);
     notifyListeners();
     await _saveNotesPrefs();
   }

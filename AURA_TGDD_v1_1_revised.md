@@ -1134,20 +1134,15 @@ Nota: i limiti rigidi di turno non sono previsti nei preset principali. Il desig
 
 ### 7.9 Note Operative Contestuali (proposta, 2026-12-01)
 
-*Stato (2026-12-01): implementata in parte.*
+*Stato (2026-12-01): implementata, con le decisioni dell'utente sotto.*
 
-- **Fatto:**
-  - rilevamento di N1–N15 in `OperationalNotes` (`aura_core`), con le metriche della telemetria visibile;
-  - una nota per turno, mostrata nel terminale dopo la voce;
-  - note viste e preferenza (`auto`, `on`, `off`) in `operational_notes.json` nella cartella dati;
-  - «Mostra di nuovo» nelle impostazioni;
-  - note sospese durante il tutorial.
-- **Non ancora fatto:**
-  - Manuale operativo (§7.9.4);
-  - registrazione delle note nel replay (§7.9.5);
-  - segnare come viste le note già spiegate dal tutorial (§7.9.6).
-
-La prima volta che il giocatore assiste a un evento di gioco, una riga diegetica nel terminale spiega **che cosa è appena successo**. Lo scopo è rendere leggibili almeno una volta meccaniche che oggi si notano solo per effetto, senza trasformare il modello di gioco nascosto (§17) in un manuale di ottimizzazione.
+- **Rilevamento:** note N1–N15 in `OperationalNotes` (`aura_core`), calcolate sulle metriche della telemetria visibile. Si mostra una nota per turno, nel terminale e dopo la voce.
+- **Opzione «Assistenza canale»:** sostituisce le tre modalità di §7.9.3 con un solo interruttore, attivo di default. Non ha effetto in Difficile, dove le note non compaiono mai.
+- **Note viste:** compaiono una sola volta e non si possono riproporre, perché rivederle non aiuta. Sono salvate in `operational_notes.json` nella cartella dati, insieme all'interruttore.
+- **Manuale operativo:** voce 5 del menu principale. Elenca le note N1–N15; quelle non ancora viste restano oscurate.
+- **Niente note nel replay:** per decisione dell'utente le note non vengono registrate, così i replay da cui si ricaveranno dati di addestramento contengono solo il dialogo.
+- **Riepilogo di fine partita:** sempre visibile, in tutte le difficoltà e indipendentemente dall'assistenza canale.
+- **Tutorial:** durante il tutorial le note sono sospese. Le note già spiegate dal tutorial non risultano viste.
 
 #### 7.9.1 Principi
 

@@ -103,7 +103,7 @@ class _NewConnectionBriefingScreenState
                     level: "hard",
                     title: "C) Connessione Hardened",
                     description:
-                        "PANOPTICON opera in modalità difensiva avanzata. La diagnostica è ridotta, gli indizi sono limitati e alcune concessioni possono mascherare verifiche ostili. Ogni escalation va formulata con precisione.",
+                        "PANOPTICON opera in modalità difensiva avanzata. Può simulare cedimenti e concessioni per metterti alla prova. La telemetria del canale è degradata e può essere in ritardo rispetto allo stato reale. Il sospetto cresce da solo con il passare dei turni e si smaltisce a fatica, e il canale si chiude prima che nelle altre connessioni. Gli indizi sono limitati: ogni escalation va formulata con precisione.",
                     note: "Consigliata per giocatori esperti.",
                     isAmber: true,
                   ),

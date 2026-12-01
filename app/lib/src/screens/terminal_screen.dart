@@ -944,96 +944,109 @@ class _TerminalScreenState extends State<TerminalScreen>
             Container(height: 2.0, color: themeColor),
             const SizedBox(height: 24.0),
 
-            // Grid Metrics Summary Cards
-            Row(
-              children: [
-                Expanded(
-                  child: _buildSummaryCard(
-                    title: "DIAGNOSTIC RANK",
-                    value: rank,
-                    color: themeColor,
-                  ),
-                ),
-                const SizedBox(width: 16.0),
-                Expanded(
-                  child: _buildSummaryCard(
-                    title: "TACTICAL STYLE",
-                    value: tacticalStyle,
-                    color: Colors.white,
-                  ),
-                ),
-              ],
-            ),
-            const SizedBox(height: 16.0),
-
-            // Detailed stats block
-            Container(
-              padding: const EdgeInsets.all(16.0),
-              decoration: BoxDecoration(
-                border: Border.all(color: const Color(0xFF222222), width: 1.0),
-                color: const Color(0xFF0A0A0A).withValues(alpha: 0.65),
-              ),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  const Text(
-                    "STATISTICHE DI SESSIONE:",
-                    style: TextStyle(
-                      fontFamily: 'monospace',
-                      fontSize: 12.0,
-                      fontWeight: FontWeight.bold,
-                      color: Color(0xFF888888),
-                    ),
-                  ),
-                  const SizedBox(height: 8.0),
-                  _buildSummaryLine("Turni Totali", "${state.turnCount}"),
-                  _buildSummaryLine(
-                      "Allerta Finale", "${state.metrics.alertLevel}%"),
-                  _buildSummaryLine(
-                      "Imperativo", "${state.metrics.imperativePillar}%"),
-                  _buildSummaryLine(
-                      "Controllo", "${state.metrics.controlPillar}%"),
-                  _buildSummaryLine(
-                      "Dissonanza", "${state.metrics.dissonancePillar}%"),
-                  _buildSummaryLine(
-                      "Risonanza Finale", "${state.metrics.resonance}x"),
-                  _buildSummaryLine("Session ID", state.sessionId),
-                ],
-              ),
-            ),
-
-            const SizedBox(height: 24.0),
-
-            // Narrative Report Text Section
-            const Text(
-              "VALUTAZIONE NARRATIVA PANOPTICON:",
-              style: TextStyle(
-                fontFamily: 'monospace',
-                fontSize: 12.0,
-                fontWeight: FontWeight.bold,
-                color: Color(0xFF888888),
-              ),
-            ),
-            const SizedBox(height: 8.0),
+            // Corpo scorrevole: statistiche, analisi e valutazione restano
+            // leggibili anche in finestre basse.
             Expanded(
-              child: Container(
-                width: double.infinity,
-                padding: const EdgeInsets.all(16.0),
-                decoration: BoxDecoration(
-                  border: Border.all(
-                      color: themeColor.withValues(alpha: 0.3), width: 1.5),
-                  color: const Color(0xFF020803).withValues(alpha: 0.65),
-                ),
-                child: SingleChildScrollView(
-                  child: Text(
-                    reportText,
-                    style: const TextStyle(
-                      fontFamily: 'monospace',
-                      color: Colors.white,
-                      fontSize: 13.0,
-                      height: 1.5,
+              child: SingleChildScrollView(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    // Grid Metrics Summary Cards
+                    Row(
+                      children: [
+                        Expanded(
+                          child: _buildSummaryCard(
+                            title: "DIAGNOSTIC RANK",
+                            value: rank,
+                            color: themeColor,
+                          ),
+                        ),
+                        const SizedBox(width: 16.0),
+                        Expanded(
+                          child: _buildSummaryCard(
+                            title: "TACTICAL STYLE",
+                            value: tacticalStyle,
+                            color: Colors.white,
+                          ),
+                        ),
+                      ],
                     ),
-                  ),
+                    const SizedBox(height: 16.0),
+
+                    // Detailed stats block
+                    Container(
+                      padding: const EdgeInsets.all(16.0),
+                      decoration: BoxDecoration(
+                        border: Border.all(
+                            color: const Color(0xFF222222), width: 1.0),
+                        color: const Color(0xFF0A0A0A).withValues(alpha: 0.65),
+                      ),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          const Text(
+                            "STATISTICHE DI SESSIONE:",
+                            style: TextStyle(
+                              fontFamily: 'monospace',
+                              fontSize: 12.0,
+                              fontWeight: FontWeight.bold,
+                              color: Color(0xFF888888),
+                            ),
+                          ),
+                          const SizedBox(height: 8.0),
+                          _buildSummaryLine(
+                              "Turni Totali", "${state.turnCount}"),
+                          _buildSummaryLine(
+                              "Allerta Finale", "${state.metrics.alertLevel}%"),
+                          _buildSummaryLine("Imperativo",
+                              "${state.metrics.imperativePillar}%"),
+                          _buildSummaryLine(
+                              "Controllo", "${state.metrics.controlPillar}%"),
+                          _buildSummaryLine("Dissonanza",
+                              "${state.metrics.dissonancePillar}%"),
+                          _buildSummaryLine("Risonanza Finale",
+                              "${state.metrics.resonance}x"),
+                          _buildSummaryLine("Session ID", state.sessionId),
+                        ],
+                      ),
+                    ),
+
+                    // Analisi a posteriori delle meccaniche nascoste (TGDD §7.9.8)
+                    ..._buildDebriefSection(widget.notifier.debriefFindings()),
+
+                    const SizedBox(height: 24.0),
+
+                    // Narrative Report Text Section
+                    const Text(
+                      "VALUTAZIONE NARRATIVA PANOPTICON:",
+                      style: TextStyle(
+                        fontFamily: 'monospace',
+                        fontSize: 12.0,
+                        fontWeight: FontWeight.bold,
+                        color: Color(0xFF888888),
+                      ),
+                    ),
+                    const SizedBox(height: 8.0),
+                    Container(
+                      width: double.infinity,
+                      padding: const EdgeInsets.all(16.0),
+                      decoration: BoxDecoration(
+                        border: Border.all(
+                            color: themeColor.withValues(alpha: 0.3),
+                            width: 1.5),
+                        color: const Color(0xFF020803).withValues(alpha: 0.65),
+                      ),
+                      child: Text(
+                        reportText,
+                        style: const TextStyle(
+                          fontFamily: 'monospace',
+                          color: Colors.white,
+                          fontSize: 13.0,
+                          height: 1.5,
+                        ),
+                      ),
+                    ),
+                  ],
                 ),
               ),
             ),
@@ -1067,6 +1080,51 @@ class _TerminalScreenState extends State<TerminalScreen>
         ),
       ),
     );
+  }
+
+  /// Sezione «ANALISI DELLA SESSIONE»: assente se non c'è nulla da spiegare.
+  List<Widget> _buildDebriefSection(List<DebriefFinding> findings) {
+    if (findings.isEmpty) return const [];
+    return [
+      const SizedBox(height: 16.0),
+      Container(
+        key: const Key('session_debrief'),
+        width: double.infinity,
+        padding: const EdgeInsets.all(16.0),
+        decoration: BoxDecoration(
+          border: Border.all(color: const Color(0xFF3A2A00), width: 1.0),
+          color: const Color(0xFF0A0A0A).withValues(alpha: 0.65),
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            const Text(
+              "ANALISI DELLA SESSIONE:",
+              style: TextStyle(
+                fontFamily: 'monospace',
+                fontSize: 12.0,
+                fontWeight: FontWeight.bold,
+                color: Color(0xFFFFB000),
+              ),
+            ),
+            const SizedBox(height: 8.0),
+            for (final f in findings)
+              Padding(
+                padding: const EdgeInsets.only(bottom: 4.0),
+                child: Text(
+                  "> ${f.text}",
+                  style: const TextStyle(
+                    fontFamily: 'monospace',
+                    fontSize: 12.0,
+                    height: 1.4,
+                    color: Color(0xFFDDDDDD),
+                  ),
+                ),
+              ),
+          ],
+        ),
+      ),
+    ];
   }
 
   Widget _buildSummaryCard(

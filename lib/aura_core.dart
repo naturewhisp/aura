@@ -31,6 +31,7 @@ export 'src/models/provenance/turn_generation_provenance.dart';
 export 'src/models/provenance/provenance_validation.dart';
 export 'src/models/provenance/session_provenance_factory.dart';
 export 'src/replay_logger.dart';
+export 'src/debrief/session_debrief.dart';
 export 'src/constants.dart';
 
 // Desktop Shell Contracts

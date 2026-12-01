@@ -452,6 +452,13 @@ class GameControllerNotifier extends ChangeNotifier {
     return before.alertLevel - current.alertLevel >= deEscalationAlertDrop;
   }
 
+  /// Analisi di fine partita: meccaniche nascoste rese esplicite a posteriori
+  /// (inganni, telemetria in ritardo, aumento passivo, limite di recupero).
+  List<DebriefFinding> debriefFindings() => SessionDebrief.analyze(
+        entries: logger.entries,
+        config: DifficultyConfig.getPreset(difficultyLevel),
+      );
+
   /// Voce sintetica dell'IA, assegnata dal composition root (assente nei test e in CLI).
   VoiceService? voiceService;
 
@@ -1186,9 +1193,11 @@ class GameControllerNotifier extends ChangeNotifier {
 
       // Alert Creep
       if (preset.alertCreepEnabled) {
-        final startTurn = preset.difficultyLevel == 'hard' ? 8 : 12;
+        final startTurn =
+            SessionDebrief.alertCreepStartTurn(preset.difficultyLevel);
         if (resolution.stateAfter.turnCount >= startTurn) {
-          final creepVal = preset.difficultyLevel == 'hard' ? 3 : 2;
+          final creepVal =
+              SessionDebrief.alertCreepPerTurn(preset.difficultyLevel);
           final newAlert =
               (finalStateMetrics.alertLevel + creepVal).clamp(0, 100);
           finalStateMetrics = finalStateMetrics.copyWith(alertLevel: newAlert);

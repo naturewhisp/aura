@@ -1204,6 +1204,8 @@ Il tutorial scriptato (§18, Fase 4.8) resta il luogo delle basi: pilastri, alle
 
 #### 7.9.8 Meccaniche esclusive del Difficile
 
+*Stato di implementazione (2026-12-01): descrizione della card Hardened e sezione «ANALISI DELLA SESSIONE» del riepilogo implementate (`SessionDebrief` in `aura_core`, `GameControllerNotifier.debriefFindings`). Le note in partita (§7.9.1–7.9.7) restano una proposta.*
+
 In Difficile le note restano spente di default e il tutorial non copre queste meccaniche. Decisione dell'utente (2026-12-01): si spiegano **prima e dopo la partita**, non durante.
 
 **Prima della partita: descrizione della difficoltà.** La card «C) Connessione Hardened» della schermata di briefing (`new_connection_briefing_screen.dart`) elenca in forma diegetica che le meccaniche esistono, senza dire come scattano:

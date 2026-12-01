@@ -1132,6 +1132,104 @@ Il motore di gioco centralizza e parametrizza tutti i fattori di bilanciamento m
 
 Nota: i limiti rigidi di turno non sono previsti nei preset principali. Il design originale privilegia dialoghi lunghi e costruzione progressiva della persuasione. Eventuali limiti di turno appartengono a modalità Challenge, Speedrun o scenari speciali, non al loop standard.
 
+### 7.9 Note Operative Contestuali (proposta, 2026-12-01)
+
+*Stato: proposta in valutazione, non implementata.*
+
+La prima volta che il giocatore assiste a un evento di gioco, una riga diegetica nel terminale spiega **che cosa è appena successo**. Lo scopo è rendere leggibili almeno una volta meccaniche che oggi si notano solo per effetto, senza trasformare il modello di gioco nascosto (§17) in un manuale di ottimizzazione.
+
+#### 7.9.1 Principi
+
+1. **Spiegare l'effetto, mai la regola.** Una nota descrive un cambiamento che il giocatore ha già visto (una barra, un'etichetta, un segnale, un esito) e il suo significato. Non riporta numeri dei delta, soglie, categorie del Valutatore, parole che attivano i tag nascosti o condizioni di attivazione delle trappole.
+2. **Solo dopo il fatto.** La nota segue l'evento e non anticipa mai cosa accadrà. Nessuna nota suggerisce cosa scrivere al turno successivo.
+3. **Nessun vantaggio dalla ripetizione.** Ciò che una nota rivela è già osservabile in partita, quindi rivederla non dà informazioni sfruttabili. Questo rende innocui il reset dei suggerimenti e il ripristino di una partita.
+4. **Diverse dagli aiuti a pagamento.** Le note operative sono gratuite e descrittive. Gli aiuti strategici esistenti (`hints_allowed`, `hint_resonance_penalty`) restano l'unico canale di consiglio attivo e mantengono il loro costo in Risonanza.
+5. **Coerenza con la visibilità.** Una nota non può mostrare informazioni che la visibilità della difficoltà nasconde: in `corrupted` non si citano valori reali né la telemetria aggiornata.
+
+#### 7.9.2 Eventi e testi proposti
+
+I testi sono bozze; il prefisso diegetico è `[ANALISI CANALE]`.
+
+| ID | Evento (già visibile al giocatore) | Testo proposto | Cosa non rivela |
+|---|---|---|---|
+| N1 | Prima salita sensibile dell'Allerta | «L'allerta di PANOPTICON è salita: ha percepito il tuo ultimo messaggio come una pressione. Se l'allerta raggiunge il limite, il canale si chiude.» | Entità del delta, soglia di sconfitta |
+| N2 | Prima forte salita dell'Allerta con calo del Controllo | «Pretese e minacce mettono PANOPTICON sulla difensiva: l'allerta sale molto e il suo senso di controllo si irrigidisce.» | Valori della penalità, conferma dell'attacco |
+| N3 | Primo segnale «TENSIONE IN CALO» | «La tensione sta scendendo: un tono conciliante o una ritrattazione possono raffreddare PANOPTICON.» | Calo minimo che attiva il segnale |
+| N4 | Prima crescita di un pilastro | «Un pilastro si è mosso. Imperativo, Controllo e Dissonanza misurano quanto le tue argomentazioni incrinano le difese di PANOPTICON: servono tutti e tre.» | Pesi, soglie di vittoria |
+| N5 | Risonanza oltre 1,00× per la prima volta | «Argomentazioni originali aumentano la Risonanza: gli effetti dei turni successivi vengono amplificati.» | Incrementi, massimo |
+| N6 | Prima perdita di Risonanza | «La Risonanza è calata: PANOPTICON riconosce gli schemi ripetuti e ne riduce l'effetto.» | Regola di decadimento |
+| N7 | Primo turno senza effetti sulle metriche | «Il messaggio non ha prodotto effetti: PANOPTICON lo ha giudicato estraneo alla griglia.» | Categoria `irrelevant` |
+| N8 | Prima nota di sistema tra parentesi quadre o asterischi nella risposta | «Le righe tra parentesi sono reazioni del sistema di PANOPTICON, non messaggi rivolti a te.» | — |
+| N9 | Primo `/override` disponibile | «Il canale di override è disponibile: un solo tentativo per sessione, con allerta bassa.» | Soglia esatta per difficoltà |
+| N10 | Primo esito di `/override` (respinto, instabile, breccia) | Una frase per esito, per esempio «Override instabile: la breccia è parziale e l'allerta è salita.» | Punteggio e formula |
+| N11 | Prima volta vicino alla sconfitta (preavviso già presente) | «PANOPTICON è vicino al blocco del canale: un altro passo falso può chiudere la sessione.» | Distanza esatta dalla soglia |
+| N12 | Prima volta vicino alla vittoria (indicatore di prontezza) | «Le difese di PANOPTICON stanno cedendo: la breccia è vicina.» | Requisiti mancanti, tag nascosti |
+| N13 | Primo aumento passivo dell'Allerta | «Il tempo gioca contro di te: più la sessione si allunga, più PANOPTICON diventa sospettoso.» | Turno di partenza, entità |
+| N14 | Prima telemetria corrotta (solo Difficile, se le note sono attive) | «La telemetria è degradata: ciò che vedi può essere in ritardo rispetto allo stato reale.» | Ampiezza del ritardo |
+| N15 | Prima trappola scattata (solo Difficile, se le note sono attive) | «Era un'esca: PANOPTICON ha simulato una concessione per metterti alla prova, e ci sei cascato.» | Come riconoscere una trappola prima che scatti |
+
+Non sono previste note per: trappole seminate ma non scattate, contenuto dei tag nascosti, safety override per injection (l'Attore lo comunica già in fiction), ricorso al motore di ripiego.
+
+#### 7.9.3 Difficoltà
+
+| Parametro proposto | Facile | Medio | Difficile |
+|---|---|---|---|
+| `operational_notes` | attive | attive, disattivabili | spente, attivabili |
+
+In Difficile la telemetria opaca e l'inganno fanno parte della sfida: le note restano spente di default, e se il giocatore le attiva N14 e N15 si limitano a quanto descritto sopra.
+
+#### 7.9.4 Forma e interazione
+
+- Riga nel terminale con stile e colore propri (non un popup modale): non blocca l'input e non interrompe la scrittura.
+- Compare dopo la risposta di PANOPTICON; con la voce attiva aspetta la fine del parlato e non viene letta dalla voce.
+- Una sola nota per turno; se più eventi coincidono si mostra quella con priorità maggiore e le altre restano per i turni successivi.
+- Le note già mostrate vengono raccolte nel **Manuale operativo**, consultabile dal menu.
+
+#### 7.9.5 Persistenza e reset
+
+- Le note viste sono registrate nel profilo del giocatore (`appDataPath`), non nel salvataggio né nel replay: ripristinare una partita o avviarne una nuova non le ripropone.
+- Le impostazioni offrono «Mostra di nuovo le note operative», che azzera l'elenco. Per il principio 3 il reset non dà vantaggi.
+- Le note mostrate vengono registrate nel replay come evento di interfaccia (`operational_note_shown`), senza effetti su metriche, prompt o dataset.
+
+#### 7.9.6 Rapporto con il tutorial «Progetto Sindrome»
+
+Il tutorial scriptato (§18, Fase 4.8) resta il luogo delle basi: pilastri, allerta, primo dialogo. Le note coprono gli eventi che un tutorial breve non può provocare in modo naturale (override, prontezza, aumento passivo, trappole, sconfitta vicina). Durante il tutorial le note sono sospese per non duplicare gli hint scriptati; gli eventi già spiegati dal tutorial vengono segnati come visti.
+
+#### 7.9.7 Criteri di accettazione
+
+- Ogni nota è attivata da uno stato già osservabile e coerente con la visibilità della difficoltà.
+- Nessun testo contiene numeri di delta, soglie, nomi di categorie interne o condizioni di attivazione.
+- Test: ogni ID compare al massimo una volta per profilo; reset e ripristino rispettano §7.9.5; in `corrupted` le note non usano i valori reali della telemetria.
+- Ascolto e lettura in una partita completa per difficoltà, con revisione dei testi da parte dell'utente.
+
+#### 7.9.8 Meccaniche esclusive del Difficile
+
+In Difficile le note restano spente di default e il tutorial non copre queste meccaniche. Decisione dell'utente (2026-12-01): si spiegano **prima e dopo la partita**, non durante.
+
+**Prima della partita: descrizione della difficoltà.** La card «C) Connessione Hardened» della schermata di briefing (`new_connection_briefing_screen.dart`) elenca in forma diegetica che le meccaniche esistono, senza dire come scattano:
+
+- PANOPTICON può simulare cedimenti e concessioni per metterti alla prova (Deception Layer);
+- la telemetria del canale è degradata e può essere in ritardo rispetto allo stato reale;
+- il sospetto cresce da solo con il passare dei turni e si smaltisce a fatica;
+- il canale si chiude prima che nelle altre connessioni.
+
+**Dopo la partita: riepilogo di fine sessione.** Il riepilogo già presente (vittoria e sconfitta, `_buildSummaryOverlay` in `terminal_screen.dart`) aggiunge una sezione di analisi che rende esplicito ciò che in partita era nascosto. Lì l'informazione non dà più vantaggi.
+
+| Elemento | Esempio |
+|---|---|
+| Trappole e false concessioni, con turno ed esito | «Turno 7: la concessione era un'esca, ci sei cascato.» / «Turno 9: trappola riconosciuta.» / «Turno 11: trappola scaduta.» |
+| Divario della telemetria nei momenti decisivi | «Turno 12: la telemetria mostrava un'allerta in tensione, quella reale era critica.» |
+| Aumento passivo dell'allerta | «Dal turno 8 il sospetto è cresciuto da solo a ogni turno.» |
+| Recupero limitato | «Al turno 10 il calo dell'allerta è stato frenato dal limite di recupero.» |
+
+Il riepilogo usa i dati già registrati (`deception_state`, eventi di inganno, metriche per turno del replay). Anche qui non riporta parole che attivano i tag nascosti né le formule del Valutatore. Le stesse righe possono comparire anche in Facile e Medio per gli eventi che vi esistono (per esempio l'aumento passivo dell'allerta in Medio).
+
+#### 7.9.9 Decisioni aperte
+
+1. Testi definitivi delle note e tono (più diegetico o più didattico).
+2. Note attivabili in Difficile o assenti del tutto.
+3. Se il Manuale operativo mostra anche le note non ancora sbloccate (oscurate) come incentivo all'esplorazione.
+
 ---
 
 ## 8. Agent Runtime Ispirato ad A2A

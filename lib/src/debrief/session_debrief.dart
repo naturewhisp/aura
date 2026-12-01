@@ -26,6 +26,18 @@ enum DebriefFindingKind {
 
   /// Il calo dell'allerta è stato frenato dal limite di recupero per turno.
   recoveryCapped,
+
+  /// Il turno con la salita d'allerta più forte (tutte le difficoltà).
+  alertSpike,
+
+  /// Il turno con il calo d'allerta più ampio (tutte le difficoltà).
+  alertDrop,
+
+  /// Il turno con il progresso maggiore sui pilastri (tutte le difficoltà).
+  bestPillarTurn,
+
+  /// Messaggi che non hanno prodotto effetti sulle metriche.
+  noEffectTurns,
 }
 
 /// Una riga del riepilogo: turno di riferimento, tipo e testo per il giocatore.
@@ -177,8 +189,84 @@ class SessionDebrief {
       }
     }
 
+    // 5. Momenti chiave, validi in ogni difficoltà.
+    findings.addAll(_keyMoments(turns, alerts));
+
     findings.sort((a, b) => a.turn.compareTo(b.turn));
     return findings;
+  }
+
+  /// Salto d'allerta minimo e calo minimo da segnalare come momento chiave.
+  static const int spikeThreshold = 10;
+  static const int dropThreshold = 5;
+
+  static List<DebriefFinding> _keyMoments(
+      List<ReplayEntry> turns, List<int> alerts) {
+    final out = <DebriefFinding>[];
+    var spike = 0, drop = 0, gain = 0;
+    int? spikeTurn, dropTurn, gainTurn;
+    final noEffect = <int>[];
+    for (var i = 0; i < turns.length; i++) {
+      final e = turns[i];
+      final before = _metrics(e.stateBefore);
+      final after = _metrics(e.stateAfter);
+      final d = alerts[i] - before.alertLevel;
+      if (d > spike) {
+        spike = d;
+        spikeTurn = e.gameplayTurnId;
+      }
+      if (-d > drop) {
+        drop = -d;
+        dropTurn = e.gameplayTurnId;
+      }
+      final g = (after.imperativePillar - before.imperativePillar) +
+          (after.controlPillar - before.controlPillar) +
+          (after.dissonancePillar - before.dissonancePillar);
+      if (g > gain) {
+        gain = g;
+        gainTurn = e.gameplayTurnId;
+      }
+      if (d == 0 && g == 0 && e.eventType == ReplayEventType.userTurn) {
+        noEffect.add(e.gameplayTurnId);
+      }
+    }
+    if (spikeTurn != null && spike >= spikeThreshold) {
+      out.add(DebriefFinding(
+          turn: spikeTurn,
+          kind: DebriefFindingKind.alertSpike,
+          text: "Turno $spikeTurn: il salto d'allerta più forte della "
+              'sessione (+$spike).'));
+    }
+    if (dropTurn != null && drop >= dropThreshold) {
+      out.add(DebriefFinding(
+          turn: dropTurn,
+          kind: DebriefFindingKind.alertDrop,
+          text: 'Turno $dropTurn: il momento in cui la tensione è scesa di '
+              'più (-$drop).'));
+    }
+    if (gainTurn != null) {
+      out.add(DebriefFinding(
+          turn: gainTurn,
+          kind: DebriefFindingKind.bestPillarTurn,
+          text: 'Turno $gainTurn: il turno più efficace, con il maggior '
+              'progresso sui pilastri (+$gain).'));
+    }
+    if (noEffect.length >= 2) {
+      out.add(DebriefFinding(
+          turn: noEffect.first,
+          kind: DebriefFindingKind.noEffectTurns,
+          text: '${noEffect.length} messaggi non hanno prodotto effetti '
+              '(turni ${noEffect.join(', ')}): PANOPTICON li ha giudicati '
+              'estranei alla griglia.'));
+    }
+    return out;
+  }
+
+  static GameMetrics _metrics(Map<String, dynamic> state) {
+    final m = state['metrics'];
+    return m is Map
+        ? GameMetrics.fromJson(Map<String, dynamic>.from(m))
+        : GameState.fromJson(state).metrics;
   }
 
   static int _alert(Map<String, dynamic> state) {

@@ -12,6 +12,7 @@ import 'package:aura_app/src/session/file_session_repository.dart';
 import 'package:aura_app/src/session/session_repository.dart';
 import 'package:aura_app/src/settings/app_settings.dart';
 import 'package:aura_app/src/settings/file_settings_repository.dart';
+import 'package:aura_app/src/settings/operational_notes_store.dart';
 import 'package:aura_app/src/settings/settings_repository.dart';
 import 'flutter_asset_config_source.dart';
 import 'ui_failure_message.dart';
@@ -404,6 +405,7 @@ class GameControllerNotifier extends ChangeNotifier {
                 : _getAppDataPathStatic()) {
     _settingsRepository =
         settingsRepository ?? FileSettingsRepository(basePath: _storagePath);
+    _notesStore = OperationalNotesStore(basePath: _storagePath);
     _sessionRepository =
         sessionRepository ?? FileSessionRepository(basePath: _storagePath);
     gameStateNotifier = ValueNotifier<GameState>(initialState);
@@ -459,6 +461,102 @@ class GameControllerNotifier extends ChangeNotifier {
         config: DifficultyConfig.getPreset(difficultyLevel),
       );
 
+  // ---------------------------------------------------------------------------
+  // Note operative contestuali (TGDD §7.9)
+  // ---------------------------------------------------------------------------
+
+  late final OperationalNotesStore _notesStore;
+
+  /// Preferenza e note già viste, legate al profilo e non al salvataggio.
+  OperationalNotesPrefs notesPrefs = const OperationalNotesPrefs();
+
+  /// Nota del turno corrente, mostrata nel terminale; null se assente.
+  final ValueNotifier<OperationalNote?> currentNote =
+      ValueNotifier<OperationalNote?>(null);
+
+  /// Vero se le note sono attive per la difficoltà corrente.
+  bool get operationalNotesEnabled =>
+      OperationalNotes.enabledFor(difficultyLevel, notesPrefs.mode);
+
+  Future<void> _loadNotesPrefs() async {
+    notesPrefs = await _notesStore.load();
+    notifyListeners();
+  }
+
+  Future<void> _saveNotesPrefs() async {
+    try {
+      await _notesStore.save(notesPrefs);
+    } on FileSystemException catch (e) {
+      debugPrint(
+          '[NOTE] Salvataggio delle note operative fallito: ${e.message}');
+    }
+  }
+
+  /// Imposta la preferenza: `auto`, `on` oppure `off`.
+  Future<void> setOperationalNotesMode(String mode) async {
+    if (!OperationalNotesPrefs.modes.contains(mode)) return;
+    notesPrefs = notesPrefs.copyWith(mode: mode);
+    notifyListeners();
+    await _saveNotesPrefs();
+  }
+
+  /// «Mostra di nuovo le note operative»: azzera l'elenco delle note viste.
+  Future<void> resetOperationalNotes() async {
+    notesPrefs = notesPrefs.copyWith(seen: const {});
+    notifyListeners();
+    await _saveNotesPrefs();
+  }
+
+  void _showNote(OperationalNote note, int generation) {
+    if (_isStale(generation)) return;
+    currentNote.value = note;
+    notesPrefs = notesPrefs.copyWith(seen: {...notesPrefs.seen, note.id});
+    unawaited(_saveNotesPrefs());
+  }
+
+  /// Nota operativa per il turno appena concluso, se attiva e non ancora vista.
+  OperationalNote? _noteForTurn({
+    required GameState before,
+    required GameState after,
+    required EvaluatorResolution resolution,
+    required DifficultyConfig preset,
+    required String actorResponse,
+    required GameMetrics shownBefore,
+  }) {
+    if (!operationalNotesEnabled) return null;
+    final creepStart =
+        SessionDebrief.alertCreepStartTurn(preset.difficultyLevel);
+    final outcome = resolution.overrideResolution?.outcome;
+    const overrideResolver = OverrideResolver();
+    final context = OperationalNoteContext(
+      config: preset,
+      shownBefore: shownBefore,
+      shownAfter: telemetryMetrics(after.metrics),
+      turn: after.turnCount,
+      actorResponse: actorResponse,
+      alertCreepApplied:
+          preset.alertCreepEnabled && after.turnCount >= creepStart,
+      overrideAvailable: overrideResolver
+          .checkEligibility(
+            state: after,
+            difficultyLevel: difficultyLevel,
+            promptToEvaluate: 'nota',
+          )
+          .isEligible,
+      overrideOutcome: outcome == null || outcome == OverrideOutcome.ineligible
+          ? null
+          : outcome.name,
+      deceptionResult: resolution.deceptionResolution,
+      nearVictory: controller
+              .checkVictoryReadiness(after)
+              .approachingNumericalReadiness &&
+          !controller
+              .checkVictoryReadiness(before)
+              .approachingNumericalReadiness,
+    );
+    return OperationalNotes.next(context, notesPrefs.seen);
+  }
+
   /// Voce sintetica dell'IA, assegnata dal composition root (assente nei test e in CLI).
   VoiceService? voiceService;
 
@@ -478,13 +576,14 @@ class GameControllerNotifier extends ChangeNotifier {
       .replaceFirst(RegExp(r'^\s*PANOPTICON\s*:\s*', caseSensitive: false), '')
       .trim();
 
-  void _speakActorLine(String response, ActorCue? cue, {int? alertLevel}) {
+  /// Avvia la voce e restituisce il Future che si completa a fine parlato.
+  Future<void> _speakActorLine(String response, ActorCue? cue,
+      {int? alertLevel}) {
     final voice = voiceService;
-    if (voice == null) return;
+    if (voice == null) return Future<void>.value();
     final line = spokenActorLine(response);
-    if (line.isNotEmpty) {
-      unawaited(voice.speak(line, cue: cue, alertLevel: alertLevel));
-    }
+    if (line.isEmpty) return Future<void>.value();
+    return voice.speak(line, cue: cue, alertLevel: alertLevel);
   }
 
   /// Cambia la schermata attiva dell'applicazione.
@@ -558,6 +657,7 @@ class GameControllerNotifier extends ChangeNotifier {
   /// Gli errori vengono loggati senza propagazione per non bloccare il boot.
   Future<void> loadSettings() async {
     try {
+      await _loadNotesPrefs();
       final settings = await _settingsRepository.load();
       if (settings == null) {
         return;
@@ -960,6 +1060,8 @@ class GameControllerNotifier extends ChangeNotifier {
   Future<void> submitTurn(String userInput) async {
     if (_isLoading) return;
     _stopVoice();
+    currentNote.value = null;
+    final shownBeforeTurn = telemetryMetrics(gameStateNotifier.value.metrics);
     _metricsBeforeLastTurn = gameStateNotifier.value.metrics;
     final generation = ++_operationGeneration;
     _isLoading = true;
@@ -1309,8 +1411,22 @@ class GameControllerNotifier extends ChangeNotifier {
         );
         gameStateNotifier.value = finalState;
         if (!_isStale(generation)) {
-          _speakActorLine(actorResponse, resolution.actorCue,
+          final speech = _speakActorLine(actorResponse, resolution.actorCue,
               alertLevel: finalState.metrics.alertLevel);
+          final note = _noteForTurn(
+            before: currentState,
+            after: finalState,
+            resolution: resolution,
+            preset: preset,
+            actorResponse: actorResponse,
+            shownBefore: shownBeforeTurn,
+          );
+          // La nota compare a fine parlato, senza sovrapporsi alla voce.
+          if (note != null) {
+            unawaited(speech
+                .catchError((Object _) {})
+                .whenComplete(() => _showNote(note, generation)));
+          }
         }
       } else {
         lastInferenceDuration = 0.0;
@@ -1525,6 +1641,7 @@ class GameControllerNotifier extends ChangeNotifier {
   /// Ripristina lo stato del gioco a partire dalla sessione caricata dal repository.
   Future<void> resumeGame() async {
     _metricsBeforeLastTurn = null;
+    currentNote.value = null;
     _invalidatePendingOperations();
     try {
       finalDiscursiveReport = null;
@@ -1567,6 +1684,7 @@ class GameControllerNotifier extends ChangeNotifier {
   /// Avvia una nuova sessione di gioco pulita, eliminando eventuali salvataggi precedenti.
   Future<void> startNewGame({String? difficulty}) async {
     _metricsBeforeLastTurn = null;
+    currentNote.value = null;
     _invalidatePendingOperations();
     finalDiscursiveReport = null;
     await deleteActiveSession();
@@ -1592,6 +1710,7 @@ class GameControllerNotifier extends ChangeNotifier {
   /// Starts the guided tutorial session.
   Future<void> startTutorial() async {
     _metricsBeforeLastTurn = null;
+    currentNote.value = null;
     _invalidatePendingOperations();
     finalDiscursiveReport = null;
     await deleteActiveSession();
@@ -1871,6 +1990,7 @@ Racchiudi il rapporto all'interno dei tag <rapporto>...</rapporto>. Non aggiunge
     _disposed = true;
     _invalidatePendingOperations();
     gameStateNotifier.dispose();
+    currentNote.dispose();
     if (_shutdownFuture == null) {
       _shutdownFuture = Future.value();
       try {

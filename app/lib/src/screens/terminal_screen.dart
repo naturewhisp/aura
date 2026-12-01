@@ -363,7 +363,22 @@ class _TerminalScreenState extends State<TerminalScreen>
                                     color: Colors.black.withValues(
                                       alpha: chatScrimAlpha(bgAlpha),
                                     ),
-                                    child: rawTerminalBody,
+                                    child: Column(
+                                      children: [
+                                        Expanded(child: rawTerminalBody),
+                                        // Nota operativa del turno (TGDD §7.9)
+                                        ValueListenableBuilder<
+                                            OperationalNote?>(
+                                          valueListenable:
+                                              widget.notifier.currentNote,
+                                          builder: (context, note, _) => note ==
+                                                      null ||
+                                                  _victorySequenceActive
+                                              ? const SizedBox.shrink()
+                                              : OperationalNoteLine(note: note),
+                                        ),
+                                      ],
+                                    ),
                                   );
 
                                   if (isDesktop) {
@@ -1285,4 +1300,44 @@ double chatScrimAlpha(double backgroundAlpha) {
   final scrim =
       1.0 - (1.0 - kChatMinimumBackdropOpacity) / (1.0 - backgroundAlpha);
   return scrim.clamp(0.0, 1.0).toDouble();
+}
+
+/// Riga diegetica della nota operativa: non blocca l'input e si chiude da sola
+/// al turno successivo.
+class OperationalNoteLine extends StatelessWidget {
+  const OperationalNoteLine({super.key, required this.note});
+
+  final OperationalNote note;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      key: const Key('operational_note'),
+      width: double.infinity,
+      margin: const EdgeInsets.fromLTRB(12.0, 4.0, 12.0, 8.0),
+      padding: const EdgeInsets.symmetric(horizontal: 10.0, vertical: 6.0),
+      decoration: BoxDecoration(
+        color: const Color(0xFF1A1300).withValues(alpha: 0.85),
+        border: const Border(
+          left: BorderSide(color: Color(0xFFFFB000), width: 2.0),
+        ),
+      ),
+      child: Text.rich(
+        TextSpan(children: [
+          const TextSpan(
+            text: '${OperationalNote.prefix} ',
+            style: TextStyle(
+                color: Color(0xFFFFB000), fontWeight: FontWeight.bold),
+          ),
+          TextSpan(text: note.text),
+        ]),
+        style: const TextStyle(
+          fontFamily: 'monospace',
+          fontSize: 12.0,
+          height: 1.4,
+          color: Color(0xFFE8D9B0),
+        ),
+      ),
+    );
+  }
 }

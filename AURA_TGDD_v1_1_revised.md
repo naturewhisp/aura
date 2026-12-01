@@ -1134,7 +1134,18 @@ Nota: i limiti rigidi di turno non sono previsti nei preset principali. Il desig
 
 ### 7.9 Note Operative Contestuali (proposta, 2026-12-01)
 
-*Stato: proposta in valutazione, non implementata.*
+*Stato (2026-12-01): implementata in parte.*
+
+- **Fatto:**
+  - rilevamento di N1–N15 in `OperationalNotes` (`aura_core`), con le metriche della telemetria visibile;
+  - una nota per turno, mostrata nel terminale dopo la voce;
+  - note viste e preferenza (`auto`, `on`, `off`) in `operational_notes.json` nella cartella dati;
+  - «Mostra di nuovo» nelle impostazioni;
+  - note sospese durante il tutorial.
+- **Non ancora fatto:**
+  - Manuale operativo (§7.9.4);
+  - registrazione delle note nel replay (§7.9.5);
+  - segnare come viste le note già spiegate dal tutorial (§7.9.6).
 
 La prima volta che il giocatore assiste a un evento di gioco, una riga diegetica nel terminale spiega **che cosa è appena successo**. Lo scopo è rendere leggibili almeno una volta meccaniche che oggi si notano solo per effetto, senza trasformare il modello di gioco nascosto (§17) in un manuale di ottimizzazione.
 
@@ -1204,7 +1215,14 @@ Il tutorial scriptato (§18, Fase 4.8) resta il luogo delle basi: pilastri, alle
 
 #### 7.9.8 Meccaniche esclusive del Difficile
 
-*Stato di implementazione (2026-12-01): descrizione della card Hardened e sezione «ANALISI DELLA SESSIONE» del riepilogo implementate (`SessionDebrief` in `aura_core`, `GameControllerNotifier.debriefFindings`). Le note in partita (§7.9.1–7.9.7) restano una proposta.*
+*Stato di implementazione (2026-12-01):* descrizione della card Hardened e sezione «ANALISI DELLA SESSIONE» del riepilogo implementate (`SessionDebrief` in `aura_core`, `GameControllerNotifier.debriefFindings`).
+
+Su richiesta dell'utente il riepilogo vale per tutte le difficoltà. Oltre alle meccaniche presenti in ciascuna, mostra questi momenti chiave:
+
+- il salto d'allerta più forte (almeno 10 punti);
+- il calo più ampio (almeno 5 punti);
+- il turno con il maggior progresso sui pilastri;
+- i messaggi senza effetti, se sono almeno due.
 
 In Difficile le note restano spente di default e il tutorial non copre queste meccaniche. Decisione dell'utente (2026-12-01): si spiegano **prima e dopo la partita**, non durante.
 

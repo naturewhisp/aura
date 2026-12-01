@@ -1343,6 +1343,48 @@ class _BootMenuScreenState extends State<BootMenuScreen>
               ),
               const SizedBox(height: 24.0),
 
+              // Note operative contestuali (TGDD §7.9)
+              _buildDropdownSetting(
+                "NOTE OPERATIVE IN PARTITA",
+                widget.notifier.notesPrefs.mode,
+                const ["auto", "on", "off"],
+                (val) {
+                  if (val != null) {
+                    setState(() {
+                      unawaited(widget.notifier.setOperationalNotesMode(val));
+                    });
+                  }
+                },
+                labels: const {
+                  "auto": "AUTOMATICHE (SPENTE IN DIFFICILE)",
+                  "on": "SEMPRE ATTIVE",
+                  "off": "SPENTE",
+                },
+              ),
+              const SizedBox(height: 6.0),
+              Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      "Spiegano una volta sola cosa è appena successo. Già viste: ${widget.notifier.notesPrefs.seen.length} su ${OperationalNoteId.values.length}.",
+                      key: const Key('operational_notes_seen'),
+                      style: const TextStyle(
+                        fontFamily: 'monospace',
+                        color: Color(0xFFFFB000),
+                        fontSize: 11.0,
+                        fontWeight: FontWeight.bold,
+                      ),
+                    ),
+                  ),
+                  _buildRetroLinkButton("MOSTRA DI NUOVO", () {
+                    setState(() {
+                      unawaited(widget.notifier.resetOperationalNotes());
+                    });
+                  }),
+                ],
+              ),
+              const SizedBox(height: 24.0),
+
               // CONFIGURAZIONE INFERENZA & SETUP MODELLI
               const Text(
                 "CONFIGURAZIONE INFERENZA & TOPOLOGIA MODELLI",

@@ -61,9 +61,28 @@ void main() {
 
     final easy = SessionDebrief.analyze(
         entries: entries, config: DifficultyConfig.getPreset('easy'));
-    // In Facile niente aumento passivo, telemetria piena e recupero libero:
-    // restano solo gli esiti dell'inganno registrati nel replay.
-    expect(kinds(easy).every((k) => k.name.startsWith('deception')), isTrue);
+    // In Facile niente aumento passivo, telemetria piena e recupero libero.
+    expect(
+        kinds(easy),
+        isNot(anyOf(
+          contains(DebriefFindingKind.alertCreep),
+          contains(DebriefFindingKind.telemetryGap),
+          contains(DebriefFindingKind.recoveryCapped),
+        )));
+  });
+
+  test('momenti chiave in ogni difficoltà', () {
+    for (final level in ['easy', 'standard', 'hard']) {
+      final f = SessionDebrief.analyze(
+          entries: entries, config: DifficultyConfig.getPreset(level));
+      expect(kinds(f), contains(DebriefFindingKind.alertSpike), reason: level);
+    }
+    final spike = SessionDebrief.analyze(entries: entries, config: hard)
+        .firstWhere((f) => f.kind == DebriefFindingKind.alertSpike);
+    expect(
+        spike.text,
+        matches(RegExp(
+            r"^Turno \d+: il salto d'allerta più forte della sessione \(\+\d+\)\.$")));
   });
 
   test('un replay vuoto non produce osservazioni', () {

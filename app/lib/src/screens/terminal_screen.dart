@@ -1,10 +1,12 @@
 import 'dart:async';
 import 'dart:math' as math;
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:aura_core/aura_core.dart';
 import '../state_management/game_controller_notifier.dart';
 import '../widgets/cli_history_view.dart';
 import '../widgets/cli_input_bar.dart';
+import 'operational_manual_screen.dart';
 import '../widgets/metrics_dashboard.dart';
 import '../audio/audio_manager.dart';
 import '../audio/audio_state_resolver.dart';
@@ -65,6 +67,10 @@ class _TerminalScreenState extends State<TerminalScreen>
 
   // Summary and Ending selections
   bool _showSummaryOverlay = false;
+
+  /// Manuale operativo aperto sopra la partita con /manuale.
+  bool _showManual = false;
+  final FocusNode _manualFocus = FocusNode(debugLabel: 'manuale');
   EndingType _activeEnding = EndingType.gridBreach;
 
   // Previous metric values to detect increments
@@ -76,6 +82,7 @@ class _TerminalScreenState extends State<TerminalScreen>
   @override
   void initState() {
     super.initState();
+    HardwareKeyboard.instance.addHandler(_handleManualKey);
 
     // Pulse animation controller for the critical vignette warning
     _vignetteController = AnimationController(
@@ -92,6 +99,8 @@ class _TerminalScreenState extends State<TerminalScreen>
   void dispose() {
     _hexScrollTimer?.cancel();
     _lockoutTimer?.cancel();
+    _manualFocus.dispose();
+    HardwareKeyboard.instance.removeHandler(_handleManualKey);
     _vignetteController.dispose();
     widget.notifier.removeListener(_onNotifierChanged);
     super.dispose();
@@ -237,7 +246,27 @@ class _TerminalScreenState extends State<TerminalScreen>
     });
   }
 
+  /// ESC chiude il manuale aperto in partita. Il gestore è globale perché
+  /// la riga di input tiene il fuoco e l'app usa ESC per lo schermo intero.
+  bool _handleManualKey(KeyEvent event) {
+    if (!_showManual ||
+        event is! KeyDownEvent ||
+        event.logicalKey != LogicalKeyboardKey.escape) {
+      return false;
+    }
+    if (mounted) setState(() => _showManual = false);
+    return true;
+  }
+
   void _handleInput(String input) {
+    if (input.trim().toLowerCase() == "/manuale") {
+      setState(() => _showManual = true);
+      // Il fuoco passa al pannello, così ESC lo chiude anche se l'input era attivo.
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted && _showManual) _manualFocus.requestFocus();
+      });
+      return;
+    }
     if (input.trim() == "/menu") {
       widget.notifier.saveActiveSession().then((_) {
         widget.notifier.switchScreen("menu");
@@ -249,6 +278,42 @@ class _TerminalScreenState extends State<TerminalScreen>
 
   @override
   Widget build(BuildContext context) {
+    final game = _buildGame(context);
+    if (!_showManual) return game;
+    void close() => setState(() => _showManual = false);
+    return Stack(
+      children: [
+        game,
+        Positioned.fill(
+          child: Focus(
+            focusNode: _manualFocus,
+            autofocus: true,
+            onKeyEvent: (node, event) {
+              if (event is KeyDownEvent &&
+                  event.logicalKey == LogicalKeyboardKey.escape) {
+                close();
+                return KeyEventResult.handled;
+              }
+              return KeyEventResult.ignored;
+            },
+            child: Material(
+              key: const Key('manual_overlay'),
+              color: Colors.black.withValues(alpha: 0.93),
+              child: Padding(
+                padding: const EdgeInsets.all(24.0),
+                child: OperationalManualScreen(
+                  seen: widget.notifier.notesPrefs.seen,
+                  onBack: close,
+                ),
+              ),
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildGame(BuildContext context) {
     return ListenableBuilder(
       listenable: widget.notifier,
       builder: (context, _) {

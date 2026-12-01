@@ -997,7 +997,7 @@ class _BootMenuScreenState extends State<BootMenuScreen>
                   5,
                   "5",
                   "MANUALE OPERATIVO",
-                  "Rileggi le note di analisi del canale già rilevate in partita",
+                  "Cosa significano gli eventi del canale: allerta, pilastri, override",
                   () => _executeOption(5),
                 ),
                 const SizedBox(height: 12.0),
@@ -1368,7 +1368,7 @@ class _BootMenuScreenState extends State<BootMenuScreen>
               // Note operative contestuali (TGDD §7.9)
               _buildToggleSetting(
                 "ASSISTENZA CANALE",
-                "Note che spiegano una volta sola cosa è appena successo in partita. Nessun effetto in difficoltà Difficile. Le note già viste restano nel Manuale operativo.",
+                "Note che spiegano cosa è appena successo in partita, ognuna la prima volta che accade in una partita. Nessun effetto in difficoltà Difficile. Il Manuale operativo resta sempre consultabile.",
                 widget.notifier.notesPrefs.enabled,
                 (val) {
                   setState(() {

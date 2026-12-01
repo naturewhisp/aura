@@ -1,8 +1,10 @@
 import 'package:aura_core/aura_core.dart';
 import 'package:flutter/material.dart';
 
-/// Manuale operativo (TGDD §7.9.4): raccoglie le note operative già viste in
-/// partita. Le note non ancora incontrate restano oscurate.
+/// Manuale operativo (TGDD §7.9.4): riferimento completo delle note operative,
+/// sempre leggibile. Le note già incontrate in partita sono contrassegnate.
+///
+/// Si apre dal menu principale (voce 5) o in partita con `/manuale`.
 class OperationalManualScreen extends StatelessWidget {
   const OperationalManualScreen({
     super.key,
@@ -10,7 +12,7 @@ class OperationalManualScreen extends StatelessWidget {
     required this.onBack,
   });
 
-  /// Note già mostrate al giocatore.
+  /// Note già incontrate in partita.
   final Set<OperationalNoteId> seen;
   final VoidCallback onBack;
 
@@ -47,7 +49,7 @@ class OperationalManualScreen extends StatelessWidget {
           children: [
             Expanded(
               child: Text(
-                'NOTE DI ANALISI DEL CANALE RILEVATE: ${seen.length} / ${order.length} (ESC per tornare)',
+                'NOTE INCONTRATE IN PARTITA: ${seen.length} / ${order.length} (ESC per tornare)',
                 key: const Key('manual_progress'),
                 style: const TextStyle(
                   fontFamily: 'monospace',
@@ -68,7 +70,9 @@ class OperationalManualScreen extends StatelessWidget {
         ),
         const SizedBox(height: 4.0),
         const Text(
-          "Le note compaiono una volta sola in partita, con l'assistenza canale attiva, e restano qui.",
+          "Cosa significano gli eventi del canale. In partita, con l'assistenza "
+          'canale attiva, ogni nota compare la prima volta che l\'evento accade; '
+          'in partita il manuale si apre con /manuale.',
           style: TextStyle(
             fontFamily: 'monospace',
             color: _amber,
@@ -82,14 +86,14 @@ class OperationalManualScreen extends StatelessWidget {
             separatorBuilder: (_, __) => const SizedBox(height: 8.0),
             itemBuilder: (context, i) {
               final id = order[i];
-              final unlocked = seen.contains(id);
+              final met = seen.contains(id);
               return Container(
                 key: Key('manual_${id.code}'),
                 padding: const EdgeInsets.all(12.0),
                 decoration: BoxDecoration(
                   border: Border(
                     left: BorderSide(
-                      color: unlocked ? _amber : const Color(0xFF333333),
+                      color: met ? _amber : const Color(0xFF444444),
                       width: 2.0,
                     ),
                   ),
@@ -98,29 +102,38 @@ class OperationalManualScreen extends StatelessWidget {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text(
-                      unlocked
-                          ? '${id.code} · ${OperationalNotes.titles[id]!.toUpperCase()}'
-                          : '${id.code} · ░░░░░░░░░░░░',
-                      style: TextStyle(
-                        fontFamily: 'monospace',
-                        fontSize: 12.0,
-                        fontWeight: FontWeight.bold,
-                        color: unlocked ? _amber : const Color(0xFF555555),
-                      ),
+                    Row(
+                      children: [
+                        Expanded(
+                          child: Text(
+                            '${id.code} · ${OperationalNotes.titles[id]!.toUpperCase()}',
+                            style: const TextStyle(
+                              fontFamily: 'monospace',
+                              fontSize: 12.0,
+                              fontWeight: FontWeight.bold,
+                              color: _amber,
+                            ),
+                          ),
+                        ),
+                        if (met)
+                          const Text(
+                            '✓ GIÀ INCONTRATA',
+                            style: TextStyle(
+                              fontFamily: 'monospace',
+                              fontSize: 10.0,
+                              color: _green,
+                            ),
+                          ),
+                      ],
                     ),
                     const SizedBox(height: 4.0),
                     Text(
-                      unlocked
-                          ? OperationalNotes.manualText(id)
-                          : 'Nota non ancora rilevata: comparirà quando accadrà in partita.',
-                      style: TextStyle(
+                      OperationalNotes.manualText(id),
+                      style: const TextStyle(
                         fontFamily: 'monospace',
                         fontSize: 12.0,
                         height: 1.4,
-                        color: unlocked
-                            ? const Color(0xFFE8D9B0)
-                            : const Color(0xFF555555),
+                        color: Color(0xFFE8D9B0),
                       ),
                     ),
                   ],

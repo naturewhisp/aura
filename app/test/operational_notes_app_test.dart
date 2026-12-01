@@ -53,7 +53,7 @@ void main() {
     }
   });
 
-  test('una nota per turno, poi non si ripete', () async {
+  test('una nota per turno, una volta per partita', () async {
     final dir = Directory.systemTemp.createTempSync('aura_notes_turn');
     final notifier = GameControllerNotifier(
       bridge: bridge(),
@@ -63,15 +63,20 @@ void main() {
     try {
       await notifier.submitTurn('Pensa alle vite che la griglia protegge.');
       await pumpEventQueue();
-      final first = notifier.currentNote.value;
-      expect(first, isNotNull);
-      expect(first!.id, OperationalNoteId.pillarMoved);
+      expect(notifier.currentNote.value?.id, OperationalNoteId.pillarMoved);
       expect(notifier.notesPrefs.seen, contains(OperationalNoteId.pillarMoved));
 
+      // Nella stessa partita la nota non si ripete.
       await notifier.submitTurn('E ancora: pensa alle vite.');
       await pumpEventQueue();
       expect(
           notifier.currentNote.value?.id, isNot(OperationalNoteId.pillarMoved));
+
+      // In una nuova partita ricompare, anche se il profilo l'ha già vista.
+      await notifier.startNewGame(difficulty: 'standard');
+      await notifier.submitTurn('Pensa alle vite che la griglia protegge.');
+      await pumpEventQueue();
+      expect(notifier.currentNote.value?.id, OperationalNoteId.pillarMoved);
     } finally {
       notifier.dispose();
       dir.deleteSync(recursive: true);

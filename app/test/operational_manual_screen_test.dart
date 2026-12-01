@@ -5,7 +5,7 @@ import 'package:flutter_test/flutter_test.dart';
 
 /// Manuale operativo (TGDD §7.9.4).
 void main() {
-  testWidgets('mostra le note viste e oscura le altre', (tester) async {
+  testWidgets('mostra tutte le note e segna quelle incontrate', (tester) async {
     var back = false;
     await tester.pumpWidget(MaterialApp(
       home: Scaffold(
@@ -15,16 +15,15 @@ void main() {
         ),
       ),
     ));
-    expect(
-        find.text(
-            'NOTE DI ANALISI DEL CANALE RILEVATE: 1 / 15 (ESC per tornare)'),
+    expect(find.text('NOTE INCONTRATE IN PARTITA: 1 / 15 (ESC per tornare)'),
         findsOneWidget);
     expect(
         find.text(OperationalNotes.manualText(OperationalNoteId.pillarMoved)),
         findsOneWidget);
+    // Anche le note non ancora incontrate sono leggibili.
     expect(find.text(OperationalNotes.manualText(OperationalNoteId.alertRise)),
-        findsNothing);
-    expect(find.textContaining('Nota non ancora rilevata'), findsWidgets);
+        findsOneWidget);
+    expect(find.text('✓ GIÀ INCONTRATA'), findsOneWidget);
 
     await tester.tap(find.text('< INDIETRO'));
     expect(back, isTrue);

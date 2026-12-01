@@ -1134,15 +1134,26 @@ Nota: i limiti rigidi di turno non sono previsti nei preset principali. Il desig
 
 ### 7.9 Note Operative Contestuali (proposta, 2026-12-01)
 
-*Stato (2026-12-01): implementata, con le decisioni dell'utente sotto.*
+*Stato (2026-12-01): implementata, con le decisioni dell'utente sotto, che prevalgono sui paragrafi della proposta.*
 
-- **Rilevamento:** note N1–N15 in `OperationalNotes` (`aura_core`), calcolate sulle metriche della telemetria visibile. Si mostra una nota per turno, nel terminale e dopo la voce.
-- **Opzione «Assistenza canale»:** sostituisce le tre modalità di §7.9.3 con un solo interruttore, attivo di default. Non ha effetto in Difficile, dove le note non compaiono mai.
-- **Note viste:** compaiono una sola volta e non si possono riproporre, perché rivederle non aiuta. Sono salvate in `operational_notes.json` nella cartella dati, insieme all'interruttore.
-- **Manuale operativo:** voce 5 del menu principale. Elenca le note N1–N15; quelle non ancora viste restano oscurate.
-- **Niente note nel replay:** per decisione dell'utente le note non vengono registrate, così i replay da cui si ricaveranno dati di addestramento contengono solo il dialogo.
-- **Riepilogo di fine partita:** sempre visibile, in tutte le difficoltà e indipendentemente dall'assistenza canale.
-- **Tutorial:** durante il tutorial le note sono sospese. Le note già spiegate dal tutorial non risultano viste.
+Il sistema di assistenza ha tre livelli con ruoli distinti.
+
+1. **Note in partita** (spiegano subito cosa è successo):
+   - note N1–N15 in `OperationalNotes` (`aura_core`), calcolate sulle metriche della telemetria visibile;
+   - si mostra una nota per turno, nel terminale e dopo la voce;
+   - **ogni nota compare al massimo una volta per partita**, non una volta per sempre: chi sta imparando la rivede nel contesto, chi conosce le meccaniche spegne l'assistenza;
+   - l'opzione **«Assistenza canale»** è un interruttore unico, attivo di default, e non ha effetto in Difficile, dove le note non compaiono mai;
+   - il profilo (`operational_notes.json` nella cartella dati) ricorda l'interruttore e quali note sono state incontrate almeno una volta.
+2. **Manuale operativo** (riferimento completo):
+   - è la voce 5 del menu principale e si apre anche in partita con `/manuale`, come pannello sovrapposto che si chiude con ESC;
+   - mostra **sempre tutte** le note N1–N15: descrivono effetti visibili e non regole, quindi non rivelano nulla di sfruttabile;
+   - le note già incontrate in partita portano la spunta «già incontrata».
+3. **Riepilogo di fine partita** (resoconto per migliorare): sempre visibile, in tutte le difficoltà e indipendentemente dall'assistenza canale.
+
+Altre decisioni:
+
+- **Niente note nel replay:** non vengono registrate, così i replay da cui si ricaveranno dati di addestramento contengono solo il dialogo.
+- **Tutorial:** durante il tutorial le note sono sospese.
 
 #### 7.9.1 Principi
 

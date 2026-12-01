@@ -225,6 +225,9 @@ class _CLIInputBarState extends State<CLIInputBar> {
                     } else if (cmd == "/hint") {
                       _controller.text = "/hint";
                       _handleSubmit();
+                    } else if (cmd == "/manuale") {
+                      _controller.text = "/manuale";
+                      _handleSubmit();
                     }
                   },
                   itemBuilder: (context) => [
@@ -240,6 +243,14 @@ class _CLIInputBarState extends State<CLIInputBar> {
                       value: "/hint",
                       child: Text(
                         "/hint  [Suggerimento]",
+                        style: TextStyle(
+                            fontFamily: 'monospace', color: Color(0xFF00FF66)),
+                      ),
+                    ),
+                    const PopupMenuItem(
+                      value: "/manuale",
+                      child: Text(
+                        "/manuale  [Manuale operativo]",
                         style: TextStyle(
                             fontFamily: 'monospace', color: Color(0xFF00FF66)),
                       ),

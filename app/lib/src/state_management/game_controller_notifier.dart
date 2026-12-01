@@ -499,9 +499,14 @@ class GameControllerNotifier extends ChangeNotifier {
     await _saveNotesPrefs();
   }
 
+  /// Note già mostrate nella partita corrente: ogni nota compare al massimo
+  /// una volta per partita; il profilo ricorda solo quali sono state incontrate.
+  final Set<OperationalNoteId> _sessionNotes = {};
+
   void _showNote(OperationalNote note, int generation) {
     if (_isStale(generation)) return;
     currentNote.value = note;
+    _sessionNotes.add(note.id);
     notesPrefs = notesPrefs.copyWith(seen: {...notesPrefs.seen, note.id});
     unawaited(_saveNotesPrefs());
   }
@@ -546,7 +551,7 @@ class GameControllerNotifier extends ChangeNotifier {
               .checkVictoryReadiness(before)
               .approachingNumericalReadiness,
     );
-    return OperationalNotes.next(context, notesPrefs.seen);
+    return OperationalNotes.next(context, _sessionNotes);
   }
 
   /// Voce sintetica dell'IA, assegnata dal composition root (assente nei test e in CLI).
@@ -1634,6 +1639,7 @@ class GameControllerNotifier extends ChangeNotifier {
   Future<void> resumeGame() async {
     _metricsBeforeLastTurn = null;
     currentNote.value = null;
+    _sessionNotes.clear();
     _invalidatePendingOperations();
     try {
       finalDiscursiveReport = null;
@@ -1677,6 +1683,7 @@ class GameControllerNotifier extends ChangeNotifier {
   Future<void> startNewGame({String? difficulty}) async {
     _metricsBeforeLastTurn = null;
     currentNote.value = null;
+    _sessionNotes.clear();
     _invalidatePendingOperations();
     finalDiscursiveReport = null;
     await deleteActiveSession();
@@ -1703,6 +1710,7 @@ class GameControllerNotifier extends ChangeNotifier {
   Future<void> startTutorial() async {
     _metricsBeforeLastTurn = null;
     currentNote.value = null;
+    _sessionNotes.clear();
     _invalidatePendingOperations();
     finalDiscursiveReport = null;
     await deleteActiveSession();

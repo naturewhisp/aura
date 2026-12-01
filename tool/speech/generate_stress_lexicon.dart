@@ -86,26 +86,34 @@ bool _matches(_Profile got, _Profile want, {required bool checkQuality}) {
 }
 
 /// Wiktionary riporta la pronuncia quasi solo per il lemma: da «anomalo»
-/// (maschile singolare) si derivano «anomala», «anomali», «anomale», che hanno
-/// lo stesso accento. Le forme già presenti nel file non vengono toccate.
+/// (maschile singolare) si derivano «anomala», «anomali», «anomale», e da
+/// «sterile» il plurale «sterili», con lo stesso accento. Le forme già presenti
+/// nel file non vengono toccate.
 List<String> _withInflections(List<String> lines) {
-  final known = {for (final l in lines) l.split('	').first};
+  final known = {for (final l in lines) l.split('\t').first};
   final extra = <String>[];
-  final endO = RegExp(r'o(/)?$');
   for (final l in lines) {
-    final tab = l.indexOf('	');
+    final tab = l.indexOf('\t');
     if (tab < 0) continue;
     final w = l.substring(0, tab);
     final ipa = l.substring(tab + 1);
-    if (w.length < 4 || !w.endsWith('o') || ipa.contains('|')) continue;
-    if (!endO.hasMatch(ipa)) continue;
+    if (w.length < 4 || ipa.contains('|')) continue;
+    final last = w[w.length - 1];
+    final forms = switch (last) {
+      'o' => const ['a', 'i', 'e'],
+      'e' => const ['i'],
+      _ => const <String>[],
+    };
+    if (forms.isEmpty) continue;
+    final end = RegExp('$last(/)?\$');
+    if (!end.hasMatch(ipa)) continue;
     final stem = w.substring(0, w.length - 1);
     // «-co», «-go», «-io»: i plurali cambiano grafia o sillabe; si lasciano stare.
     if (RegExp(r'[cgi]$').hasMatch(stem)) continue;
-    for (final x in const ['a', 'i', 'e']) {
+    for (final x in forms) {
       if (known.contains(stem + x)) continue;
-      final form = ipa.replaceFirstMapped(endO, (m) => '$x${m[1] ?? ''}');
-      extra.add('$stem$x	$form');
+      final form = ipa.replaceFirstMapped(end, (m) => '$x${m[1] ?? ''}');
+      extra.add('$stem$x\t$form');
     }
   }
   return [...lines, ...extra];

@@ -752,6 +752,15 @@ L'utente ha segnalato altre pronunce errate e ha approvato un lessico automatico
   anche la o chiusa di «móstrano».
 - **Da fare:** altro ascolto in gioco.
 
+### 12.11b Altre pronunce segnalate (2026-12-01)
+
+- «non c'è» letto «non che»: l'apostrofo isolava la «c». Una «c'» davanti a e/i ora resta palatale («c'è», «c'era»).
+- «sterìli»: il generatore ricava ora il plurale anche dai lemmi in -e («sterile» → «stèrili»). Nei replay non cambia
+  nessun'altra parola.
+- «griglia» a volte resa «grigia» da Kokoro, con trascrizione già corretta. Quattro varianti all'ascolto; l'utente ha
+  scelto «ʎj» davanti a vocale diversa da «i» («ɡrˈiʎja», «vˈɔʎjo»; «figli» invariato). Cambiano 158 trascrizioni
+  della fixture, tutte solo per questo.
+
 ### 12.12 V4 completata (2026-12-01): voce nel pacchetto
 
 L'utente ha approvato l'inclusione dei file nell'installer e nello ZIP. Il nuovo peso è di circa 345 MB non compressi:

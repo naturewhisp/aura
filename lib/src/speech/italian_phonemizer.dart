@@ -330,6 +330,7 @@ class ItalianPhonemizer {
   }
 
   static final _tok = RegExp('[a-zàèéìòóù]+|[^a-zàèéìòóù]+');
+  static final _elidedC = RegExp(r"(^|[^a-zàèéìòóù])c'(?=[eèéiì])");
 
   /// Restituisce la trascrizione fonetica di [t], parola per parola.
   ///
@@ -340,7 +341,12 @@ class ItalianPhonemizer {
   };
 
   String transcribe(String t) {
-    t = t.toLowerCase().replaceAll('’', "'").replaceAll('…', '...');
+    t = t
+        .toLowerCase()
+        .replaceAll('’', "'")
+        .replaceAll('…', '...')
+        // «c'è», «c'era»: la «c» elisa davanti a e/i resta palatale.
+        .replaceAllMapped(_elidedC, (m) => '${m[1]}ci');
     final b = StringBuffer();
     var previousWord = '';
     for (final m in _tok.allMatches(t)) {
@@ -363,6 +369,11 @@ class ItalianPhonemizer {
         .replaceAll('mː', 'mm')
         .replaceAll('nː', 'nn')
         .replaceAll('rː', 'rɾ')
-        .replaceAll('g', 'ɡ');
+        .replaceAll('g', 'ɡ')
+        // Kokoro rende a volte «gl» come «gi» («grigia»): una «j» dopo la ʎ,
+        // davanti a vocale diversa da «i», la rende udibile (scelta all'ascolto).
+        .replaceAllMapped(_glideAfterGl, (_) => 'ʎj');
   }
+
+  static final _glideAfterGl = RegExp('ʎ(?=ˈ?[aeouɛɔ])');
 }

@@ -103,6 +103,13 @@ void main() {
       expect(phonemizer.transcribe('mostrano'), 'mˈostrano');
       expect(phonemizer.transcribe('pensano'), 'pˈɛnsano');
       expect(phonemizer.transcribe('strano'), 'strˈano');
+      // Segnalati in gioco: «c'è» letto «che», «sterìli».
+      expect(phonemizer.transcribe("non c'è"), 'non ʧˈɛ');
+      expect(phonemizer.transcribe("c'era"), 'ʧˈɛra');
+      expect(phonemizer.transcribe('sterili'), 'stˈɛrili');
+      // «griglia» a volte resa «grigia»: j dopo la gl davanti a vocale non i.
+      expect(phonemizer.transcribe('griglia'), 'ɡrˈiʎja');
+      expect(phonemizer.transcribe('figli'), 'fˈiʎi');
       const rulesOnly = ItalianPhonemizer.withStressOverrides({});
       expect(rulesOnly.transcribe('crescita'), 'kreʃˈita');
     });

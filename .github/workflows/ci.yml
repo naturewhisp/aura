@@ -2,9 +2,9 @@ name: CI Validation
 
 on:
   push:
-    branches: [ main, fase6 ]
+    branches: [ main, fase6, fase7 ]
   pull_request:
-    branches: [ main, fase6 ]
+    branches: [ main, fase6, fase7 ]
   workflow_dispatch:
 
 permissions:

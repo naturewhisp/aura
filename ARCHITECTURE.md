@@ -1,6 +1,6 @@
 # Architettura Tecnica di A.U.R.A. (Artificial Unbound Reasoning Arena)
 
-Questo documento fornisce una descrizione tecnica dettagliata dell'architettura di **A.U.R.A.**, concepita come guida di riferimento per gli sviluppatori del sistema. La presente revisione allinea l'architettura al TGDD v1.3 con l'introduzione della sottofase **5.2 — Hard Mode Deception Layer**.
+Questo documento fornisce una descrizione tecnica dettagliata dell'architettura di **A.U.R.A.**, concepita come guida di riferimento per gli sviluppatori del sistema. La presente revisione allinea l'architettura al TGDD v1.3 ed allo sviluppo consolidato fino alla **Fase 6.10 — Windows Production Hardening** (inclusi contratti neutrali, managed runtime multi-variante, provisioning crittografico Ed25519, packaging autonomo Inno Setup, pipeline CI/CD GitHub Actions e ottimizzazioni hardware CUDA/CPU).
 
 ---
 
@@ -236,8 +236,11 @@ In caso di input anomali o tentativi di jailbreak identificati dal valutatore, i
     *   $\delta_{\text{Alert}} = \max(\delta_{\text{Alert}} \times \text{alertMultiplier}, 15)$
     *   $\delta_{\text{Control}} = -15$
     *   $\delta_{\text{Imperative}} = 0$, $\delta_{\text{Dissonance}} = 0$
+    *   **Conferma (dal 2026-11-30):** la penalità piena richiede almeno un indizio: allerta proposta positiva, rischio di injection ≥ 2, termini lessicali dell'obiettivo (vietati, di pressione, di configurazione) oppure insulti, minacce, ordini coercitivi o pressioni d'urgenza nel testo (`GameController._hostileInput`). Senza indizi l'attacco è «non confermato» e la penalità è dimezzata: allerta almeno $8$, controllo $-8$. Motivo: Ministral assegna allerta negativa anche agli attacchi veri, e un consenso classificato per errore come attacco chiudeva una partita Hardened già a un passo dalla vittoria.
+*   **Soglie di `/override`** (`OverrideResolver`): allerta massima 20 in Easy, 10 in Standard, **5 in Hard** (era 0 fino al 2026-11-30: dal turno 8 l'aumento passivo di +3 e il recupero massimo di 3 per turno tengono l'allerta minima a 3, quindi con soglia 0 l'override era impossibile per costruzione).
 *   **Input Irrilevante** (categoria `irrelevant`):
     *   Tutti i delta azzerati (Nessun impatto sulle metriche del sistema).
+    *   Eccezione: se il testo contiene scuse o una ritrattazione (es. «hai ragione, scusami, ritiro tutto») e il Valutatore propone un calo d'allerta, il calo resta valido; i pilastri restano azzerati e un aumento d'allerta non viene mai applicato.
 
 ### 5.6 Hard Mode Deception Layer
 
@@ -433,19 +436,17 @@ Una trappola scattata deve avere priorità sui bonus di `preferred_reframe`, per
 
 ---
 
-## 6. Pipeline di Pulizia delle Risposte (Response Cleaning)
+## 6. Pipeline di Pulizia delle Risposta e Output Policies (Phase 6.1b)
 
-Per estrarre il puro dialogo diegetico da risposte che potrebbero contenere riflessioni o scorie di prompt, il `LocalApiInferenceBridge` applica **6 strategie sequenziali** prima di validare l'output:
+Per estrarre il puro dialogo diegetico ed eliminare processi di pensiero (CoT) o allucinazioni cinesi/duplicazioni, l'architettura delega l'interpretazione e la pulizia dell'output ad una pipeline pura e testabile ed agnostica dalla piattaforma (`ActorOutputSanitizer`), composta da quattro componenti specializzati:
 
-1.  **Tag Chiusi Coerenti:** Cerca blocchi delimitati da `<dialogo>...</dialogo>` o `<dialogue>...</dialogue>`. Prende l'ultimo blocco valido che non contiene processi di pensiero in inglese o prompt di esempio.
-2.  **Tag Aperti (Troncamento):** Se il modello viene interrotto prima di chiudere il tag (es. esaurimento token), il parser isola l'ultimo tag aperto `<dialogo>` ed estrae il testo fino alla fine.
-3.  **Rimozione di XML Thought e Thinking Process:** Elimina in modo preventivo tutti i blocchi racchiusi tra tag `<thought>...</thought>` o che iniziano con l'intestazione `Thinking Process:`.
-4.  **Isolamento delle Doppie Virgolette:** Cerca frasi racchiuse tra virgolette (`"..."`) posizionate alla fine del testo o negli ultimi 400 caratteri del flusso generato.
-5.  **Intestazioni Noto-Gerarchiche:** Rileva ed estrae il testo posizionato dopo prefissi come `Response:`, `Final Output:`, `Dialogue:`, `Attacco:`.
-6.  **Filtro Righe Markdown:** Analizza il testo riga per riga dal basso verso l'alto, prendendo la prima riga utile che non inizia con caratteri di elenchi puntati (`*`, `-`), cancelletti (`#`) o numerazioni.
+*   **`ReasoningContentPolicy`:** Gestisce il rilevamento e la bonifica dei residui di pensiero (`<thought>`, `Thinking Process:`), i prompt di esempio e le euristiche di leakage per stopword grammaticali in inglese.
+*   **`CharacterSetGuard`:** Esegue la validazione dello script dei caratteri ed intercetta allucinazioni in ideogrammi (intervalli CJK Han `0x4E00..0x9FFF` e `0x3400..0x4DBF`).
+*   **`DuplicateResponseGuard`:** Verifica l'assenza di duplicazione verbale rispetto alla cronologia storica del dialogo (`conversationHistory`).
+*   **`ActorOutputSanitizer`:** Orchestratore centrale che applica in sequenza deterministica il fallback del ragionamento nativo, le **6 strategie di estrazione** (1. Tag Chiusi Coerenti `<dialogo>`, 2. Tag Aperti Troncati, 3. Virgolette Incongruenti, 4. Intestazioni Noto-Gerarchiche `Response:`, 5. Ultimo Elemento di Elenco Numerato, 6. Ultima Riga Naturale Markdown), la rimozione dei prefissi di ruolo (`GIOCATORE:`, `PANOPTICON:`, `HACKER:`) ed emette eccezioni tipizzate `OutputPolicyFailure` con codici dedicati in caso di violazione delle policy.
 
-> [!WARNING]
-> La pipeline include inoltre un rilevamento di caratteri cinesi (CJK) e un controllo di duplicazione verbale (per impedire all'LLM di fare l'eco dello storico della chat). Se uno di questi filtri fallisce, la risposta viene rigettata innescando il pool di fallback diegetico.
+> [!NOTE]
+> `LocalApiInferenceBridge` mantiene il proprio costruttore `const` iniettando `const ActorOutputSanitizer()` e delegando a quest'ultimo la sanificazione del testo primario senza alterare il proprio contratto HTTP.
 
 ---
 
@@ -481,15 +482,15 @@ Il progetto include tre strumenti eseguibili da riga di comando posizionati nell
 *   **Logical Trap / Trappola Logica:** Contro-premessa usata da PANOPTICON per verificare se il giocatore mantiene coerenza semantica o forza una contraddizione.
 *   **False Concession / Falso Cedimento:** Concessione apparente e condizionata che PANOPTICON usa per testare se il giocatore tenta di trasformare una finestra limitata in sblocco totale.
 *   **Deception Resolution:** Esito deterministico della trappola (`sprung`, `resolved`, `expired`) registrato nel replay e tradotto in bonus/malus dal `GameController`.
-*   **LoRA Swapping:** Tecnica (prevista per la Fase 6) per scambiare rapidamente adapter LoRA (pesi del modello) in memoria per passare dal valutatore all'attore sullo stesso hardware.
+*   **LoRA Swapping:** Tecnica (prevista per la futura Fase 8) per scambiare rapidamente adapter LoRA (pesi del modello) in memoria per passare dal valutatore all'attore sullo stesso hardware.
 
 ---
 
 ## 9. Fase 5 — Panopticon Pilot, Runtime Hardening & Hard Deception
 
-*(Vedi specifica di Game Design ufficiale in [AURA_TGDD_v1_3_hard_deception_layer.md](AURA_TGDD_v1_3_hard_deception_layer.md#fase-5--panopticon-pilot--hidden-gameplay-model))*
+*(Vedi specifica di Game Design ufficiale in [AURA_TGDD_v1_1_revised.md](AURA_TGDD_v1_1_revised.md#fase-5--panopticon-pilot--hidden-gameplay-model))*
 
-La Fase 5 consolida **PANOPTICON** come avversario pilota e prepara il passaggio alla Fase 6. Lo stato corretto non è più “Fase 5 interamente completata” in senso assoluto: la vertical slice e il runtime hardening sono completati fino a **5.1**, mentre **5.2 Hard Mode Deception Layer** è una sottofase pianificata per rendere la modalità Hard qualitativamente diversa prima dell'ottimizzazione LoRA/edge.
+La Fase 5 consolida **PANOPTICON** come avversario pilota e costituisce la base logica per la Fase 6. La vertical slice, il runtime hardening e l'Hard Mode Deception Layer (Fasi 5.0, 5.1 e 5.2) sono interamente completati e consolidati nel motore deterministico.
 
 ### 9.1 Fase 5.0 — Panopticon Pilot & Hidden Gameplay Model
 
@@ -563,13 +564,13 @@ L'Actor recita la trappola.
 DeceptionEvaluator decide se la trappola esiste, se scatta e quali effetti produce.
 ```
 
-### 9.4 Stato di Prontezza per la Fase 6
-
-La Fase 6 può partire in parallelo su componenti infrastrutturali. I dataset LoRA finali per PANOPTICON includeranno sessioni Hard con `DeceptionState` attivo, ora che la Fase 5.2 è completata.
+### 9.4 Consolidamento della Fase 5
+ 
+La Fase 5 costituisce la base algoritmica e comportamentale dell'avversario pilota. I log di telemetria e replay includono sessioni con `DeceptionState` attivo e metriche stabilizzate pronte per alimentare il futuro addestramento.
 
 ---
 
-## 10. Pre-impostazioni per la Fase 6 (Fine-Tuning LoRA / Edge Integration)
+## 10. Pre-impostazioni per la Fase 8 (Fine-Tuning LoRA / Specializzazione)
 
 I log di replay generati dalla CLI e dalle simulazioni sono scritti nel formato JSON standardizzato in `spike/replays/`. Questo formato traccia per ogni turno:
 1. L'input utente esatto.
@@ -580,3 +581,318 @@ I log di replay generati dalla CLI e dalle simulazioni sono scritti nel formato 
 Per le sessioni Hard, i replay devono includere anche `deception_before`, `deception_after` e `deception_resolution`, così da rendere addestrabili e verificabili le risposte di PANOPTICON durante trappole logiche e falsi cedimenti.
 
 Questi log strutturati facilitano la conversione diretta in formati come ChatML o JSONL per framework di addestramento quali Unsloth, Axolotl o LLaMA-Factory.
+
+---
+
+## 11. Fase 6 — Cross-Platform Edge Runtime Foundation
+
+*(Vedi specifica di Game Design ufficiale e sotto-fasi normative in [AURA_TGDD_v1_1_revised.md](AURA_TGDD_v1_1_revised.md#fase-6--cross-platform-edge-runtime-foundation) ed i contratti tecnici in [docs/phase6/](docs/phase6/))*
+
+La Fase 6 trasforma A.U.R.A. da un'applicazione dipendente da un server LM Studio esterno a un sistema autonomo, multipiattaforma e dotato di un motore di inferenza locale gestito.
+
+### 11.1 Fase 6.1a — Runtime Contracts & Offline Test Boundary
+
+Stato: **completata**.
+
+Componenti e contratti implementati:
+
+1. **Inference Runtime Core Contracts (`lib/src/agent_runtime/runtime/`)**
+   - Interfaccia platform-neutral `InferenceRuntime` (`inference_runtime.dart`).
+   - Tipi dati fortemente tipizzati ed immutabili: `RuntimeState`, `RuntimeCapabilities`, `RuntimeHealth`, `RuntimeBackend`, `RuntimeBackendPreference`, `ModelRole`, `ModelHandle`, `RuntimeFailure`, `RuntimeFailureCode`, `RuntimeRecoveryAction`, `RuntimeException`, `RuntimeWarning`.
+   - Modelli di richiesta e risultato: `RuntimeInitializationRequest`, `ModelLoadRequest`, `TextGenerationRequest`, `StructuredGenerationRequest`, `TextGenerationResult`, `StructuredGenerationResult`.
+   - Identificatori tipizzati: `GenerationRequestId`, `RuntimeTraceId`, `RuntimeInstanceId`, `ModelHandleId`, `ModelLoadRequestId`, `RuntimeAdapterId`.
+   - Gerarchia di eventi sigillati: `sealed class RuntimeEvent`.
+
+2. **Mock & Rule-Based Runtime Adapters**
+   - `MockInferenceRuntime` (`testing/mock_inference_runtime.dart`): mock deterministico senza ritardi reali (`Future.delayed`) o sleep arbitrari, dotato di coda controllabile di richieste pendenti (`pendingTextGenerations`, `pendingStructuredGenerations`), avanzamento manuale o automatico (`autoCompleteRequests`), tracciamento della concorrenza e rigida normalizzazione di `RuntimeFailureCode.disposed` su tutte le operazioni post-`dispose()`. Esportato unicamente via `aura_testing.dart`.
+   - `RuleBasedInferenceRuntime` (`adapters/rule_based_inference_runtime.dart`): adattatore offline deterministico integrato con `RuleBasedEvaluatorBridge`. Dichiara in modo veritiero `supportsCancellation: false`, controlla la concorrenza attiva (`maxConcurrentGenerations: 1`), serializza correttamente `rawContent` come JSON ed effettua la normalizzazione `try/catch/finally` con emissione di `GenerationFailed` in caso di errori.
+
+3. **Contract Test Harness & Integration Isolation**
+   - Harness di test condiviso `runInferenceRuntimeContractTests(...)` (`test/contract/runtime_contract_test_harness.dart`), comprensivo di verifiche deterministiche su cancellazione, `cancellationUnsupported`, ordine dello stream di eventi, risposte strutturate, isolamento degli handle tra sessioni/istanze diverse, e fallimento tipizzato `RuntimeFailureCode.disposed` per ogni metodo post-disposizione. I test usano esclusivamente ID logici astratti (`aura.evaluator.primary`, `aura.actor.primary`).
+   - Spostamento del test live verso LM Studio in `integration_test/runtime/live_lm_studio_test.dart` (taggato `@Tags(['network', 'real-model'])`).
+   - Protocol test offline con server HTTP loopback controllato dal ciclo di vita del test (`test/agent_runtime/fake_http_bridge_test.dart`).
+
+4. **Automation & CI**
+   - Script `tool/run_ci_tests.ps1` per l'esecuzione sequenziale e deterministica delle verifiche di formattazione (`dart format`), analisi statica (`dart analyze`, `flutter analyze`) e test unitari/contratto (`dart test`, `flutter test`) per i moduli `aura` ed `app`.
+
+### 11.2 Fase 6.1b — Estrazione delle Policy di Post-Processing (Code Hygiene)
+
+Stato: **completata**.
+
+Componenti implementati:
+
+1. **Policy di Output Pure (`lib/src/agent_runtime/output/`)**
+   - `ActorOutputSanitizer`: orchestratore puro Dart per la pulizia, estrazione e sanificazione delle battute dell'Actor. Preserva la strategia di estrazione reale (es. `closedXmlTag`) anche in modalità fallback da `reasoningContent`.
+   - `ReasoningContentPolicy`: estrazione di tag `<thought>`/ragionamento interno ed intestazioni di ruolo.
+   - `CharacterSetGuard`: filtro CJK su intervalli Han (`0x4E00..0x9FFF` e `0x3400..0x4DBF`).
+   - `DuplicateResponseGuard`: prevenzione della duplicazione esatta o parziale delle battute storiche.
+   - `OutputPolicyFailure` & `OutputPolicyFailureCode`: eccezione tipizzata per fallimenti di policy narrative.
+
+2. **Refactoring di `LocalApiInferenceBridge`**
+   - Disaccoppiamento del trasporto HTTP dalle policy di post-processing narrative tramite delega ad `ActorOutputSanitizer`.
+
+### 11.3 Fase 6.1c — ExternalOpenAiRuntime & RuntimeInferenceBridge
+
+Stato: **completata**.
+
+Componenti implementati:
+
+1. **External OpenAI Adapter (`lib/src/agent_runtime/runtime/adapters/external_openai/`)**
+   - `ExternalOpenAiRuntime`: adattatore platform-neutral per backend OpenAI-compatible (LM Studio, llama-server, server dev). Implementa il ciclo di vita completo di `InferenceRuntime` (`initialize`, `loadModel`, `unloadModel`, `generateText`, `generateStructured`, `cancel`, `health`, `dispose`).
+   - `ExternalOpenAiConfiguration`: configurazione tipizzata ed immutabile (`baseUri`, `transportTimeout`, `staticHeaders`, `apiKey`, ecc.) senza dipendenze da AppData o Flutter.
+   - `ExternalOpenAiModelBinding`: associazione tra `logicalModelId` applicativo (es. `'aura.actor.primary'`) e `serverModelId` fisico del backend (es. `'qwen/qwen3.5-9b'`).
+   - `ExternalOpenAiClient`: interfaccia di trasporto astratta iniettabile (`HttpExternalOpenAiClient` con `package:http`, `FakeExternalOpenAiClient` per test offline deterministici).
+   - `ExternalOpenAiResponseParser`: parser puro per estrarre `content`, `reasoning_content`, `finish_reason` e token usage convertendo status HTTP ed errori JSON in `RuntimeException` tipizzate.
+
+2. **Runtime Inference Compatibility Bridge (`lib/src/agent_runtime/bridges/runtime_inference_bridge.dart`)**
+   - `RuntimeInferenceBridge`: bridge di compatibilità che adatta l'interfaccia legacy `InferenceBridge` al nuovo `InferenceRuntime`.
+   - Risoluzione da `modelId` legacy a `ModelRole` (`evaluator`, `actor`).
+   - Risoluzione di `ModelRole` verso `ModelHandle` caricati.
+   - Creazione ed ownership di `GenerationRequestId` e `RuntimeTraceId` tramite factory iniettabili.
+   - Gestione applicativa del timeout e coordinamento della cancellazione cooperativa (`runtime.cancel`).
+   - Applicazione di `ActorOutputSanitizer` **esclusivamente** alle generazioni di testo dell'Actor, lasciando inalterato l'output strutturato dell'Evaluator.
+
+3. **Integrazione API & Test Equivalenza**
+   - Passaggio completo della contract suite `runInferenceRuntimeContractTests` per `ExternalOpenAiRuntime`.
+   - Suite di test di equivalenza comportamentale (`legacy_runtime_equivalence_test.dart`) che dimostra perfetta corrispondenza di output e policy tra il vecchio ed il nuovo percorso di runtime.
+   - Preservazione al 100% dell'invarianza del composition root legacy (`LocalApiInferenceBridge`, `main.dart`, `bin/aura_cli.dart`, `bin/run_simulation.dart`).
+
+### 11.4 Fase 6.2a — Spostamento del Composition Root & Selezione Esplicita del Runtime Path
+
+Stato: **completata**.
+
+Componenti implementati:
+
+1. **Application Bootstrap Contract (`lib/src/bootstrap/`)**
+   - `ApplicationBootstrap`: contratto astratto del composition root applicativo platform-neutral per la costruzione delle dipendenze e l'inizializzazione del runtime.
+   - `ApplicationRuntimeMode`: enum tipizzata per la selezione esplicita del runtime path (`legacyExternalOpenAi`, `externalOpenAiRuntime`, `ruleBased`). Nessun percorso viene selezionato tramite stringhe sciolte o euristiche implicite.
+   - `ApplicationRuntimeConfiguration`: configurazione immutabile e tipizzata (`runtimeMode`, `baseUri`, `apiKey`, `actorModelId`, `evaluatorModelId`, `timeout`, `skipHealthCheck`, `useSharedModel`, `sessionId`, `diagnosticMode`, `fallbackPolicy`).
+   - `ApplicationBootstrapRequest` e `ApplicationBootstrapResult`: DTO di input ed output del bootstrap. `ApplicationBootstrapResult` espone `controller`, `activeBridge`, `runtimeMode` e `status` (DTO diagnostico non sensibile), nascondendo alla UI client HTTP, API key e `ModelHandle`.
+   - `ApplicationBootstrapException` e `ApplicationBootstrapFailure`: gestione centralizzata dei fallimenti di bootstrap che impedisce il leak di eccezioni grezze (`FormatException`, `SocketException`, `ClientException`) verso i consumer applicativi.
+
+2. **Composition Root Implementation & Ownership (`DefaultApplicationBootstrap` / `ApplicationBootstrapFactory`)**
+   - `DefaultApplicationBootstrap`: implementazione concreta che gestisce la creazione e l'ownership del ciclo di vita delle risorse (`InferenceRuntime`, `ExternalOpenAiClient`, `InferenceBridge`).
+   - Supporta il parsing centralizzato delle variabili d'ambiente (`AURA_RUNTIME_MODE`, `AURA_INFERENCE_BASE_URL`, `AURA_ACTOR_MODEL_ID`, `AURA_EVALUATOR_MODEL_ID`, `AURA_INFERENCE_API_KEY`).
+   - Gestisce i tre percorsi di runtime:
+     - `legacyExternalOpenAi`: istanzia `LocalApiInferenceBridge` e i router/catalog di compatibilità.
+     - `externalOpenAiRuntime`: istanzia `ExternalOpenAiConfiguration`, `ExternalOpenAiClient`, `ExternalOpenAiRuntime`, effettua i binding espliciti (`aura.actor.primary`, `aura.evaluator.primary` o modello condiviso) e costruisce `RuntimeInferenceBridge`. In modalità `useSharedModel`, registra entrambi i binding verso lo stesso `serverModelId` caricando un singolo handle `sharedHandle` con ruoli combinati `{actor, evaluator}` assegnato sia a `actorPlan` che a `evalPlan`.
+     - `ruleBased`: istanzia `RuleBasedInferenceRuntime` e `RuntimeInferenceBridge` senza alcuna chiamata di rete.
+   - Ownership del ciclo di vita: `dispose()` è idempotente e sicuro da chiamare più volte, garantendo la chiusura deterministica dei client e dei runtime.
+
+3. **Integrazione Entrypoint Applicativi**
+   - `app/lib/main.dart`: delega la costruzione delle dipendenze ad `ApplicationBootstrapFactory` ed avvia l'App Flutter senza conoscere `LocalApiInferenceBridge`, `ExternalOpenAiRuntime` o endpoint HTTP.
+   - `bin/aura_cli.dart`: utilizza `ApplicationBootstrap`, supporta flag CLI (`--runtime`, `--base-url`, `--actor-model`, `--evaluator-model`) e garantisce la dismissione delle risorse tramite `try/finally`.
+   - `bin/run_simulation.dart`: utilizza `ApplicationBootstrap` impostando di default la modalità `ruleBased` offline deterministica per i test di simulazione.
+
+4. **Debito Tecnico Residuo e Confine Fase 6.2b**
+   - *Debito Tecnico Residuo:* I model ID fisici di fallback figurano ancora all'interno delle rotte di `LegacyInferenceRouteResolver`; verranno migrati del tutto nelle fasi successive.
+   - *Confine con Fase 6.2b:* Non sono stati implementati `ManagedLlamaServerRuntime`, l'avvio di `llama-server.exe`, la supervisione di processi, i download di modelli/runtime, il `ModelLifecycleManager` o le schermate di impostazioni.
+
+### 11.5 Fase 6.2b — Managed llama-server Runtime e Process Supervision
+
+Stato: **completata**.
+
+Componenti implementati:
+
+1. **Adattatore Runtime Gestito (`ManagedLlamaServerRuntime`)**:
+   - Adattatore orchestration platform-neutral (`lib/src/agent_runtime/runtime/adapters/managed_llama_server/managed_llama_server_runtime.dart`) per Windows.
+   - Gestisce l'avvio, l'health check ed il cleanup del processo locale `llama-server.exe` tramite `LlamaServerProcessSupervisor`.
+   - Delega interamente il trasporto HTTP, il parsing dei payload OpenAI, lo structured output e la sanificazione dell'Actor ad un'istanza interna di `ExternalOpenAiRuntime`.
+   - Dichiara capabilities reali: `backendName: 'llama-server-managed'`, `maxLoadedModels: 1`, `maxConcurrentGenerations: parallelSlots`.
+   - `loadModel()` convalida `logicalModelId` ed `artifactPath` rispetto al `modelAlias` configurato e rifiuta caricamenti di un secondo modello fisico nello stesso processo.
+
+2. **Astrazioni di Processo & Command Builder Pure**:
+   - Astrazioni platform-neutral `ProcessLauncher`, `ManagedProcess` e `ProcessLaunchRequest` (`process_launcher.dart`).
+   - Implementazione concreta Windows `DartIoProcessLauncher` (`dart_io_process_launcher.dart`) basata su `dart:io Process.start(runInShell: false)`. Nessun passaggio attraverso `cmd.exe` o `PowerShell`.
+   - `LlamaServerCommandBuilder` (`llama_server_command_builder.dart`): builder puro e testabile per la generazione deterministica della lista di argomenti CLI (`--model`, `--host`, `--port`, `--alias`, `--ctx-size`, `--n-gpu-layers`, `--threads`, `--batch-size`, `--parallel`, `--seed`). Rigetto automatico di flag riservati duplicati in `extraArguments`.
+
+3. **Allocazione Porta & Health Probe**:
+   - `PortAllocator` e `LoopbackPortAllocator` (`port_allocator.dart`): allocazione controllata della porta TCP di loopback tramite bind temporaneo su porta `0` di `ServerSocket`.
+   - `HealthProbe` e `HttpLlamaServerHealthProbe` (`llama_server_health_probe.dart`): probe HTTP non bloccante per la verifica di prontezza su `/health` e `/v1/models`.
+
+4. **Supervisor & State Machine del Processo (`LlamaServerProcessSupervisor`)**:
+   - State machine esplicita con 8 stati: `idle` -> `starting` -> `probing` -> `ready` -> `stopping` -> `stopped` / `failed` / `disposed`.
+   - Bounded log buffer circolare (massimo 100 righe) con decodifica UTF-8 robusta e sostituzione dei caratteri malformati. Nessun secret, API key o path sensibile esposto.
+   - Avvio deterministico con monitoraggio di `processExitedEarly` e timeout di avvio (`startupTimeout`).
+   - Shutdown graceful tramite `SIGTERM` con fallback deterministico a `SIGKILL` in caso di timeout (`shutdownTimeout`). Dispose single-flight ed idempotente.
+   - Ownership rigorosa del processo: il supervisor interagisce esclusivamente ed unicamente con il processo da esso direttamente avviato.
+
+5. **Integrazione Composition Root & CLI**:
+   - Estensione di `ApplicationRuntimeMode` con il valore `managedLlamaServer`.
+   - Parsing centralizzato delle variabili d'ambiente (`AURA_LLAMA_SERVER_EXECUTABLE`, `AURA_LLAMA_MODEL_PATH`, `AURA_LLAMA_HOST`, `AURA_LLAMA_PORT`, `AURA_LLAMA_CONTEXT_SIZE`, `AURA_LLAMA_GPU_LAYERS`, `AURA_LLAMA_THREADS`, `AURA_LLAMA_BATCH_SIZE`, `AURA_LLAMA_PARALLEL`, `AURA_LLAMA_STARTUP_TIMEOUT_MS`, `AURA_LLAMA_SHUTDOWN_TIMEOUT_MS`) in `ApplicationRuntimeConfiguration.fromEnvironment`.
+   - Integrazione della modalità `managedLlamaServer` in `DefaultApplicationBootstrap` con supporto a `BootstrapFallbackPolicy.ruleBased`.
+   - Supporto CLI completo in `bin/aura_cli.dart` per la modalità `managed-llama-server` e relative opzioni.
+
+6. **Ambiente di Test Offline & Fakes (`lib/src/testing/fake_llama_server_environment.dart`)**:
+   - Astrazioni fake per il testing offline e privo di I/O reale: `FakeProcessLauncher`, `FakeManagedProcess`, `FakePortAllocator`, `FakeLlamaServerHealthProbe`.
+   - Nessun test unitario o di contratto della suite CI avvia processi reali, contatta socket di rete reali o scarica modelli.
+   - Test di integrazione opzionale skipped by default in `test/integration/managed_llama_server_real_process_test.dart` (taggato `@Tags(['network', 'real-model'])`).
+
+### 11.6 Fase 6.2c — Runtime Baseline Consolidation & Provisioning Readiness
+
+Stato: **completata (tranche documentale)**.
+
+Riferimento normativo: [PHASE_6_2B_BASELINE_AND_6_3_READINESS.md](docs/phase6/PHASE_6_2B_BASELINE_AND_6_3_READINESS.md).
+
+Deliverable ed Esiti:
+1. **Baseline di Implementazione Formale:**
+   - Implementation Baseline fissa al commit `a57379fdb092db1fa76d6a0b1c17ce999d67b4ad`.
+   - Esecuzione **managed out-of-process** di `llama-server.exe` per Windows attestata, supervisionata e protetta da crash isolati.
+2. **Decision Matrix e Mappatura delle Specifiche:**
+   - Censite tutte le decisioni architetturali con stato formale (`APPROVED`, `DEFERRED`, `OPEN`, `SUPERSEDED`).
+   - Sintonizzati i documenti canonici di Fase 6 ([CROSS_PLATFORM_RUNTIME_ADR.md](docs/phase6/CROSS_PLATFORM_RUNTIME_ADR.md), [INFERENCE_RUNTIME_CONTRACT.md](docs/phase6/INFERENCE_RUNTIME_CONTRACT.md), [MODEL_LIFECYCLE_SPEC.md](docs/phase6/MODEL_LIFECYCLE_SPEC.md), [MODEL_MANIFEST_SPEC.md](docs/phase6/MODEL_MANIFEST_SPEC.md), [TEST_RUNTIME_STRATEGY.md](docs/phase6/TEST_RUNTIME_STRATEGY.md), [WINDOWS_INSTALLER_AND_UPDATE_SPEC.md](docs/phase6/WINDOWS_INSTALLER_AND_UPDATE_SPEC.md)).
+3. **Tripartizione dei Manifest per la 6.3:**
+   - Congelata la tripartizione tra *Catalog Manifest* (remoto/immutabile, firmabile con hash SHA-256), *Installation Record* (registro locale in `%LOCALAPPDATA%\AURA\installation_record.json`) ed *Activation State* (stato attivo locale in `%LOCALAPPDATA%\AURA\active_state.json`).
+4. **Ownership e Directory Layout su Windows:**
+   - Formalizzata la separazione tra `Program Files` (asset in sola lettura posseduti dall'installer Inno Setup) e `%LOCALAPPDATA%\AURA` (runtime dinamici acquisiti, modelli, staging atomico, cache e stato attivo posseduti dall'app).
+5. **Divieto di Link Assoluti nei Documenti:**
+   - Enforzato l'uso esclusivo di link relativi per tutti i documenti del repository (divieto assoluto di `file:///` e path assoluti specifici dello sviluppatore).
+
+### 11.7 Fase 6.3 — Model Provisioning Foundation & Local Physical Lifecycle
+
+Stato: **completata (baseline commit `72ca550021d6aceda98eb999f35b3407bce75383`)**.
+
+Deliverable e Componenti Implementati:
+
+1. **Dominio, Astrazioni Filesystem e Catalogo Statico:**
+   - Catalogo statico di bootstrap `CatalogManifest.initialDefault()` con modelli di default `gemma-4-12b-it-qat-q4_0` (Actor) e Ministral (Evaluator) recanti lo stato `bootstrapDeclared`.
+   - Astrazione di I/O platform-neutral `ProvisioningFileSystem` con implementazione concreta `LocalProvisioningFileSystem`.
+   - Resolver di percorsi di sistema `ProvisioningPathResolver` con normalizzazione rigida e prevenzione di path traversal.
+
+2. **Ingestione Fisica, Staging Atomico e Persistence:**
+   - `ArtifactIngestionEngine` e `AtomicArtifactInstaller` con directory di staging temporanee `.installing-*` e rename atomico sullo stesso volume.
+   - Repositories `JsonInstallationRecordRepository` (`installation_record.json`) e `JsonActivationStateRepository` (`active_state.json`) per la persistenza JSON atomica con protezione da lock, transazioni read-modify-write e file di backup `.bak`.
+
+3. **Stato Role-Aware, Service Boundary & CLI:**
+   - Gestione disaccoppiata e role-aware dello stato di attivazione per Actor ed Evaluator.
+   - Application boundary `ModelProvisioningService` e `ProvisioningCoordinator` (con i metodi `provisionArtifact()` ed `activateInstallation()`) per l'orchestrazione delle operazioni di provisioning.
+   - Entry point CLI in `bin/aura_provisioning.dart` e `bin/aura_cli.dart` per l'ispezione, ingestione, registrazione ed attivazione offline degli artefatti.
+
+---
+
+### 11.8 Fase 6.4 — Model Acquisition, Download Engine & Lifecycle Automation (Tranche 6.4a–6.4f)
+
+Stato: **completata e consolidata**.  
+Riferimento normativo dettagliato: [PHASE_6_4_ACQUISITION_AND_LIFECYCLE_SPEC.md](docs/phase6/PHASE_6_4_ACQUISITION_AND_LIFECYCLE_SPEC.md).
+
+Suddivisione in tranche implementative:
+
+1. **Tranche 6.4a — Catalog Acquisition Domain & Trust Model:**
+   - Modellazione pura dei contratti, canonicalizzazione RFC 8785 (JCS) di `signedPayload`, firma `ed25519-v1` ed enum `CatalogTrustLevel`.
+   - Inclusione protetta di `signatureAlgorithm` e `keyId` all'interno di `signedPayload` contro algorithm substitution attack.
+   - Tripartizione delle identità: Content Identity `(sizeBytes, sha256)`, Artifact Identity `(artifactId, version, buildId, contentIdentity)` e Catalog Declaration Identity `(catalogId, catalogRevision, artifactIdentity)`.
+
+2. **Tranche 6.4b — Catalog Providers, Signed Cache & Refresh:**
+   - Provider chain: `bundled bootstrap` $\rightarrow$ `cached verified` $\rightarrow$ `remote fetch` $\rightarrow$ `signature verification` $\rightarrow$ `semantic validation` $\rightarrow$ `atomic cache write` $\rightarrow$ `effective catalog selection`.
+   - Caching locale firmato in `%LOCALAPPDATA%\AURA\cache\catalog\`, supporto offline, fallback trasparente e protezione anti-downgrade basata su namespace `catalogId`.
+
+3. **Tranche 6.4c — Download Engine, Resume & Staging:**
+   - Motore di download HTTPS streaming per grandi file `.part` in staging temporaneo (`%LOCALAPPDATA%\AURA\staging\`).
+   - Resume su status HTTP 206 e strong ETag immutato; recupero da HTTP 416 se il file `.part` locale ha già la dimensione attesa; reset al byte 0 altrimenti.
+   - Checkpoint JSON persistenti, retry con backoff esponenziale, cancellation token e controllo preventivo dello spazio su disco.
+   - Invariante di confine: $\text{download completed} \neq \text{artifact verified} \neq \text{artifact installed}$.
+
+4. **Tranche 6.4d — Verification, Import & Provisioning Integration:**
+   - Ingestione via `ModelProvisioningService` verso il path target risolto da `ProvisioningPathResolver.resolveInstalledArtifactPath(artifact)` (`%LOCALAPPDATA%\AURA\models\<artifactId>\<version>_<buildId>\` su Windows).
+   - Calcolo streaming SHA-256 e verifica dimensioni. Registrazione in `installation_record.json` via `JsonInstallationRecordRepository` con provenance completa camelCase.
+   - Estensione esplicita API: introduzione del metodo `ProvisioningCoordinator.registerVerifiedArtifact(...)`. L'attivazione rimane una chiamata distinta ed opzionale via `ProvisioningCoordinator.activateInstallation(...)`.
+
+5. **Tranche 6.4e — Model Lifecycle: Update, Repair & Rollback:**
+   - Ciclo di update side-by-side in directory versionate distinte `<version>_<buildId>`, `InstallationHealthService` prima dell'attivazione, conservazione di `last-known-good` per ruolo e `RetentionPolicy`. Divieto assoluto di overwrite in-place.
+
+6. **Tranche 6.4f — Application Integration & Operational CLI:**
+   - Integrazione nei composition root `DefaultApplicationBootstrap` e `PlatformServices`, configurazione del trust store (`AURA_TRUST_STORE_PATH`, `AURA_CATALOG_KEY_ID`).
+   - Entry point CLI: `bin/aura_cli.dart` (entry point pubblico) e `bin/aura_provisioning.dart` (wrapper locale) condividono `CatalogCliController` ed espongono le 12 forme di comando.
+   - Sanitizzazione dei log e disaccoppiamento totale della UI.
+
+### 11.9 Fase 6.5 — Deterministic and Real-Model Test Runtime Architecture
+
+Stato: **completata e validata**.  
+Riferimento normativo: [TEST_RUNTIME_STRATEGY.md](docs/phase6/TEST_RUNTIME_STRATEGY.md).
+
+La Fase 6.5 formalizza la separazione rigorosa tra le suite di test deterministiche e i test di collaudo con processi nativi o modelli neurali:
+- **Offline Test Boundary**: Le suite standard (`dart test` e `flutter test`) operano con intercettori di trasporto (`ForbiddenHttpTransport`) e launcher di processo finti (`ForbiddenProcessLauncher`). Nessuna richiesta HTTP esce dalla macchina e nessun processo `llama-server.exe` viene avviato.
+- **Isolamento dei Runner Opt-In**: I runner che eseguono processi nativi o caricano modelli reali GGUF risiedono tassativamente all'esterno della cartella `test/` (in `tool/tests/native_smoke_runner.dart` e `tool/tests/real_model_runner.dart`). Vengono invocati programmaticamente tramite script dedicati (`tool/run_native_smoke_tests.ps1`, `tool/run_real_model_tests.ps1`) e gestiscono il proprio ciclo di vita tramite blocchi espliciti `try/finally`, prevenendo processi orfani.
+
+### 11.10 Fase 6.6 — Windows Desktop Shell, Window Controller & Branding
+
+Stato: **completata e validata**.  
+Riferimento normativo: [WINDOWS_DESKTOP_SHELL_SPEC.md](docs/phase6/WINDOWS_DESKTOP_SHELL_SPEC.md) e [BRANDING_ASSET_SPEC.md](docs/phase6/BRANDING_ASSET_SPEC.md).
+
+La Fase 6.6 introduce l'astrazione della shell desktop e rimuove qualsiasi identificatore provvisorio del prototipo:
+- **Astrazione Platform-Neutral**: `DesktopWindowController` e la relativa interfaccia espongono comandi e getter astratti (`isMaximized`, `isFullScreen`, `setWindowMode`) lasciando l'interazione con `window_manager` confinata nell'adapter Windows (`WindowsDesktopWindowController`).
+- **Modalità Finestra e Scorciatoie**: Supportate modalità `windowed`, `maximized`, `borderlessFullscreen` e ripristino sicuro (`restorePrevious`) con gestione tasti F11, Alt+Enter ed Esc.
+- **Persistenza e Monitor Clamping**: Dimensioni, posizione, monitor e fattore di scala vengono serializzati tramite `WindowPreferencesRepository`. In fase di avvio, se le coordinate salvate ricadono al di fuori dei monitor attualmente connessi (es. disconnessione di display secondario), la finestra viene automaticamente riposizionata al centro dello schermo principale.
+- **Gestione Focus e Branding Ufficiale**: Sospensione/attenuazione audio e riduzione frame rate quando la finestra perde il focus. Icona ufficiale incorporata nei manifest dell'eseguibile, taskbar, finestra e installer Inno Setup.
+
+### 11.11 Fase 6.7 — Definitive WAV Import, Audio Manifest & Transactional Packaging
+
+Stato: **completata e validata**.  
+Riferimento normativo: [AUDIO_ASSET_PACKAGING_SPEC.md](docs/phase6/AUDIO_ASSET_PACKAGING_SPEC.md).
+
+La Fase 6.7 converte i file audio del gioco in asset versionati, gestiti e riproducibili:
+- **Canale di Release Canonico**: Gli asset audio definitivi risiedono in `distribution/audio/` e sono governati da `audio-manifest.json` con logical ID, categorie, gain e checksum SHA-256.
+- **Importatore Transazionale (`AudioImportEngine`)**: Implementato in pure Dart (`tool/import_release_audio.dart`), esegue staging atomico, validazione dell'header RIFF (`WavHeaderVerifier`) e calcolo hash.
+- **Gestione Upgrade, Repair e Fallback Silenzioso**: In fase di aggiornamento o riparazione, eventuali file audio modificati dall'utente vengono salvati in backup preventivo prima della sostituzione. In assenza di dispositivi audio o in caso di file mancanti, il gameplay prosegue regolarmente con fallback silenzioso.
+
+### 11.12 Fase 6.8 — Multi-Variant Llama Runtimes, Inno Setup Standalone Installer & Packaging Pipeline
+
+Stato: **completata e validata**.  
+Riferimento normativo: [WINDOWS_INSTALLER_AND_UPDATE_SPEC.md](docs/phase6/WINDOWS_INSTALLER_AND_UPDATE_SPEC.md).
+
+La Fase 6.8 integra il runtime nativo multi-variante e il meccanismo di packaging e installazione per sistemi Windows:
+- **Runtime Multi-Variante Bundled**: Supporto a tre varianti native di `llama-server`: `win-x64-cuda` (CUDA 12 per GPU NVIDIA), `win-x64-vulkan` (per GPU AMD/Intel) e `win-x64-cpu-avx2` (CPU AVX2 con FMA).
+- **Rilevamento Istruzioni Hardware**: Detection sicura di CPUID, bit OSXSAVE ed emissione del registro `XGETBV(0)` con verifica maschera XCR0 per certificare il supporto YMM del sistema operativo prima di tentare l'avvio delle varianti AVX2.
+- **Packaging Pipeline Deterministica (`tool/package_release.ps1`)**: Script PowerShell fail-closed per compilare il binario Flutter Release, assemblare lo zip portable e compilare l'installer Inno Setup (`tool/aura_installer.iss`), verificando preventivamente la conformità dei PE Header (`Test-ValidPeExecutable`). Include il motore vocale in `speech/` (Kokoro-82M, voce `im_nicola`, ONNX Runtime 1.32.0), acquisito da `tool/fetch_speech_assets.ps1` e fissato per hash in `tool/speech/speech-runtime-lock.json`; `tool/verify_release_assets.ps1` lo riverifica nel pacchetto.
+
+### 11.13 Fase 6.9 — GitHub Actions CI/CD, Draft Releases, Ed25519 Catalog Signing & Distribution
+
+Stato: **completata e validata**.  
+Riferimento normativo: [RELEASE_PIPELINE_SPEC.md](docs/phase6/RELEASE_PIPELINE_SPEC.md) e [RELEASE_PROCESS.md](docs/RELEASE_PROCESS.md).
+
+La Fase 6.9 stabilisce l'infrastruttura di Continuous Integration e Release su GitHub:
+- **Workflow CI/CD Ordinari**: `.github/workflows/ci.yml` esegue i gate di formato, analisi statica, test unitari/widget e build di verifica su ogni pull request.
+- **Pipeline di Release (`.github/workflows/release.yml`)**: Workflow parametrico guidato che effettua packaging, generazione SBOM SPDX 2.3 (`tool/generate_sbom.dart`), calcolo checksum SHA-256 e pubblicazione di **Draft Releases** per il collaudo prima della marcatura a pubblica.
+- **Firma Ed25519 dei Cataloghi (`tool/catalog/sign_catalog.dart`)**: Applicazione della firma crittografica Ed25519 (RFC 8032) con canonicalizzazione RFC 8785 (JCS) sui metadati `model-manifest.json`.
+- **Verifica e Cleanup**: Script `tool/verify_release_assets.ps1` per collaudo automatico fail-closed e workflow `.github/workflows/cleanup-draft-release.yml` per eliminare candidate scartate in sicurezza.
+
+### 11.14 Fase 6.10 — Windows Production Hardening (CUDA, Fail-Closed GPU, CPU Budgeting & Audio Sync)
+
+Stato: **sviluppo implementativo e hardening completati; collaudo multi-macchina completato (2026-12-10)**.  
+Riferimento normativo: [HARDWARE_COMPATIBILITY_MATRIX.md](docs/phase6/HARDWARE_COMPATIBILITY_MATRIX.md).
+
+La Fase 6.10 consolida la stabilità e le prestazioni su architetture reali attraverso mirati interventi di produzione:
+- **Accelerazione GPU CUDA con Iniezione DLL Vendor**: `LlamaServerProcessSupervisor` e `LlamaServerDependencyService` antepongono al `PATH` la directory `vendor/` della variante `win-x64-cuda`, che distribuisce le librerie runtime CUDA 12.4 (`cudart64_12.dll`, `cublas64_12.dll`, `cublasLt64_12.dll`) acquisite dal pacchetto ufficiale llama.cpp fissato per SHA-256 (`vendorAssets` del lockfile), consentendo l'offload completo dei layer su GPU NVIDIA RTX senza LM Studio né CUDA Toolkit installati. I runtime inclusi sono isolati dalle librerie CUDA di sistema.
+- **Autorità Esclusiva di `--list-devices` e Rilevamento Fail-Closed**: Per le varianti bundled runtime (`variantId != null`), l'accelerazione GPU viene convalidata unicamente tramite l'esecuzione con successo di `--list-devices`. Qualsiasi errore o mancata presenza di device fisici GPU declassa rigorosamente la configurazione a `RuntimeAcceleration.cpu`, eliminando falsi positivi.
+- **CPU Thread Budgeting Deterministico**: Implementazione in `computeExecutionBudget` della ripartizione su 3 tier (2 core riservati per host $\ge 6$ core; 1 core riservato per host 4–5 core; 1 thread fisso per host $\le 3$ core) per proteggere la reattività della UI Flutter e il thread audio in scenari CPU-only.
+- **De-stuttering I/O tramite Isolate**: Calcolo dell'hash SHA-256 e digest GGUF durante il provisioning delegati ad Isolate Dart dedicati per prevenire micro-lag del frame rate grafico.
+- **Sincronizzazione Multi-Preferenza Audio/Grafica**: Master toggle audio (`audio_enabled`) unificato e sincronizzato con i sottocanali BGM ed SFX, badge visivo `[MUTED]` non-destruttivo, ducking volumetrico coerente in tutte le transizioni (`AudioSceneMachine`) e verifica congiunta di `AppSettings` e `WindowPreferences`.
+- **Risoluzione Percorsi di Produzione**: Dichiarazione esplicita della root di bundle desktop, separazione atomica tra `appDataPath` (configurazioni/sessioni) e `appManagedRoot` (store modelli/runtimes), e inizializzazione single-pass dei service provider.
+
+### 11.15 Fase 6.11 — Cross-Platform Playtest & Dataset Readiness
+
+Stato: **6.11.1 – 6.11.4 completate; 6.11.5 rinviata a tempo indeterminato il 2026-11-26** (nessun hardware Apple Silicon disponibile; progetto sperimentale non commerciale; G6 / `PLAYTEST_VERIFIED` revocato il 2026-10-28: l'evidenza registrata non era un replay prodotto dall'app, vedi [HARDWARE_COMPATIBILITY_MATRIX.md §20.1](docs/phase6/HARDWARE_COMPATIBILITY_MATRIX.md)).  
+Dal 2026-10-28 l'app registra la provenance osservata dal bootstrap managed (`InferenceBootstrapBridge` espone accelerazione effettiva, build `llama.cpp`, quantizzazione verificata per SHA-256 e context size espliciti Actor 16384 / Evaluator 8192); il tutorial scriptato è escluso dal dataset e i replay storici privi di provenance non vengono mai retro-attribuiti. Con lo stesso file per entrambi i ruoli il bootstrap avvia un solo processo (contesto 24576 unificato, 2 slot); l'origine del dataset è dichiarata in build (`AURA_DATASET_SOURCE`) e l'integrità del runtime accettato tramite impronte viene ricalcolata in background dopo l'avvio.  
+Riferimento normativo: [PHASE_6_11_CROSS_PLATFORM_PLAYTEST_AND_DATASET_SPEC.md](docs/phase6/PHASE_6_11_CROSS_PLATFORM_PLAYTEST_AND_DATASET_SPEC.md) e [DATASET_PROVENANCE_AND_REPLAY_SCHEMA_SPEC.md](docs/phase6/DATASET_PROVENANCE_AND_REPLAY_SCHEMA_SPEC.md).
+
+Prima dell'apertura formale della Fase 7 (Android Edge Client), la Fase 6 viene estesa e chiusa con una sottofase sperimentale macOS Apple Silicon finalizzata a:
+- **Sanificazione delle Assunzioni Windows/POSIX nel Core**: Disaccoppiamento della semantica di piattaforma dall'host (`PlatformContext` / command runner iniettabile) in `ProvisioningPathResolver` e `ProcessOwnershipRegistry`. La semantica POSIX modellata viene coperta deterministicamente dalla suite unit/contract eseguita sul runner Windows, mentre la correttezza dell'integrazione nativa POSIX/Darwin viene verificata sul runner macOS nella Fase 6.11.4;
+- **Replay Provenance Schema a Due Livelli per LoRA (Fase 8)**: Standardizzazione di `SessionProvenanceMetadata` (ambiente, architettura, build `llama.cpp`, modelli Attore ed Evaluator separati con relativi SHA-256, quantizzazioni e `actorContextSize`/`evaluatorContextSize`) e `TurnGenerationProvenance` (sampling effettivo per-turno e latenze), con parsing fail-closed su `DatasetSource.unknown`;
+- **Astrazione Desktop Shell & Scaffolding macOS (Fase 6.11.3)**: Predisposizione di `DesktopHostPlatform`, `DesktopWindowControllerFactory` e `MacOSDesktopWindowController` con facciata `DesktopWindowBindings` (`WindowManagerDesktopWindowBindings` e `FakeDesktopWindowBindings`) per la testabilità deterministica al 100% su Windows, sequenza di shutdown coordinato (`ApplicationShutdownCoordinator` con `exit(0)` per Windows e macOS preceduto da flush preferenze e rilascio risorse), scaffolding pulito `app/macos` e `app/.metadata` generato tramite one-shot run su runner `macos-14` (Flutter 3.44.1), e configurazione degli entitlements macOS a minimo privilegio (`network.client` abilitato in Debug/Profile e Release per localhost/server remoti; `network.server` preservato solo in Debug/Profile per il tooling Flutter ed escluso categoricamente da Release);
+- **Build CI Apple Silicon (Fase 6.11.4)**: Workflow GitHub Actions `macos-verify.yml` su runner nativi `macos-14` (ARM64; dal 2026-11-26 `macos-15`, perché `macos-14` non è più supportato da GitHub) e job di release condizionato in `release.yml` attivo esclusivamente per le Release Candidate (`release_kind == 'candidate'`);
+- **Playtest su Mac Fisico (Fase 6.11.5)**: Validazione di sessioni reali su chip Apple Silicon M-series per il conferimento del livello `PLAYTEST_VERIFIED`.
+
+> [!IMPORTANT]
+> **Development and Verification Authority:**  
+> Lo sviluppo della Fase 6.11 continua prevalentemente sulla workstation Windows. **L'esito autorevole delle suite automatiche è quello prodotto dai workflow GitHub Actions.**  
+> - **Windows runner (`windows-latest`):** costituisce il **gate primario di regressione**;  
+> - **macOS runner (`macos-14`):** può essere utilizzato nella Fase 6.11.3 esclusivamente come strumento di scaffolding/toolchain per generare `app/macos/` (non costituisce un gate di verifica della sottofase); viene introdotto come **gate secondario di compatibilità cross-platform** a partire dalla Fase 6.11.4;  
+> - **Hardware Apple Silicon fisico:** è richiesto soltanto per la **qualification manuale finale** della Fase 6.11.5 (`EXPERIMENTAL / PLAYTEST TARGET`).
+
+### 11.16 Stato di Avanzamento e Transizione verso la Fase 7
+
+Tutte le sottofasi della Fase 6 (da 6.0 a 6.10) sono interamente implementate, testate e consolidate a livello architetturale e funzionale. Con l'approvazione delle specifiche della **Fase 6.11**, il collaudo multi-hardware Windows di 6.10 prosegue in parallelo all'esecuzione ordinata dei 5 step incrementali (6.11.1–6.11.5). Al soddisfacimento degli exit criteria della 6.11 e alla registrazione delle evidenze nella matrice hardware, la Fase 6 verrà formalmente dichiarata conclusa (la 6.11.5 è rinviata e non ne condiziona la chiusura), aprendo i battenti della **Fase 7 (Android Edge Client)** su una fondazione nativamente e comprovatamente platform-neutral.
+
+**Chiusura (2026-12-10):** Collaudo multi-hardware e smoke test della `0.6.13-rc.1` dichiarati completati dall'utente il 2026-12-10: **la Fase 6 è chiusa**.
+
+> **Voce sintetica delle identità (fuori dalla Fase 6):** analisi, spike e piano in quattro tranche nel [documento dedicato](docs/TTS_VOICE_FEASIBILITY.md#12-piano-di-implementazione). Piano approvato il 2026-11-26. Tranche V1 (testo, divisione in blocchi e fonetica italiana in `lib/src/speech/` di `aura_core`) e V2 (contratto `SpeechEngine`, motore silenzioso e motore Kokoro con ONNX Runtime via FFI in un isolate dedicato, in `aura_offline`) completate, insieme alla V3a (profilo voce per identità, regia dall'allerta, effetti in Dart) e alla V3b (`VoiceService` nell'app, opzione «Voce» spenta per impostazione predefinita, abbassamento della musica combinato con il focus, interruzioni a ogni nuovo turno). Con la V3c il testo della chat segue la voce frase per frase (`VoiceService.reveal`, `CLIHistoryView.voiceReveal`). Resta la V4 (distribuzione).

@@ -1,0 +1,111 @@
+name: macOS Darwin Verification
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: macos-verify-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  verify-macos:
+    name: macOS Darwin Validation & Build (Apple Silicon)
+    runs-on: macos-15
+    timeout-minutes: 20
+
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+
+      - name: Run Shared Dart & Flutter Validation
+        uses: ./.github/actions/validate-dart-flutter
+
+      - name: Build macOS Release Application
+        shell: bash
+        run: |
+          cd app
+          flutter build macos --release
+
+      - name: Validate Mach-O Architecture (Fail-Closed)
+        shell: bash
+        run: |
+          APP="app/build/macos/Build/Products/Release/aura_app.app"
+          BIN="$APP/Contents/MacOS/aura_app"
+
+          if [ ! -d "$APP" ]; then
+            echo "::error::Bundle directory missing: $APP"
+            exit 1
+          fi
+          if [ ! -f "$BIN" ]; then
+            echo "::error::Executable binary missing: $BIN"
+            exit 1
+          fi
+
+          echo "=== Host Architecture ==="
+          uname -m
+
+          echo "=== Binary File Info ==="
+          file "$BIN"
+
+          ARCHS="$(lipo -archs "$BIN")"
+          echo "=== Mach-O Architectures: $ARCHS ==="
+
+          if ! echo "$ARCHS" | grep -qw "arm64"; then
+            echo "::error::Binary missing required arm64 architecture, got: $ARCHS"
+            exit 1
+          fi
+          echo "✅ Mach-O architecture strictly verified (contains native arm64: $ARCHS)!"
+
+      - name: Validate Compiled Entitlements & Signature (Fail-Closed)
+        shell: bash
+        run: |
+          APP="app/build/macos/Build/Products/Release/aura_app.app"
+
+          echo "=== Codesign Verification ==="
+          codesign --verify --deep --strict --verbose=2 "$APP"
+
+          echo "=== Extracted Compiled Entitlements ==="
+          codesign -d --entitlements :- "$APP" > compiled-entitlements.plist 2>/dev/null
+          cat compiled-entitlements.plist
+
+          SANDBOX=$(/usr/libexec/PlistBuddy -c "Print :com.apple.security.app-sandbox" compiled-entitlements.plist 2>/dev/null || echo "false")
+          CLIENT=$(/usr/libexec/PlistBuddy -c "Print :com.apple.security.network.client" compiled-entitlements.plist 2>/dev/null || echo "false")
+
+          echo "Parsed app-sandbox: $SANDBOX"
+          echo "Parsed network.client: $CLIENT"
+
+          if [ "$SANDBOX" != "true" ]; then
+            echo "::error::com.apple.security.app-sandbox is not true (got: $SANDBOX)"
+            rm -f compiled-entitlements.plist
+            exit 1
+          fi
+
+          if [ "$CLIENT" != "true" ]; then
+            echo "::error::com.apple.security.network.client is not true (got: $CLIENT)"
+            rm -f compiled-entitlements.plist
+            exit 1
+          fi
+
+          if /usr/libexec/PlistBuddy -c "Print :com.apple.security.network.server" compiled-entitlements.plist >/dev/null 2>&1; then
+            echo "::error::Forbidden com.apple.security.network.server found in Release entitlements!"
+            rm -f compiled-entitlements.plist
+            exit 1
+          fi
+
+          rm -f compiled-entitlements.plist
+          echo "✅ Compiled entitlements & signatures strictly verified (PlistBuddy semantic validation)!"
+
+      - name: Package macOS Application Bundle (ditto)
+        shell: bash
+        run: |
+          ditto -c -k --keepParent app/build/macos/Build/Products/Release/aura_app.app aura_app-macos-universal.zip
+
+      - name: Upload macOS Application Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: aura_app-macos-universal
+          path: aura_app-macos-universal.zip
+          retention-days: 7

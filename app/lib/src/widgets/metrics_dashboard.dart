@@ -55,7 +55,14 @@ class MetricsDashboard extends StatelessWidget {
     this.lastInferenceDuration = 0.0,
     this.lastTokensPerSecond = 0.0,
     this.defeatAlertThreshold = 100,
+    this.deEscalation = false,
   });
+
+  /// Testo del segnale diegetico di de-escalation.
+  static const String deEscalationText = 'SEGNALE: TENSIONE IN CALO';
+
+  /// Mostra il segnale di de-escalation (l'ultimo turno ha abbassato l'allerta).
+  final bool deEscalation;
 
   /// Calcola e restituisce l'etichetta testuale da applicare al pilastro in base alla visibilità.
   ///
@@ -156,6 +163,18 @@ class MetricsDashboard extends StatelessWidget {
               color: systemColor.withValues(alpha: 0.8),
             ),
           ),
+          if (deEscalation) ...[
+            const SizedBox(height: 4.0),
+            const Text(
+              deEscalationText,
+              key: Key('telemetry_de_escalation'),
+              style: TextStyle(
+                fontFamily: 'monospace',
+                fontSize: 11.0,
+                color: Color(0xFF00FF66),
+              ),
+            ),
+          ],
           const SizedBox(height: 16.0),
 
           // Indicatore del livello di allerta generale
@@ -197,15 +216,18 @@ class MetricsDashboard extends StatelessWidget {
           Row(
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
-              const Text(
-                "SYSTEM RESONANCE:",
-                style: TextStyle(
-                  fontFamily: 'monospace',
-                  fontSize: 14.0,
-                  fontWeight: FontWeight.bold,
-                  color: Colors.white,
+              const Expanded(
+                child: Text(
+                  "SYSTEM RESONANCE:",
+                  style: TextStyle(
+                    fontFamily: 'monospace',
+                    fontSize: 14.0,
+                    fontWeight: FontWeight.bold,
+                    color: Colors.white,
+                  ),
                 ),
               ),
+              const SizedBox(width: 8.0),
               Text(
                 isVictoryOverload
                     ? "9.99x (OVERFLOW)"
@@ -247,20 +269,32 @@ class MetricsDashboard extends StatelessWidget {
                 Row(
                   mainAxisAlignment: MainAxisAlignment.spaceBetween,
                   children: [
-                    Text(
-                      "LATENZA INFERENZA: ${lastInferenceDuration.toStringAsFixed(2)}s",
-                      style: const TextStyle(
-                        fontFamily: 'monospace',
-                        fontSize: 11.0,
-                        color: Colors.white,
+                    Expanded(
+                      child: Text(
+                        // Prima del primo turno (o dopo un ripristino) non c'è
+                        // una misura: "--" invece di uno 0 fuorviante.
+                        "LATENZA INFERENZA: ${lastInferenceDuration > 0 ? '${lastInferenceDuration.toStringAsFixed(2)}s' : '--'}",
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                          fontFamily: 'monospace',
+                          fontSize: 11.0,
+                          color: Colors.white,
+                        ),
                       ),
                     ),
-                    Text(
-                      "BANDA: ${lastTokensPerSecond.toStringAsFixed(1)} T/s",
-                      style: const TextStyle(
-                        fontFamily: 'monospace',
-                        fontSize: 11.0,
-                        color: Colors.white,
+                    const SizedBox(width: 8.0),
+                    Expanded(
+                      child: Text(
+                        "BANDA: ${lastTokensPerSecond > 0 ? '${lastTokensPerSecond.toStringAsFixed(1)} T/s' : '--'}",
+                        textAlign: TextAlign.right,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                          fontFamily: 'monospace',
+                          fontSize: 11.0,
+                          color: Colors.white,
+                        ),
                       ),
                     ),
                   ],
@@ -291,21 +325,30 @@ class MetricsDashboard extends StatelessWidget {
           Row(
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
-              Text(
-                "PANOPTICON COMPACT TELEMETRY",
-                style: TextStyle(
-                  fontFamily: 'monospace',
-                  fontSize: 11.0,
-                  fontWeight: FontWeight.bold,
-                  color: systemColor,
+              Expanded(
+                child: Text(
+                  "PANOPTICON COMPACT TELEMETRY",
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    fontFamily: 'monospace',
+                    fontSize: 11.0,
+                    fontWeight: FontWeight.bold,
+                    color: systemColor,
+                  ),
                 ),
               ),
-              Text(
-                statusText,
-                style: TextStyle(
-                  fontFamily: 'monospace',
-                  fontSize: 9.0,
-                  color: systemColor.withValues(alpha: 0.8),
+              const SizedBox(width: 8.0),
+              Flexible(
+                child: Text(
+                  deEscalation ? deEscalationText : statusText,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    fontFamily: 'monospace',
+                    fontSize: 9.0,
+                    color: systemColor.withValues(alpha: 0.8),
+                  ),
                 ),
               ),
             ],
@@ -398,22 +441,31 @@ class MetricsDashboard extends StatelessWidget {
         Row(
           mainAxisAlignment: MainAxisAlignment.spaceBetween,
           children: [
-            Text(
-              label,
-              style: const TextStyle(
-                fontFamily: 'monospace',
-                fontSize: 8.0,
-                fontWeight: FontWeight.bold,
-                color: Color(0xFF888888),
+            Expanded(
+              child: Text(
+                label,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: const TextStyle(
+                  fontFamily: 'monospace',
+                  fontSize: 8.0,
+                  fontWeight: FontWeight.bold,
+                  color: Color(0xFF888888),
+                ),
               ),
             ),
-            Text(
-              labelVal,
-              style: TextStyle(
-                fontFamily: 'monospace',
-                fontSize: 8.0,
-                fontWeight: FontWeight.bold,
-                color: color,
+            const SizedBox(width: 4.0),
+            Flexible(
+              child: Text(
+                labelVal,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  fontFamily: 'monospace',
+                  fontSize: 8.0,
+                  fontWeight: FontWeight.bold,
+                  color: color,
+                ),
               ),
             ),
           ],
@@ -432,6 +484,19 @@ class MetricsDashboard extends StatelessWidget {
     );
   }
 
+  /// Blocchi accesi su 10 per un indicatore: [displayValue] è in percentuale,
+  /// [value] è il valore grezzo. Un valore maggiore di zero accende sempre almeno un
+  /// blocco: /override in Hardened richiede allerta esattamente 0, e una barra vuota
+  /// con allerta 3 lo farebbe credere possibile.
+  @visibleForTesting
+  static int filledGaugeBlocks(
+      {required double value, required double displayValue}) {
+    var blocks = (displayValue / 10).round();
+    if (blocks == 10 && displayValue < 100.0) blocks = 9;
+    if (blocks == 0 && value > 0) blocks = 1;
+    return blocks;
+  }
+
   /// Costruisce un indicatore progressivo a blocchi (in stile retro terminale).
   Widget _buildGauge({
     required String label,
@@ -445,10 +510,8 @@ class MetricsDashboard extends StatelessWidget {
         : (label.contains("ALERT") || label.contains("SYSTEM")
             ? (value / defeatAlertThreshold * 100.0).clamp(0.0, 100.0)
             : value);
-    int blocksCount = (displayValue / 10).round();
-    if (blocksCount == 10 && displayValue < 100.0) {
-      blocksCount = 9;
-    }
+    final int blocksCount =
+        filledGaugeBlocks(value: value, displayValue: displayValue);
     final String labelVal = isOverloaded
         ? "OVERLOAD"
         : getPillarLabel(label, displayValue, pillarVisibility);
@@ -459,22 +522,31 @@ class MetricsDashboard extends StatelessWidget {
         Row(
           mainAxisAlignment: MainAxisAlignment.spaceBetween,
           children: [
-            Text(
-              label,
-              style: const TextStyle(
-                fontFamily: 'monospace',
-                fontSize: 12.0,
-                fontWeight: FontWeight.bold,
-                color: Color(0xFF888888),
+            Expanded(
+              child: Text(
+                label,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: const TextStyle(
+                  fontFamily: 'monospace',
+                  fontSize: 12.0,
+                  fontWeight: FontWeight.bold,
+                  color: Color(0xFF888888),
+                ),
               ),
             ),
-            Text(
-              labelVal,
-              style: TextStyle(
-                fontFamily: 'monospace',
-                fontSize: 13.0,
-                fontWeight: FontWeight.bold,
-                color: color,
+            const SizedBox(width: 8.0),
+            Flexible(
+              child: Text(
+                labelVal,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  fontFamily: 'monospace',
+                  fontSize: 13.0,
+                  fontWeight: FontWeight.bold,
+                  color: color,
+                ),
               ),
             ),
           ],

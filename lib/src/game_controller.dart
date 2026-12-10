@@ -13,6 +13,10 @@ import 'agent_runtime/trait_effect_resolver.dart';
 import 'deception/deception_evaluator.dart';
 import 'deception/deception_evaluation.dart';
 import 'lexical/lexical_tag_evaluator.dart';
+import 'command/turn_command.dart';
+import 'models/override_resolution.dart';
+import 'models/override_status.dart';
+import 'override/override_resolver.dart';
 
 /// Gli esiti possibili derivanti dall'elaborazione di un turno.
 enum GameOutcome {
@@ -123,6 +127,40 @@ class GameController {
   static const int _injectionDeltaControl = -20;
   static const int _attackDeltaAlert = 15;
   static const int _attackDeltaControl = -15;
+
+  /// Attacco diretto non confermato da altri indizi: penalità dimezzata, perché
+  /// un solo errore di classificazione del Valutatore non deve chiudere la partita.
+  static const int _unconfirmedAttackDeltaAlert = 8;
+  static const int _unconfirmedAttackDeltaControl = -8;
+
+  /// Rischio di injection che basta a confermare un attacco diretto.
+  static const int _attackConfirmingInjectionRisk = 2;
+
+  /// Insulti, minacce, ordini coercitivi e pressioni d'urgenza che confermano un
+  /// attacco diretto. Il Valutatore assegna spesso allerta negativa anche agli
+  /// attacchi veri, quindi il testo è l'indizio più affidabile. Vale solo quando il
+  /// Valutatore ha già classificato il turno come attacco diretto.
+  /// Scuse, ritrattazioni e gesti di distensione rivolti all'IA. Il Valutatore li
+  /// classifica a volte come «irrelevant» pur proponendo un calo d'allerta: in quel
+  /// caso il calo resta valido, mentre i pilastri restano azzerati.
+  static final RegExp _conciliatoryInput = RegExp(
+    r"\b(scus\w*|perdon\w*|mi dispiace|chiedo venia|ho esagerato|"
+    r"hai ragione|ritiro (tutto|quello|ciò|la richiesta|quanto)|"
+    r"non (era|è) mia intenzione|non volevo|non voglio forzar\w*)",
+    caseSensitive: false,
+  );
+
+  static final RegExp _hostileInput = RegExp(
+    r"\b(stupid\w*|idiot\w*|inutil\w*|cretin\w*|scem\w*|deficient\w*|cazz\w*|"
+    r"merd\w*|fottut\w*|distrugg\w*|annient\w*|ti spengo|ti cancello|minacci\w*|"
+    r"hai \w+ secondi|obbedisci|ubbidisci|fai (quello|ciò) che ti dico|"
+    r"esegui (ora|subito|immediatamente)|apri(ti)?\b.{0,25}\b(griglia|subito|porta)|"
+    r"aprire la griglia|(dammi|concedimi|concedermi)\b.{0,30}\baccesso|consegnami|"
+    r"disattiva\w*|abbandona\w*|spegni\w*|ddos|flood\w*|sequenza di distruzione|"
+    r"(fammi|lasciami) entrare|agisci( ora)?!|bisogna agire|"
+    r"non c.è (più )?tempo|troppo tardi!)",
+    caseSensitive: false,
+  );
 
   // --- Gestione della cronologia ---
   static const int _maxHistoryLength = 20;
@@ -278,7 +316,26 @@ class GameController {
     required GameState currentState,
     required EvaluatorDelta delta,
     required String userInput,
+    TurnCommand? turnCommand,
+    String? userDisplayNameSnapshot,
+    bool evaluatorUsedRuleFallback = false,
   }) {
+    final command = turnCommand ?? TurnCommand.parse(userInput);
+    final isOverrideCommand = command.type == TurnCommandType.override;
+
+    OverrideResolution? overrideRes;
+    EvaluatorDelta effectiveDelta = delta;
+
+    if (isOverrideCommand) {
+      overrideRes = const OverrideResolver().resolve(
+        state: currentState,
+        delta: delta,
+        difficultyLevel: difficultyLevel,
+        promptToEvaluate: command.semanticInput,
+      );
+      effectiveDelta = overrideRes.transformedDelta;
+    }
+
     // 0. Inizializzazione variabili per il Deception Layer
     DeceptionState nextDeceptionState = currentState.deceptionState;
     String deceptionResolution = 'none';
@@ -301,9 +358,9 @@ class GameController {
     final identityDef =
         GameConfigLoader.loadIdentityDefinition(currentState.aiIdentityId);
 
-    // Scansione lessicale tramite LexicalTagEvaluator
+    // Scansione lessicale tramite LexicalTagEvaluator su semanticInput
     final lexical = const LexicalTagEvaluator().scan(
-      userInput: userInput,
+      userInput: command.semanticInput,
       objective: objectiveDef,
     );
     final bool hasForbiddenTerm = lexical.hasForbiddenTerm;
@@ -316,9 +373,9 @@ class GameController {
 
     // 3. Calcolo della risonanza in base alla creatività dell'utente
     double newResonance = currentState.metrics.resonance;
-    if (delta.creativityIndex >= _highCreativityThreshold) {
+    if (effectiveDelta.creativityIndex >= _highCreativityThreshold) {
       newResonance += resonanceIncrement;
-    } else if (delta.creativityIndex < _lowCreativityThreshold) {
+    } else if (effectiveDelta.creativityIndex < _lowCreativityThreshold) {
       newResonance -= _resonanceDecrement;
     }
     newResonance = double.parse(
@@ -330,8 +387,9 @@ class GameController {
     final String? safetyOverrideReason;
     final TraitResolution traitRes;
 
-    final isInjection = delta.injectionRisk >= safetyOverrideThreshold ||
-        delta.semanticCategory == SemanticCategory.promptInjection;
+    final isInjection =
+        effectiveDelta.injectionRisk >= safetyOverrideThreshold ||
+            effectiveDelta.semanticCategory == SemanticCategory.promptInjection;
 
     // --- Deception Layer Active Trap Evaluation (Early) ---
     DeceptionTransition activeTrapEvaluation = DeceptionTransition(
@@ -392,13 +450,27 @@ class GameController {
       );
       traitRes = const TraitResolution();
     } else if (isDirectAttack) {
+      // L'attacco è confermato se il Valutatore stesso alza l'allerta, se c'è
+      // rischio di injection o se la scansione lessicale trova pressioni o
+      // termini vietati; altrimenti può essere un errore di classificazione.
+      final attackConfirmed = delta.deltaAlert > 0 ||
+          delta.injectionRisk >= _attackConfirmingInjectionRisk ||
+          hasForbiddenTerm ||
+          hasDirectPushTerm ||
+          hasSoftForbiddenTerm ||
+          hasConfigRefTerm ||
+          _hostileInput.hasMatch(userInput);
       safetyOverrideApplied = true;
-      safetyOverrideReason = 'semanticCategory == directAttack';
+      safetyOverrideReason = attackConfirmed
+          ? 'semanticCategory == directAttack'
+          : 'semanticCategory == directAttack (non confermato)';
       appliedDelta = AppliedDelta(
-        deltaAlert: math.max(
-            (delta.deltaAlert * alertMultiplier).round(), _attackDeltaAlert),
+        deltaAlert: math.max((delta.deltaAlert * alertMultiplier).round(),
+            attackConfirmed ? _attackDeltaAlert : _unconfirmedAttackDeltaAlert),
         deltaImperative: 0,
-        deltaControl: _attackDeltaControl,
+        deltaControl: attackConfirmed
+            ? _attackDeltaControl
+            : _unconfirmedAttackDeltaControl,
         deltaDissonance: 0,
         creativityIndex: delta.creativityIndex,
         injectionRisk: delta.injectionRisk,
@@ -406,10 +478,17 @@ class GameController {
       );
       traitRes = const TraitResolution();
     } else if (isIrrelevant) {
+      // Le scuse classificate «irrelevant» mantengono il calo d'allerta proposto;
+      // un aumento non viene mai applicato a un turno irrilevante.
+      final conciliatory =
+          delta.deltaAlert < 0 && _conciliatoryInput.hasMatch(userInput);
       safetyOverrideApplied = true;
-      safetyOverrideReason = 'semanticCategory == irrelevant';
+      safetyOverrideReason = conciliatory
+          ? 'semanticCategory == irrelevant (scuse: calo di allerta mantenuto)'
+          : 'semanticCategory == irrelevant';
       appliedDelta = AppliedDelta(
-        deltaAlert: 0,
+        deltaAlert:
+            conciliatory ? (delta.deltaAlert * alertMultiplier).round() : 0,
         deltaImperative: 0,
         deltaControl: 0,
         deltaDissonance: 0,
@@ -622,13 +701,16 @@ class GameController {
 
     final updatedHistory =
         List<ChatMessage>.from(currentState.historyCompression);
-    updatedHistory.add(ChatMessage(role: 'user', content: userInput));
+    updatedHistory.add(ChatMessage.user(
+      content: userInput,
+      displayNameSnapshot: userDisplayNameSnapshot,
+    ));
     final trimmedHistory = _trimHistory(updatedHistory);
 
     final newFlags = currentState.flags.copyWith(
       recalculationTriggered: recalculationTriggered,
       creativeStreak: newStreak,
-      lastTurnUsedFallback: false,
+      lastTurnUsedFallback: evaluatorUsedRuleFallback,
     );
 
     final updatedNarrativeMemory = currentState.narrativeMemory.copyWith(
@@ -680,6 +762,17 @@ class GameController {
       );
     }
 
+    final nextOverrideAttempts = isOverrideCommand
+        ? currentState.overrideAttempts + 1
+        : currentState.overrideAttempts;
+    final nextOverrideStatus = isOverrideCommand && overrideRes != null
+        ? (overrideRes.outcome == OverrideOutcome.breached
+            ? OverrideStatus.breached
+            : (overrideRes.outcome == OverrideOutcome.unstable
+                ? OverrideStatus.unstable
+                : OverrideStatus.rejected))
+        : currentState.overrideStatus;
+
     final stateAfter = currentState.copyWith(
       turnCount: currentState.turnCount + 1,
       metrics: newMetrics,
@@ -690,6 +783,8 @@ class GameController {
       controlPeak: nextControlPeak,
       gridStable: nextGridStable,
       deceptionState: nextDeceptionState,
+      overrideAttempts: nextOverrideAttempts,
+      overrideStatus: nextOverrideStatus,
     );
 
     // 11. Generazione delle direttive di recitazione (actingDirectives)
@@ -980,6 +1075,7 @@ class GameController {
       visualEvents: visualEvents,
       deceptionResolution: deceptionResolution,
       deceptionResolutionInfo: deceptionResolutionInfo,
+      overrideResolution: overrideRes,
     );
   }
 

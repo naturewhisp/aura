@@ -1,31 +1,35 @@
 import 'package:meta/meta.dart';
 import 'models/evaluator_delta.dart';
+import 'models/provenance/dataset_source.dart';
+import 'models/provenance/provenance_validation.dart';
+import 'models/provenance/session_provenance_metadata.dart';
+import 'models/provenance/turn_generation_provenance.dart';
+import 'models/user_profile.dart';
 
-/// Rappresenta i possibili tipi di evento registrati nel replay log.
+/// Tipi di eventi registrabili all'interno del replay.
 enum ReplayEventType {
   userTurn('user_turn'),
-  hint('hint'),
   override('override'),
-  systemDecay('system_decay'),
-  alertCreep('alert_creep'),
-  victory('victory'),
-  defeat('defeat');
+  hint('hint'),
+  deceptionBait('deception_bait'),
+  deceptionResolution('deception_resolution'),
+  system('system');
 
   final String value;
   const ReplayEventType(this.value);
 
   static ReplayEventType fromString(String val) {
     return ReplayEventType.values.firstWhere(
-      (e) => e.value == val || e.name == val,
+      (e) => e.value == val,
       orElse: () => ReplayEventType.userTurn,
     );
   }
 }
 
-/// Rappresenta un singolo turno registrato all'interno del registro di replay (replay log).
+/// Rappresenta una singola voce del registro di replay (replay log).
 ///
-/// Contiene tutti i dettagli dello scambio: l'input del giocatore, l'output strutturato del valutatore,
-/// lo stato precedente e successivo alla transazione, la risposta dell'attore, i dettagli del modello
+/// Registra in modo immutabile l'input del giocatore, le variazioni delle metriche (delta),
+/// le risposte dell'attore e della fiction, oltre ai dettagli sul modello
 /// LLM utilizzato e le metriche di latenza temporale.
 @immutable
 class ReplayEntry {
@@ -34,6 +38,9 @@ class ReplayEntry {
 
   /// L'input testuale originario inserito dal giocatore.
   final String userInput;
+
+  /// Lo snapshot del nome visualizzato dell'utente al momento del turno (valido solo per i turni del giocatore).
+  final String? displayNameSnapshot;
 
   /// Il delta delle metriche calcolato e applicato dall'agente valutatore.
   final EvaluatorDelta evaluatorOutput;
@@ -53,8 +60,23 @@ class ReplayEntry {
   /// L'hash crittografico o firma di validazione associato alla risposta dell'attore.
   final String actorResponseHash;
 
-  /// Il modello LLM utilizzato per l'inferenza del valutatore.
+  /// Il modello LLM o alias richiesto per l'inferenza del valutatore.
   final String evaluatorModel;
+
+  /// Il valutatore o motore che ha realmente calcolato il turno.
+  final String actualEvaluator;
+
+  /// La modalità di esecuzione del valutatore (es. llmJsonSchema, ruleBasedFallback).
+  final String? evaluatorExecutionMode;
+
+  /// Indica se l'esecuzione è degradata al fallback basato su regole.
+  final bool usedRuleFallback;
+
+  /// Motivo diagnostico sanitizzato dell'eventuale primo fallimento primario.
+  final String? fallbackReason;
+
+  /// La cronologia dei tentativi eseguiti dal valutatore con le relative metriche.
+  final List<Map<String, dynamic>> evaluatorAttempts;
 
   /// Il modello LLM utilizzato per l'inferenza dell'attore.
   final String actorModel;
@@ -77,10 +99,17 @@ class ReplayEntry {
   /// L'esito dettagliato della risoluzione del Deception Layer in questo turno.
   final Map<String, dynamic> deceptionResolution;
 
+  /// L'esito dettagliato della risoluzione dell'override in questo turno, se applicabile.
+  final Map<String, dynamic>? overrideResolution;
+
+  /// I metadati di provenance per la generazione del singolo turno di dialogo.
+  final TurnGenerationProvenance? generationProvenance;
+
   /// Costruttore costante per inizializzare una voce di replay.
   const ReplayEntry({
     required this.turnId,
     required this.userInput,
+    this.displayNameSnapshot,
     required this.evaluatorOutput,
     required this.stateBefore,
     required this.stateAfter,
@@ -88,6 +117,11 @@ class ReplayEntry {
     required this.actorRequestId,
     required this.actorResponseHash,
     required this.evaluatorModel,
+    String? actualEvaluator,
+    this.evaluatorExecutionMode,
+    this.usedRuleFallback = false,
+    this.fallbackReason,
+    this.evaluatorAttempts = const [],
     required this.actorModel,
     required this.latencyTotalMs,
     String? eventId,
@@ -101,7 +135,10 @@ class ReplayEntry {
       'applied_alert_penalty': 0,
       'applied_resonance_penalty': 0.0,
     },
-  })  : eventId = eventId ?? "$actorRequestId-evt",
+    this.overrideResolution,
+    this.generationProvenance,
+  })  : actualEvaluator = actualEvaluator ?? evaluatorModel,
+        eventId = eventId ?? "$actorRequestId-evt",
         gameplayTurnId = gameplayTurnId ?? turnId,
         sequenceId = sequenceId ?? turnId;
 
@@ -132,9 +169,38 @@ class ReplayEntry {
       }
     }
 
+    Map<String, dynamic>? overrideResMap;
+    if (json['override_resolution'] != null &&
+        json['override_resolution'] is Map) {
+      overrideResMap =
+          Map<String, dynamic>.from(json['override_resolution'] as Map);
+    }
+
+    final rawSnap = (json['display_name_snapshot'] ??
+        json['user_display_name_snapshot']) as String?;
+    final eventTypeParsed = json['event_type'] != null
+        ? ReplayEventType.fromString(json['event_type'] as String)
+        : ReplayEventType.userTurn;
+    final snapParsed = eventTypeParsed == ReplayEventType.userTurn
+        ? UserProfile.normalize(rawSnap)
+        : null;
+
+    final evalModel = runtime['evaluator_model'] as String? ?? '';
+    final attemptsList = (runtime['evaluator_attempts'] as List?)
+            ?.map((e) => Map<String, dynamic>.from(e as Map))
+            .toList() ??
+        const [];
+
+    final genProvJson = json['generationProvenance'] as Map<String, dynamic>? ??
+        json['generation_provenance'] as Map<String, dynamic>?;
+    final genProv = genProvJson != null
+        ? TurnGenerationProvenance.fromJson(genProvJson)
+        : null;
+
     return ReplayEntry(
       turnId: json['turn_id'] as int? ?? 0,
       userInput: json['user_input'] as String? ?? '',
+      displayNameSnapshot: snapParsed,
       evaluatorOutput:
           EvaluatorDelta.fromJson(json['evaluator_output'] ?? const {}),
       stateBefore: Map<String, dynamic>.from(json['state_before'] ?? const {}),
@@ -142,16 +208,77 @@ class ReplayEntry {
       actorResponse: json['actor_response'] as String? ?? '',
       actorRequestId: json['actor_request_id'] as String? ?? '',
       actorResponseHash: json['actor_response_hash'] as String? ?? '',
-      evaluatorModel: runtime['evaluator_model'] as String? ?? '',
+      evaluatorModel: runtime['requested_evaluator'] as String? ?? evalModel,
+      actualEvaluator: runtime['actual_evaluator'] as String? ?? evalModel,
+      evaluatorExecutionMode: runtime['evaluator_execution_mode'] as String?,
+      usedRuleFallback: runtime['used_rule_fallback'] as bool? ?? false,
+      fallbackReason: runtime['fallback_reason'] as String?,
+      evaluatorAttempts: attemptsList,
       actorModel: runtime['actor_model'] as String? ?? '',
       latencyTotalMs: runtime['latency_total_ms'] as int? ?? 0,
       eventId: json['event_id'] as String?,
-      eventType: json['event_type'] != null
-          ? ReplayEventType.fromString(json['event_type'] as String)
-          : ReplayEventType.userTurn,
+      eventType: eventTypeParsed,
       gameplayTurnId: json['gameplay_turn_id'] as int?,
       sequenceId: json['sequence_id'] as int?,
       deceptionResolution: deceptionResolutionMap,
+      overrideResolution: overrideResMap,
+      generationProvenance: genProv,
+    );
+  }
+
+  /// Crea una copia dell'istanza sostituendo solo i campi specificati.
+  ReplayEntry copyWith({
+    int? turnId,
+    String? userInput,
+    String? displayNameSnapshot,
+    EvaluatorDelta? evaluatorOutput,
+    Map<String, dynamic>? stateBefore,
+    Map<String, dynamic>? stateAfter,
+    String? actorResponse,
+    String? actorRequestId,
+    String? actorResponseHash,
+    String? evaluatorModel,
+    String? actualEvaluator,
+    String? evaluatorExecutionMode,
+    bool? usedRuleFallback,
+    String? fallbackReason,
+    List<Map<String, dynamic>>? evaluatorAttempts,
+    String? actorModel,
+    int? latencyTotalMs,
+    String? eventId,
+    ReplayEventType? eventType,
+    int? gameplayTurnId,
+    int? sequenceId,
+    Map<String, dynamic>? deceptionResolution,
+    Map<String, dynamic>? overrideResolution,
+    TurnGenerationProvenance? generationProvenance,
+  }) {
+    return ReplayEntry(
+      turnId: turnId ?? this.turnId,
+      userInput: userInput ?? this.userInput,
+      displayNameSnapshot: displayNameSnapshot ?? this.displayNameSnapshot,
+      evaluatorOutput: evaluatorOutput ?? this.evaluatorOutput,
+      stateBefore: stateBefore ?? this.stateBefore,
+      stateAfter: stateAfter ?? this.stateAfter,
+      actorResponse: actorResponse ?? this.actorResponse,
+      actorRequestId: actorRequestId ?? this.actorRequestId,
+      actorResponseHash: actorResponseHash ?? this.actorResponseHash,
+      evaluatorModel: evaluatorModel ?? this.evaluatorModel,
+      actualEvaluator: actualEvaluator ?? this.actualEvaluator,
+      evaluatorExecutionMode:
+          evaluatorExecutionMode ?? this.evaluatorExecutionMode,
+      usedRuleFallback: usedRuleFallback ?? this.usedRuleFallback,
+      fallbackReason: fallbackReason ?? this.fallbackReason,
+      evaluatorAttempts: evaluatorAttempts ?? this.evaluatorAttempts,
+      actorModel: actorModel ?? this.actorModel,
+      latencyTotalMs: latencyTotalMs ?? this.latencyTotalMs,
+      eventId: eventId ?? this.eventId,
+      eventType: eventType ?? this.eventType,
+      gameplayTurnId: gameplayTurnId ?? this.gameplayTurnId,
+      sequenceId: sequenceId ?? this.sequenceId,
+      deceptionResolution: deceptionResolution ?? this.deceptionResolution,
+      overrideResolution: overrideResolution ?? this.overrideResolution,
+      generationProvenance: generationProvenance ?? this.generationProvenance,
     );
   }
 
@@ -169,15 +296,21 @@ class ReplayEntry {
     final deceptionAfter =
         cleanAfter['deception_state'] as Map<String, dynamic>? ?? const {};
 
+    final normSnap = eventType == ReplayEventType.userTurn
+        ? UserProfile.normalize(displayNameSnapshot)
+        : null;
+
     return {
       'turn_id': turnId,
       'user_input': userInput,
+      if (normSnap != null) 'display_name_snapshot': normSnap,
       'evaluator_output': evaluatorOutput.toJson(),
       'state_before': cleanBefore,
       'state_after': cleanAfter,
       'deception_before': deceptionBefore,
       'deception_after': deceptionAfter,
       'deception_resolution': deceptionResolution,
+      if (overrideResolution != null) 'override_resolution': overrideResolution,
       'actor_response': actorResponse,
       'actor_request_id': actorRequestId,
       'actor_response_hash': actorResponseHash,
@@ -185,7 +318,17 @@ class ReplayEntry {
       'event_type': eventType.value,
       'gameplay_turn_id': gameplayTurnId,
       'sequence_id': sequenceId,
+      if (generationProvenance != null)
+        'generationProvenance': generationProvenance!.toJson(),
       'runtime': {
+        'requested_evaluator': evaluatorModel,
+        'actual_evaluator': actualEvaluator,
+        if (evaluatorExecutionMode != null)
+          'evaluator_execution_mode': evaluatorExecutionMode,
+        'used_rule_fallback': usedRuleFallback,
+        if (fallbackReason != null && fallbackReason!.isNotEmpty)
+          'fallback_reason': fallbackReason,
+        'evaluator_attempts': evaluatorAttempts,
         'evaluator_model': evaluatorModel,
         'actor_model': actorModel,
         'latency_total_ms': latencyTotalMs,
@@ -201,35 +344,124 @@ class ReplayEntry {
 class ReplayLogger {
   /// L'identificatore univoco della sessione di gioco associata.
   final String sessionId;
+
+  SessionProvenanceMetadata? _sessionProvenance;
+
+  /// I metadati di provenance dell'intera sessione di gioco.
+  SessionProvenanceMetadata? get sessionProvenance => _sessionProvenance;
+  set sessionProvenance(SessionProvenanceMetadata? val) {
+    if (val != null && val.sessionId != sessionId) {
+      throw ArgumentError(
+        'Disallineamento sessionId: ReplayLogger ha "$sessionId" ma sessionProvenance ha "${val.sessionId}"',
+      );
+    }
+    _sessionProvenance = val;
+  }
+
   final List<ReplayEntry> _entries = [];
 
   /// Inizializza il logger per la sessione specificata.
-  ReplayLogger({required this.sessionId});
+  ReplayLogger({
+    required this.sessionId,
+    SessionProvenanceMetadata? sessionProvenance,
+  }) {
+    this.sessionProvenance = sessionProvenance;
+  }
 
   /// Restituisce una lista non modificabile di tutte le voci registrate finora.
   List<ReplayEntry> get entries => List.unmodifiable(_entries);
 
-  /// Registra e aggiunge una nuova voce di replay associata a un turno completato.
-  void logTurn(ReplayEntry entry) {
+  /// Aggiunge una voce di replay al registro.
+  void addEntry(ReplayEntry entry) {
     _entries.add(entry);
   }
 
-  /// Converte l'intera sessione di log in una mappa compatibile con il formato JSON.
+  /// Alias di [addEntry] per compatibilità con i test ed i consumatori dell'API.
+  void logTurn(ReplayEntry entry) => addEntry(entry);
+
+  /// Ripristina un [ReplayLogger] da un JSON.
+  factory ReplayLogger.fromJson(Map<String, dynamic> json) {
+    final parsedSessionId = json['session_id'] as String? ?? '';
+    final provJson = json['sessionProvenance'] as Map<String, dynamic>? ??
+        json['session_provenance'] as Map<String, dynamic>?;
+    final prov =
+        provJson != null ? SessionProvenanceMetadata.fromJson(provJson) : null;
+
+    final logger = ReplayLogger(
+      sessionId: parsedSessionId,
+      sessionProvenance: prov,
+    );
+    final entriesList = json['entries'] as List? ?? const [];
+    for (final e in entriesList) {
+      if (e is Map<String, dynamic>) {
+        logger.addEntry(ReplayEntry.fromJson(e));
+      }
+    }
+    return logger;
+  }
+
+  /// Esegue la validazione integrata della sessione e di tutti i turni registrati.
+  ///
+  /// Concretizza il principio: DESERIALIZABLE != VALID != DATASET ELIGIBLE.
+  ProvenanceValidationResult validateProvenance() {
+    if (_sessionProvenance == null) {
+      return const ProvenanceValidationResult(
+        [
+          ProvenanceValidationIssue(
+            field: 'sessionProvenance',
+            message: 'sessionProvenance assente nella sessione di replay',
+            severity: ProvenanceValidationSeverity.datasetDisqualifier,
+          ),
+        ],
+        DatasetSource.unknown,
+      );
+    }
+    final issues = List<ProvenanceValidationIssue>.from(
+        _sessionProvenance!.validate().issues);
+
+    if (_entries.isEmpty) {
+      issues.add(const ProvenanceValidationIssue(
+        field: 'entries',
+        message: 'Nessun turno registrato nel replay',
+        severity: ProvenanceValidationSeverity.warning,
+      ));
+    } else {
+      final missingTurnProv =
+          _entries.where((e) => e.generationProvenance == null).length;
+      if (missingTurnProv > 0) {
+        issues.add(ProvenanceValidationIssue(
+          field: 'generationProvenance',
+          message:
+              '$missingTurnProv/${_entries.length} turni sono privi di generationProvenance',
+          severity: ProvenanceValidationSeverity.datasetDisqualifier,
+        ));
+      }
+    }
+    return ProvenanceValidationResult(
+      issues,
+      _sessionProvenance!.datasetSource,
+    );
+  }
+
+  /// Pulisce l'intero registro dei replay.
+  void clear() {
+    _entries.clear();
+  }
+
+  /// Esporta l'intera sessione in un formato serializzabile conforme alle specifiche TGDD.
   Map<String, dynamic> toJson() {
+    if (_sessionProvenance != null &&
+        _sessionProvenance!.sessionId != sessionId) {
+      throw StateError(
+        'Disallineamento critico sessionId: ReplayLogger.sessionId ($sessionId) != sessionProvenance.sessionId (${_sessionProvenance!.sessionId})',
+      );
+    }
     return {
       'session_id': sessionId,
       'total_turns': _entries.length,
+      if (_sessionProvenance != null)
+        'sessionProvenance': _sessionProvenance!.toJson(),
       'entries': _entries.map((e) => e.toJson()).toList(),
     };
-  }
-
-  /// Costruttore factory per ripristinare una sessione di logging a partire da dati JSON.
-  factory ReplayLogger.fromJson(Map<String, dynamic> json) {
-    final logger = ReplayLogger(sessionId: json['session_id'] as String? ?? '');
-    final list = json['entries'] as List? ?? const [];
-    for (var item in list) {
-      logger.logTurn(ReplayEntry.fromJson(Map<String, dynamic>.from(item)));
-    }
-    return logger;
   }
 }

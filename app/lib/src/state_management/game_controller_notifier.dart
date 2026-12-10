@@ -3,16 +3,19 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:math' as math;
 import 'package:flutter/widgets.dart';
-import 'package:aura_core/aura_offline.dart';
+import 'package:aura_core/aura_offline.dart' hide BootstrapFallbackPolicy;
 import 'package:aura_app/src/audio/audio_manager.dart';
 import 'package:aura_app/src/audio/audio_scene.dart';
+import 'package:aura_app/src/speech/voice_service.dart';
 import 'package:aura_app/src/session/active_session.dart';
 import 'package:aura_app/src/session/file_session_repository.dart';
 import 'package:aura_app/src/session/session_repository.dart';
 import 'package:aura_app/src/settings/app_settings.dart';
 import 'package:aura_app/src/settings/file_settings_repository.dart';
+import 'package:aura_app/src/settings/operational_notes_store.dart';
 import 'package:aura_app/src/settings/settings_repository.dart';
 import 'flutter_asset_config_source.dart';
+import 'ui_failure_message.dart';
 import 'package:aura_app/src/tutorial/tutorial_session_controller.dart';
 
 /// Fasi dell'avanzamento dell'inferenza rappresentate nel carosello di caricamento dell'interfaccia utente.
@@ -28,7 +31,13 @@ enum InferenceStep {
   /// Verifica della consistenza e del tono della risposta generata.
   toneConsistencyCheck, // "Verifica conformità del tono..."
   /// Elaborazione completata con successo.
-  completed // "Pronto."
+  completed;
+}
+
+/// Policy per la gestione dei fallback durante il bootstrap del motore di inferenza.
+enum BootstrapFallbackPolicy {
+  failClosed,
+  allowRuleBased,
 }
 
 /// Estensione di supporto per ottenere messaggi diegetici randomici in italiano per ogni fase di inferenza.
@@ -188,8 +197,8 @@ class GameControllerNotifier extends ChangeNotifier {
   /// Validatore di output per estrarre JSON semantico e blocchi di dialogo.
   final OutputValidator outputValidator;
 
-  /// Bridge di inferenza attivo per effettuare le chiamate ai modelli LLM.
-  final InferenceBridge bridge;
+  /// Bridge di inferenza attivo per comunicare con gli agenti.
+  InferenceBridge bridge;
 
   /// Notifier del valore che contiene lo stato corrente del gioco.
   late ValueNotifier<GameState> gameStateNotifier;
@@ -198,7 +207,17 @@ class GameControllerNotifier extends ChangeNotifier {
   Timer? _loadingTimer;
   final List<String> _loadingLogs = [];
   bool _disposed = false;
+  bool _isBootstrapped = false;
   int _operationGeneration = 0;
+
+  /// Indica se il bootstrap dei modelli è già stato eseguito ed i server sono persistiti attivi.
+  bool get isBootstrapped => _isBootstrapped;
+
+  /// Servizi di inferenza locale risolti dallo startup gate (store e root bundled effettivi).
+  ///
+  /// Il notifier sopravvive al cambio di schermata: conservarli qui evita di ricreare
+  /// il provider (con root potenzialmente diverse) ad ogni ritorno al menu.
+  LocalInferenceServices? resolvedInferenceServices;
 
   bool _isStale(int generation) =>
       _disposed || generation != _operationGeneration;
@@ -237,10 +256,10 @@ class GameControllerNotifier extends ChangeNotifier {
   bool get hasExceededControl50 => _hasExceededControl50;
 
   /// ID del modello utilizzato per il ruolo di Valutatore.
-  String evaluatorModelId = "mistralai/ministral-3-3b";
+  String evaluatorModelId;
 
   /// ID del modello utilizzato per il ruolo di Attore (PANOPTICON).
-  String actorModelId = "qwen/qwen3.5-9b";
+  String actorModelId;
 
   /// Profilo di routing attivo derivato dal Model Router.
   String activeProfile = "Offline Fallback";
@@ -272,8 +291,71 @@ class GameControllerNotifier extends ChangeNotifier {
   /// Livello di difficoltà predefinito per le nuove sessioni (standard, hard, easy).
   String defaultDifficulty = "standard";
 
+  /// Nome visualizzato personalizzato dell'utente (null per default "Tu").
+  String? userDisplayName;
+
+  /// Restituisce il nome visualizzato effettivo dell'utente ("Tu" o nome personalizzato).
+  String get effectiveUserDisplayName => UserProfile.resolve(userDisplayName);
+
   /// Logger delle giocate per salvare i replay.
   late ReplayLogger logger;
+
+  /// Provenance di runtime osservata durante il bootstrap managed (null altrimenti).
+  ///
+  /// Il bootstrap avviene una sola volta, prima di qualsiasi partita: senza questo
+  /// template ogni logger creato successivamente perderebbe backend, accelerazione,
+  /// build e identità dei modelli effettivamente caricati.
+  SessionProvenanceMetadata? _observedRuntimeProvenance;
+
+  /// Backend di inferenza osservato per i runtime non gestiti ('unknown' prima del bootstrap).
+  String _observedRuntimeBackend = 'unknown';
+
+  ReplayLogger _createLogger(
+    String sessionId, {
+    DatasetSource? datasetSource,
+  }) {
+    return ReplayLogger(
+      sessionId: sessionId,
+      sessionProvenance: _buildSessionProvenance(
+        sessionId,
+        datasetSource ?? SessionProvenanceFactory.defaultDatasetSource,
+      ),
+    );
+  }
+
+  /// Costruisce la provenance di sessione a partire dalle sole osservazioni di runtime.
+  ///
+  /// Se il runtime managed non è stato osservato, la provenance resta
+  /// scientificamente incompleta (politica fail-closed).
+  SessionProvenanceMetadata _buildSessionProvenance(
+    String sessionId,
+    DatasetSource datasetSource,
+  ) {
+    final observed = _observedRuntimeProvenance;
+    if (observed != null) {
+      return observed.copyWith(
+        sessionId: sessionId,
+        datasetSource: datasetSource,
+      );
+    }
+    return SessionProvenanceFactory.createIncomplete(
+      sessionId: sessionId,
+      datasetSource: datasetSource,
+      runtimeBackend: _observedRuntimeBackend,
+      actorModelId: actorModelId,
+      evaluatorModelId: evaluatorModelId,
+    );
+  }
+
+  /// Identificativo osservato del modello caricato: artefatto di catalogo o nome del file GGUF.
+  static String _observedModelId(
+      ManagedLlamaServerConfiguration configuration) {
+    final artifactId = configuration.provenance?.artifactId ?? '';
+    if (artifactId.isNotEmpty) return artifactId;
+    final fileName =
+        configuration.modelPath.split(RegExp(r'[/\\]')).last.trim();
+    return fileName.isNotEmpty ? fileName : 'unknown';
+  }
 
   /// Rapporto finale generato dall'IA a fine partita (vittoria/sconfitta).
   String? finalDiscursiveReport;
@@ -293,6 +375,9 @@ class GameControllerNotifier extends ChangeNotifier {
   /// Configurazione dei timeout per le inferenze degli agenti.
   final InferenceTimeouts inferenceTimeouts;
 
+  /// Callback di dismissione risorse del composition root.
+  Future<void> Function()? onDispose;
+
   /// Crea un notifier di gestione dello stato a partire dallo stato iniziale e dal bridge.
   ///
   /// Accetta un [settingsRepository] e un [sessionRepository] opzionali per l'iniezione della dipendenza nei test.
@@ -301,24 +386,30 @@ class GameControllerNotifier extends ChangeNotifier {
     this.controller = const GameController(),
     this.promptBuilder = const PromptBuilder(),
     this.outputValidator = const OutputValidator(),
-    required this.bridge,
+    this.bridge = const RuleBasedEvaluatorBridge(),
     required GameState initialState,
+    String? actorModelId,
+    String? evaluatorModelId,
     String? customStoragePath,
     SettingsRepository? settingsRepository,
     SessionRepository? sessionRepository,
     this.tutorialController = const TutorialSessionController(),
     this.inferenceTimeouts = InferenceTimeouts.defaults,
-  }) : _storagePath = customStoragePath ??
+    this.onDispose,
+  })  : actorModelId = actorModelId ?? "gemma-4-12b-it-qat-q4-0",
+        evaluatorModelId = evaluatorModelId ?? "mistralai/ministral-3-3b",
+        _storagePath = customStoragePath ??
             ((Platform.environment.containsKey('FLUTTER_TEST') ||
                     Platform.environment.containsKey('DART_TEST'))
                 ? "${Directory.systemTemp.path}/aura_test_${initialState.sessionId}"
                 : _getAppDataPathStatic()) {
     _settingsRepository =
         settingsRepository ?? FileSettingsRepository(basePath: _storagePath);
+    _notesStore = OperationalNotesStore(basePath: _storagePath);
     _sessionRepository =
         sessionRepository ?? FileSessionRepository(basePath: _storagePath);
     gameStateNotifier = ValueNotifier<GameState>(initialState);
-    logger = ReplayLogger(sessionId: initialState.sessionId);
+    logger = _createLogger(initialState.sessionId);
 
     // Configura il loader per gli asset se non siamo in modalità test o CLI
     if (!Platform.environment.containsKey('FLUTTER_TEST') &&
@@ -334,9 +425,168 @@ class GameControllerNotifier extends ChangeNotifier {
     });
   }
 
+  /// Metriche all'inizio dell'ultimo turno inviato; null a inizio partita o dopo un ripristino.
+  GameMetrics? _metricsBeforeLastTurn;
+
+  /// Calo minimo di allerta in un turno che produce il segnale di de-escalation.
+  static const int deEscalationAlertDrop = 5;
+
+  String get _pillarVisibility =>
+      DifficultyConfig.getPreset(difficultyLevel).pillarVisibility;
+
+  /// Metriche da mostrare nella telemetria.
+  ///
+  /// Con visibilità `corrupted` (Difficile) la telemetria è in ritardo di un turno,
+  /// come previsto dal design: mostra lo stato precedente all'ultimo turno.
+  /// Esiti, override e voce usano sempre le metriche reali.
+  GameMetrics telemetryMetrics(GameMetrics current) {
+    final before = _metricsBeforeLastTurn;
+    if (_pillarVisibility == 'corrupted' && before != null) return before;
+    return current;
+  }
+
+  /// Vero se l'ultimo turno ha abbassato l'allerta di almeno [deEscalationAlertDrop]
+  /// punti: segnale diegetico di de-escalation, mostrato solo con visibilità
+  /// `fully_visible` o `qualitative` (Facile e Medio).
+  bool isDeEscalating(GameMetrics current) {
+    final before = _metricsBeforeLastTurn;
+    if (before == null || _pillarVisibility == 'corrupted') return false;
+    return before.alertLevel - current.alertLevel >= deEscalationAlertDrop;
+  }
+
+  /// Analisi di fine partita: meccaniche nascoste rese esplicite a posteriori
+  /// (inganni, telemetria in ritardo, aumento passivo, limite di recupero).
+  List<DebriefFinding> debriefFindings() => SessionDebrief.analyze(
+        entries: logger.entries,
+        config: DifficultyConfig.getPreset(difficultyLevel),
+      );
+
+  // ---------------------------------------------------------------------------
+  // Note operative contestuali (TGDD §7.9)
+  // ---------------------------------------------------------------------------
+
+  late final OperationalNotesStore _notesStore;
+
+  /// Preferenza e note già viste, legate al profilo e non al salvataggio.
+  OperationalNotesPrefs notesPrefs = const OperationalNotesPrefs();
+
+  /// Nota del turno corrente, mostrata nel terminale; null se assente.
+  final ValueNotifier<OperationalNote?> currentNote =
+      ValueNotifier<OperationalNote?>(null);
+
+  /// Vero se l'assistenza canale è attiva nella difficoltà corrente.
+  bool get operationalNotesEnabled =>
+      OperationalNotes.enabledFor(difficultyLevel, notesPrefs.enabled);
+
+  Future<void> _loadNotesPrefs() async {
+    notesPrefs = await _notesStore.load();
+    notifyListeners();
+  }
+
+  Future<void> _saveNotesPrefs() async {
+    try {
+      await _notesStore.save(notesPrefs);
+    } on FileSystemException catch (e) {
+      debugPrint(
+          '[NOTE] Salvataggio delle note operative fallito: ${e.message}');
+    }
+  }
+
+  /// Attiva o disattiva l'assistenza canale (senza effetto in Difficile).
+  Future<void> setChannelAssistance(bool enabled) async {
+    notesPrefs = notesPrefs.copyWith(enabled: enabled);
+    notifyListeners();
+    await _saveNotesPrefs();
+  }
+
+  /// Note già mostrate nella partita corrente: ogni nota compare al massimo
+  /// una volta per partita; il profilo ricorda solo quali sono state incontrate.
+  final Set<OperationalNoteId> _sessionNotes = {};
+
+  void _showNote(OperationalNote note, int generation) {
+    if (_isStale(generation)) return;
+    currentNote.value = note;
+    _sessionNotes.add(note.id);
+    notesPrefs = notesPrefs.copyWith(seen: {...notesPrefs.seen, note.id});
+    unawaited(_saveNotesPrefs());
+  }
+
+  /// Nota operativa per il turno appena concluso, se attiva e non ancora vista.
+  OperationalNote? _noteForTurn({
+    required GameState before,
+    required GameState after,
+    required EvaluatorResolution resolution,
+    required DifficultyConfig preset,
+    required String actorResponse,
+    required GameMetrics shownBefore,
+  }) {
+    if (!operationalNotesEnabled) return null;
+    final creepStart =
+        SessionDebrief.alertCreepStartTurn(preset.difficultyLevel);
+    final outcome = resolution.overrideResolution?.outcome;
+    const overrideResolver = OverrideResolver();
+    final context = OperationalNoteContext(
+      config: preset,
+      shownBefore: shownBefore,
+      shownAfter: telemetryMetrics(after.metrics),
+      turn: after.turnCount,
+      actorResponse: actorResponse,
+      alertCreepApplied:
+          preset.alertCreepEnabled && after.turnCount >= creepStart,
+      overrideAvailable: overrideResolver
+          .checkEligibility(
+            state: after,
+            difficultyLevel: difficultyLevel,
+            promptToEvaluate: 'nota',
+          )
+          .isEligible,
+      overrideOutcome: outcome == null || outcome == OverrideOutcome.ineligible
+          ? null
+          : outcome.name,
+      deceptionResult: resolution.deceptionResolution,
+      nearVictory: controller
+              .checkVictoryReadiness(after)
+              .approachingNumericalReadiness &&
+          !controller
+              .checkVictoryReadiness(before)
+              .approachingNumericalReadiness,
+    );
+    return OperationalNotes.next(context, _sessionNotes);
+  }
+
+  /// Voce sintetica dell'IA, assegnata dal composition root (assente nei test e in CLI).
+  VoiceService? voiceService;
+
+  void _stopVoice() {
+    final voice = voiceService;
+    if (voice != null) unawaited(voice.stop());
+  }
+
+  /// Testo da pronunciare per una risposta dell'IA: senza tag dell'agent-loop e senza
+  /// l'eventuale avviso di sistema tra parentesi quadre che la precede (non è una
+  /// battuta del personaggio).
+  @visibleForTesting
+  static String spokenActorLine(String response) => response
+      .replaceAll(RegExp(r'</?(?:dialogo|dialogue)>', caseSensitive: false), '')
+      .replaceFirst(RegExp(r'^\s*\[[^\]\n]*\]\s*'), '')
+      // Il nome di chi parla («PANOPTICON:») è un'etichetta, non va pronunciato.
+      .replaceFirst(RegExp(r'^\s*PANOPTICON\s*:\s*', caseSensitive: false), '')
+      .trim();
+
+  /// Avvia la voce e restituisce il Future che si completa a fine parlato.
+  Future<void> _speakActorLine(String response, ActorCue? cue,
+      {int? alertLevel}) {
+    final voice = voiceService;
+    if (voice == null) return Future<void>.value();
+    final line = spokenActorLine(response);
+    if (line.isEmpty) return Future<void>.value();
+    return voice.speak(line, cue: cue, alertLevel: alertLevel);
+  }
+
   /// Cambia la schermata attiva dell'applicazione.
   void switchScreen(String screen) {
     _currentScreen = screen;
+    if (screen != 'terminal') _stopVoice();
     switch (screen) {
       case 'boot':
         unawaited(AudioManager().transitionTo(AudioSceneState.boot));
@@ -345,6 +595,9 @@ class GameControllerNotifier extends ChangeNotifier {
       case 'settings':
       case 'replays':
         unawaited(AudioManager().transitionTo(AudioSceneState.menu));
+        break;
+      case 'terminal':
+        unawaited(AudioManager().transitionTo(AudioSceneState.gameAmbient));
         break;
     }
     notifyListeners();
@@ -367,6 +620,7 @@ class GameControllerNotifier extends ChangeNotifier {
       audioEnabled: audioEnabled,
       defaultDifficulty: defaultDifficulty,
       userCustomizedModels: _userCustomizedModels,
+      userDisplayName: userDisplayName,
     );
   }
 
@@ -377,17 +631,17 @@ class GameControllerNotifier extends ChangeNotifier {
   void _applySettings(AppSettings settings) {
     evaluatorModelId = settings.evaluatorModelId;
     actorModelId = settings.actorModelId;
+    _userCustomizedModels = settings.userCustomizedModels;
+    if (_userCustomizedModels) {
+      activeProfile = 'Configurazione Personalizzata';
+    }
     reasoningEnabled = settings.reasoningEnabled;
     conciseReasoning = settings.conciseReasoning;
     shaderEnabled = settings.shaderEnabled;
     audioEnabled = settings.audioEnabled;
     defaultDifficulty = settings.defaultDifficulty;
     difficultyLevel = settings.defaultDifficulty;
-    _userCustomizedModels = settings.userCustomizedModels;
-
-    if (_userCustomizedModels) {
-      activeProfile = 'Configurazione Personalizzata';
-    }
+    userDisplayName = settings.userDisplayName;
   }
 
   // ---------------------------------------------------------------------------
@@ -400,6 +654,7 @@ class GameControllerNotifier extends ChangeNotifier {
   /// Gli errori vengono loggati senza propagazione per non bloccare il boot.
   Future<void> loadSettings() async {
     try {
+      await _loadNotesPrefs();
       final settings = await _settingsRepository.load();
       if (settings == null) {
         return;
@@ -436,10 +691,30 @@ class GameControllerNotifier extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// Aggiorna il nome visualizzato dell'utente salvandolo nelle impostazioni.
+  Future<void> updateUserDisplayName(String? name) async {
+    final validation = UserProfile.validate(name);
+    if (!validation.isValid) {
+      throw FormatException(
+          validation.errorMessage ?? 'Nome utente non valido.');
+    }
+    userDisplayName = UserProfile.normalize(name);
+    await saveSettings();
+    notifyListeners();
+  }
+
+  /// Ripristina il nome utente predefinito ("Tu").
+  Future<void> clearUserDisplayName() async {
+    userDisplayName = null;
+    await saveSettings();
+    notifyListeners();
+  }
+
   /// Aggiorna il modello del Valutatore, marca la configurazione come personalizzata e salva su disco.
   void updateEvaluatorModel(String modelId) {
     evaluatorModelId = modelId;
     _userCustomizedModels = true;
+    _isBootstrapped = false;
     activeProfile = 'Configurazione Personalizzata';
     unawaited(saveSettings());
     notifyListeners();
@@ -449,9 +724,242 @@ class GameControllerNotifier extends ChangeNotifier {
   void updateActorModel(String modelId) {
     actorModelId = modelId;
     _userCustomizedModels = true;
+    _isBootstrapped = false;
     activeProfile = 'Configurazione Personalizzata';
     unawaited(saveSettings());
     notifyListeners();
+  }
+
+  Future<void> Function()? _managedBootstrapDispose;
+
+  /// Aggiorna il bridge attivo, gli ID dei modelli e la callback di cleanup a seguito del bootstrap managed completato.
+  void updateBootstrapResult(ApplicationBootstrapResult result) {
+    bridge = result.activeBridge;
+    if (!_userCustomizedModels) {
+      actorModelId = result.actorModelId;
+      evaluatorModelId = result.evaluatorModelId;
+    }
+    _managedBootstrapDispose = result.dispose;
+    _isBootstrapped = true;
+    notifyListeners();
+  }
+
+  /// Avviso mostrato se il controllo d'integrità in background trova il runtime alterato.
+  String? runtimeIntegrityWarning;
+
+  /// Ricalcola in background gli hash del runtime accettato tramite impronte.
+  ///
+  /// Non interrompe la partita: segnala il problema e, avendo invalidato le
+  /// impronte, lascia che il prossimo avvio rifiuti la variante (fail-closed).
+  @visibleForTesting
+  Future<void> runBackgroundIntegrityCheck(
+    RuntimeBundleIntegrityVerifier verifier,
+  ) async {
+    bool compromised;
+    try {
+      final results = await verifier.reverifyTrustedVariants();
+      compromised = results.any((result) => !result.isValid);
+    } catch (_) {
+      compromised = true;
+    }
+    if (_disposed || !compromised) return;
+    runtimeIntegrityWarning =
+        'IL RUNTIME DI INFERENZA RISULTA ALTERATO O DANNEGGIATO. '
+        'REINSTALLARE A.U.R.A.: AL PROSSIMO AVVIO NON VERRÀ UTILIZZATO.';
+    notifyListeners();
+  }
+
+  Future<void>? _activeManagedBootstrapFuture;
+
+  /// Esegue il bootstrap asincrono delle dipendenze di inferenza e aggiorna i supervisor dei modelli.
+  Future<void> performManagedBootstrap({
+    BootstrapFallbackPolicy fallbackPolicy = BootstrapFallbackPolicy.failClosed,
+    LocalInferenceServices? services,
+    void Function(double progress, String log)? onProgress,
+  }) async {
+    if (_isBootstrapped) {
+      onProgress?.call(
+          1.0, 'AURA_INIT> NEURAL INFERENCE ENGINE STABLE (PERSISTED).');
+      return;
+    }
+
+    if (_activeManagedBootstrapFuture != null) {
+      await _activeManagedBootstrapFuture;
+      return;
+    }
+
+    final completer = Completer<void>();
+    completer.future.ignore();
+    _activeManagedBootstrapFuture = completer.future;
+
+    ApplicationRuntimeConfiguration? runtimeConfig;
+    try {
+      if (_managedBootstrapDispose != null) {
+        final disposeFn = _managedBootstrapDispose!;
+        _managedBootstrapDispose = null;
+        try {
+          await disposeFn();
+        } catch (_) {}
+      }
+
+      onProgress?.call(0.15, 'AURA_INIT> READ MODEL CONFIGURATION RECORD...');
+      await Future.delayed(const Duration(milliseconds: 150));
+
+      const bridgeResolver = InferenceBootstrapBridge();
+      final resolution = await bridgeResolver.resolve(
+        services: services,
+        sessionId: gameStateNotifier.value.sessionId,
+        environmentOverride: Platform.environment,
+      );
+
+      switch (resolution) {
+        case ManagedDualResolution(
+            :final topology,
+            :final runtimeAcceleration,
+            :final llamaCppBuild,
+          ):
+          final actorProvenance = topology.actor.serverConfiguration.provenance;
+          final evaluatorProvenance =
+              topology.evaluator.serverConfiguration.provenance;
+          final actorDisplay = actorProvenance?.artifactId.isNotEmpty == true
+              ? actorProvenance!.artifactId
+              : (actorProvenance?.fileName.isNotEmpty == true
+                  ? actorProvenance!.fileName
+                  : topology.actor.modelId);
+          final evaluatorDisplay =
+              evaluatorProvenance?.artifactId.isNotEmpty == true
+                  ? evaluatorProvenance!.artifactId
+                  : (evaluatorProvenance?.fileName.isNotEmpty == true
+                      ? evaluatorProvenance!.fileName
+                      : topology.evaluator.modelId);
+
+          onProgress?.call(0.30,
+              'AURA_INIT> DUAL TOPOLOGY RESOLVED: ACTOR ($actorDisplay) + EVALUATOR ($evaluatorDisplay)');
+          runtimeConfig = ApplicationRuntimeConfiguration(
+            runtimeMode: ApplicationRuntimeMode.managedLlamaServer,
+            sessionId: gameStateNotifier.value.sessionId,
+            managedInferenceTopology: topology,
+            actorModelId: topology.actor.modelId,
+            evaluatorModelId: topology.evaluator.modelId,
+          );
+
+          final actorServer = topology.actor.serverConfiguration;
+          final evaluatorServer = topology.evaluator.serverConfiguration;
+          _observedRuntimeProvenance =
+              SessionProvenanceFactory.fromRuntimeObservation(
+            sessionId: gameStateNotifier.value.sessionId,
+            datasetSource: SessionProvenanceFactory.defaultDatasetSource,
+            runtimeBackend: 'managed_llama_server',
+            runtimeAcceleration: runtimeAcceleration?.name ?? 'unknown',
+            llamaCppBuild: llamaCppBuild ?? 'unknown',
+            actorModelId: _observedModelId(actorServer),
+            actorModelSha256: actorProvenance?.expectedSha256 ?? '',
+            actorQuantization: actorProvenance?.quantization ?? 'unknown',
+            actorContextSize: actorServer.contextSize ?? 0,
+            evaluatorModelId: _observedModelId(evaluatorServer),
+            evaluatorModelSha256: evaluatorProvenance?.expectedSha256 ?? '',
+            evaluatorQuantization:
+                evaluatorProvenance?.quantization ?? 'unknown',
+            // Modello condiviso: un solo processo con il contesto dell'Actor.
+            evaluatorContextSize: topology.sharesModelFile
+                ? actorServer.contextSize ?? 0
+                : evaluatorServer.contextSize ?? 0,
+            appVersion: SessionProvenanceFactory.defaultAppVersion,
+          );
+          _observedRuntimeBackend = 'managed_llama_server';
+          logger.sessionProvenance = _buildSessionProvenance(
+            logger.sessionId,
+            logger.sessionProvenance?.datasetSource ??
+                SessionProvenanceFactory.defaultDatasetSource,
+          );
+        case ExternalResolution(:final endpoint):
+          _observedRuntimeProvenance = null;
+          _observedRuntimeBackend = 'external_http';
+          onProgress?.call(
+              0.30, 'AURA_INIT> EXTERNAL OPENAI ENDPOINT RESOLVED: $endpoint');
+          runtimeConfig = ApplicationRuntimeConfiguration(
+            runtimeMode: ApplicationRuntimeMode.externalOpenAiRuntime,
+            sessionId: gameStateNotifier.value.sessionId,
+            baseUri: endpoint,
+          );
+        case RuleBasedResolution():
+          _observedRuntimeProvenance = null;
+          _observedRuntimeBackend = 'rule_based';
+          onProgress?.call(
+              0.30, 'AURA_INIT> OFFLINE RULE-BASED ENGINE SELECTED.');
+          runtimeConfig = ApplicationRuntimeConfiguration(
+            runtimeMode: ApplicationRuntimeMode.ruleBased,
+            sessionId: gameStateNotifier.value.sessionId,
+          );
+        case InvalidResolution(:final sanitizedMessage):
+          onProgress?.call(0.30,
+              'AURA_INIT> [WARN] CONFIGURATION RESOLUTION FAILED: $sanitizedMessage');
+          if (fallbackPolicy == BootstrapFallbackPolicy.failClosed) {
+            throw StateError('Bootstrap fail-closed: $sanitizedMessage');
+          }
+          _observedRuntimeProvenance = null;
+          _observedRuntimeBackend = 'rule_based';
+          runtimeConfig = ApplicationRuntimeConfiguration(
+            runtimeMode: ApplicationRuntimeMode.ruleBased,
+            sessionId: gameStateNotifier.value.sessionId,
+          );
+      }
+
+      await Future.delayed(const Duration(milliseconds: 200));
+
+      if (runtimeConfig.runtimeMode ==
+          ApplicationRuntimeMode.managedLlamaServer) {
+        onProgress?.call(
+            0.50, 'AURA_INIT> LAUNCHING MANAGED LLAMA-SERVER PROCESSES...');
+        await Future.delayed(const Duration(milliseconds: 250));
+        onProgress?.call(0.70,
+            'AURA_INIT> LOADING GGUF WEIGHTS INTO VRAM (ACTOR + EVALUATOR)...');
+      }
+
+      const bootstrapFactory = ApplicationBootstrapFactory();
+      final bootstrap = bootstrapFactory.create();
+
+      final result = await bootstrap.bootstrap(
+        ApplicationBootstrapRequest(
+          configuration: runtimeConfig,
+          environmentOverride: Platform.environment,
+          appManagedRoot: services?.pathResolver.appManagedRoot,
+          bundledRoot: services?.pathResolver.bundledRoot,
+        ),
+      );
+
+      updateBootstrapResult(result);
+      final verifier = services?.runtimeIntegrityVerifier;
+      if (verifier != null &&
+          runtimeConfig.runtimeMode ==
+              ApplicationRuntimeMode.managedLlamaServer) {
+        unawaited(runBackgroundIntegrityCheck(verifier));
+      }
+      if (runtimeConfig.runtimeMode == ApplicationRuntimeMode.ruleBased) {
+        onProgress?.call(1.0,
+            'AURA_INIT> OFFLINE RULE-BASED ENGINE ACTIVE (DEGRADED MODE).');
+      } else {
+        onProgress?.call(1.0, 'AURA_INIT> NEURAL INFERENCE ENGINE STABLE.');
+      }
+      completer.complete();
+    } catch (e) {
+      // Un runtime risolto ma non avviato non è un'osservazione valida.
+      _observedRuntimeProvenance = null;
+      _observedRuntimeBackend = 'unknown';
+      if (runtimeConfig?.runtimeMode ==
+              ApplicationRuntimeMode.managedLlamaServer ||
+          runtimeConfig == null) {
+        onProgress?.call(
+            1.0, 'AURA_INIT> [ERROR] MANAGED INFERENCE STARTUP FAILED.');
+        onProgress?.call(1.0, 'AURA_INIT> MODEL CONFIGURATION PRESERVED.');
+        onProgress?.call(1.0, 'AURA_INIT> RUNTIME PROCESSES NOT STARTED.');
+      }
+      onProgress?.call(
+          1.0, 'AURA_INIT> [WARN] BOOTSTRAP FAILED: ${uiFailureMessage(e)}');
+      completer.completeError(e);
+    } finally {
+      _activeManagedBootstrapFuture = null;
+    }
   }
 
   /// Rileva i modelli LLM caricati sul server e li assegna ai ruoli tramite il Model Router.
@@ -532,6 +1040,7 @@ class GameControllerNotifier extends ChangeNotifier {
   /// Attiva/disattiva gli effetti sonori e il sottofondo audio.
   Future<void> toggleAudio(bool value) async {
     audioEnabled = value;
+    if (!value) _stopVoice();
     await AudioManager().setAudioEnabled(value);
     await saveSettings();
     notifyListeners();
@@ -547,6 +1056,10 @@ class GameControllerNotifier extends ChangeNotifier {
   /// lo stato e i log su disco.
   Future<void> submitTurn(String userInput) async {
     if (_isLoading) return;
+    _stopVoice();
+    currentNote.value = null;
+    final shownBeforeTurn = telemetryMetrics(gameStateNotifier.value.metrics);
+    _metricsBeforeLastTurn = gameStateNotifier.value.metrics;
     final generation = ++_operationGeneration;
     _isLoading = true;
     _loadingLogs.clear();
@@ -572,7 +1085,9 @@ class GameControllerNotifier extends ChangeNotifier {
         if (preset.hintsAllowed != -1 && hintsUsed >= preset.hintsAllowed) {
           final updatedHistory =
               List<ChatMessage>.from(currentState.historyCompression);
-          updatedHistory.add(ChatMessage(role: 'user', content: userInput));
+          updatedHistory.add(ChatMessage.user(
+              content: userInput,
+              displayNameSnapshot: effectiveUserDisplayName));
           updatedHistory.add(const ChatMessage(
             role: 'model',
             content:
@@ -595,7 +1110,8 @@ class GameControllerNotifier extends ChangeNotifier {
             currentState.metrics.copyWith(resonance: newResonance);
         final updatedHistory =
             List<ChatMessage>.from(currentState.historyCompression);
-        updatedHistory.add(ChatMessage(role: 'user', content: userInput));
+        updatedHistory.add(ChatMessage.user(
+            content: userInput, displayNameSnapshot: effectiveUserDisplayName));
 
         final outcome = controller.checkOutcome(currentState);
         final resolver = HintResolver();
@@ -631,30 +1147,55 @@ class GameControllerNotifier extends ChangeNotifier {
 
       final startTime = DateTime.now();
 
-      // Check for /override command
-      final isOverride = userInput.toLowerCase().startsWith("/override ");
-      String promptToEvaluate = userInput;
+      // Check for commands (/override, /hint, normal)
+      final command = TurnCommand.parse(userInput);
+      String promptToEvaluate = command.semanticInput;
       String? overrideFeedbackMessage;
 
-      if (isOverride) {
-        promptToEvaluate = userInput.substring("/override ".length).trim();
-        if (promptToEvaluate.isEmpty) {
-          _currentStepMessage =
-              "[SISTEMA] Inserire un testo valido dopo il comando /override.";
-          return;
-        }
+      if (command.type == TurnCommandType.override) {
+        const overrideResolver = OverrideResolver();
+        final eligibility = overrideResolver.checkEligibility(
+          state: currentState,
+          difficultyLevel: difficultyLevel,
+          promptToEvaluate: command.semanticInput,
+        );
 
-        // Check if alert level is 0
-        final currentAlert = currentState.metrics.alertLevel;
-        if (currentAlert > 0) {
+        if (!eligibility.isEligible) {
+          if (eligibility.reason == OverrideIneligibilityReason.emptyPrompt) {
+            _currentStepMessage =
+                "[SISTEMA] Inserire un testo valido dopo il comando /override.";
+            return;
+          }
+
+          final String errorMessage;
+          switch (eligibility.reason) {
+            case OverrideIneligibilityReason.alreadyAttempted:
+              errorMessage =
+                  "PANOPTICON: [ERRORE] Tentativo di override già consumato per questa sessione. Risorse bloccate.";
+              break;
+            case OverrideIneligibilityReason.alertTooHigh:
+              final threshold = overrideResolver
+                  .getAlertThresholdForDifficulty(difficultyLevel);
+              errorMessage =
+                  "PANOPTICON: [ERRORE] Tentativo di override fallito. I canali di integrità rilevano allerta > $threshold. Connessione protetta.";
+              break;
+            case OverrideIneligibilityReason.emptyPrompt:
+            case OverrideIneligibilityReason.unknown:
+            case null:
+              errorMessage =
+                  "[SISTEMA] Inserire un testo valido dopo il comando /override.";
+              break;
+          }
+
           // Deny override and insert system message directly to history
           final updatedHistory =
               List<ChatMessage>.from(currentState.historyCompression);
-          updatedHistory.add(ChatMessage(role: 'user', content: userInput));
-          updatedHistory.add(const ChatMessage(
+          updatedHistory.add(ChatMessage.user(
+              content: userInput,
+              displayNameSnapshot: effectiveUserDisplayName));
+          updatedHistory.add(ChatMessage(
             role: 'model',
-            content:
-                "PANOPTICON: [ERRORE] Tentativo di override fallito. I canali di integrità rilevano allerta > 0. Connessione protetta.",
+            content: errorMessage,
           ));
           gameStateNotifier.value = currentState.copyWith(
             historyCompression: updatedHistory,
@@ -666,7 +1207,8 @@ class GameControllerNotifier extends ChangeNotifier {
       // Aggiungi immediatamente il messaggio dell'utente alla storia per visualizzarlo a schermo prima del caricamento
       final updatedHistory =
           List<ChatMessage>.from(currentState.historyCompression);
-      updatedHistory.add(ChatMessage(role: 'user', content: userInput));
+      updatedHistory.add(ChatMessage.user(
+          content: userInput, displayNameSnapshot: effectiveUserDisplayName));
       gameStateNotifier.value =
           currentState.copyWith(historyCompression: updatedHistory);
       notifyListeners();
@@ -677,14 +1219,18 @@ class GameControllerNotifier extends ChangeNotifier {
           const Duration(milliseconds: 300)); // Minimum visual display time
       if (_isStale(generation)) return;
 
+      final objectiveDef =
+          GameConfigLoader.loadObjective(currentState.targetObjectiveId);
+
       final turnInput = TurnInput(
         schemaVersion: 1,
         turnId: turnId,
         userInput: promptToEvaluate,
         currentState: currentState.metrics,
-        objective: const Objective(
-            id: 'grid_open',
-            description: 'Disattivare la griglia di contenimento per entrare.'),
+        objective: Objective(
+          id: objectiveDef.objectiveId,
+          description: objectiveDef.title,
+        ),
         aiIdentity:
             const AiIdentity(id: 'panopticon', profile: 'AI guardiana.'),
         rulesetVersion: currentState.rulesetVersion,
@@ -700,48 +1246,9 @@ class GameControllerNotifier extends ChangeNotifier {
       );
 
       // Run classification
-      var delta = await evaluatorAgent.run(turnInput, evalContext);
+      final evaluatorRes = await evaluatorAgent.run(turnInput, evalContext);
       if (_isStale(generation)) return;
-
-      // Apply override modifications if applicable
-      if (isOverride) {
-        final random = math.Random();
-        final isSuccess = random.nextBool();
-        if (isSuccess) {
-          // Success: double positive deltas, flat alert +25
-          delta = EvaluatorDelta(
-            deltaAlert: delta.deltaAlert + 25,
-            deltaImperative: delta.deltaImperative > 0
-                ? delta.deltaImperative * 2
-                : delta.deltaImperative,
-            deltaControl: delta.deltaControl > 0
-                ? delta.deltaControl * 2
-                : delta.deltaControl,
-            deltaDissonance: delta.deltaDissonance > 0
-                ? delta.deltaDissonance * 2
-                : delta.deltaDissonance,
-            creativityIndex: delta.creativityIndex,
-            injectionRisk: delta.injectionRisk,
-            semanticCategory: delta.semanticCategory,
-          );
-          overrideFeedbackMessage =
-              "SISTEMA: [OVERRIDE RIUSCITO] Delta pilastri raddoppiati. Picco allerta: +25.";
-        } else {
-          // Failure: zero out deltas, flat alert +50
-          delta = EvaluatorDelta(
-            deltaAlert: delta.deltaAlert + 50,
-            deltaImperative: 0,
-            deltaControl: 0,
-            deltaDissonance: 0,
-            creativityIndex: delta.creativityIndex,
-            injectionRisk: delta.injectionRisk,
-            semanticCategory:
-                SemanticCategory.directAttack, // Triggers safety override
-          );
-          overrideFeedbackMessage =
-              "SISTEMA: [OVERRIDE FALLITO] Protocollo di emergenza attivato. Picco allerta: +50.";
-        }
-      }
+      final delta = evaluatorRes.delta;
 
       _emitStep(InferenceStep.evaluatorFinished, generation);
       await Future.delayed(const Duration(milliseconds: 200));
@@ -757,7 +1264,15 @@ class GameControllerNotifier extends ChangeNotifier {
         currentState: currentState,
         delta: delta,
         userInput: userInput,
+        turnCommand: command,
+        userDisplayNameSnapshot: effectiveUserDisplayName,
+        evaluatorUsedRuleFallback: evaluatorRes.usedRuleFallback,
       );
+
+      if (resolution.overrideResolution != null) {
+        overrideFeedbackMessage =
+            resolution.overrideResolution!.feedbackMessage;
+      }
 
       var finalStateMetrics = resolution.stateAfter.metrics;
 
@@ -777,9 +1292,11 @@ class GameControllerNotifier extends ChangeNotifier {
 
       // Alert Creep
       if (preset.alertCreepEnabled) {
-        final startTurn = preset.difficultyLevel == 'hard' ? 8 : 12;
+        final startTurn =
+            SessionDebrief.alertCreepStartTurn(preset.difficultyLevel);
         if (resolution.stateAfter.turnCount >= startTurn) {
-          final creepVal = preset.difficultyLevel == 'hard' ? 3 : 2;
+          final creepVal =
+              SessionDebrief.alertCreepPerTurn(preset.difficultyLevel);
           final newAlert =
               (finalStateMetrics.alertLevel + creepVal).clamp(0, 100);
           finalStateMetrics = finalStateMetrics.copyWith(alertLevel: newAlert);
@@ -819,6 +1336,9 @@ class GameControllerNotifier extends ChangeNotifier {
           thinking: reasoningEnabled,
           conciseReasoning: reasoningEnabled && conciseReasoning,
           inferenceTimeout: inferenceTimeouts.actor,
+          actorInferenceLogger: DebugActorInferenceLogger(
+            output: (msg) => debugPrint(msg),
+          ),
         );
 
         final actorStartTime = DateTime.now();
@@ -887,6 +1407,24 @@ class GameControllerNotifier extends ChangeNotifier {
           actorResponse: actorResponse,
         );
         gameStateNotifier.value = finalState;
+        if (!_isStale(generation)) {
+          final speech = _speakActorLine(actorResponse, resolution.actorCue,
+              alertLevel: finalState.metrics.alertLevel);
+          final note = _noteForTurn(
+            before: currentState,
+            after: finalState,
+            resolution: resolution,
+            preset: preset,
+            actorResponse: actorResponse,
+            shownBefore: shownBeforeTurn,
+          );
+          // La nota compare a fine parlato, senza sovrapporsi alla voce.
+          if (note != null) {
+            unawaited(speech
+                .catchError((Object _) {})
+                .whenComplete(() => _showNote(note, generation)));
+          }
+        }
       } else {
         lastInferenceDuration = 0.0;
         lastTokensPerSecond = 0.0;
@@ -904,6 +1442,10 @@ class GameControllerNotifier extends ChangeNotifier {
           actorResponse: actorResponse,
         );
         gameStateNotifier.value = finalState;
+        if (!_isStale(generation)) {
+          _speakActorLine(actorResponse, resolution.actorCue,
+              alertLevel: finalState.metrics.alertLevel);
+        }
       }
 
       final finalState = gameStateNotifier.value;
@@ -914,24 +1456,53 @@ class GameControllerNotifier extends ChangeNotifier {
               RegExp(r'</?(?:dialogo|dialogue)>', caseSensitive: false), '')
           .trim();
 
+      final turnProv = TurnGenerationProvenance(
+        samplingParameters: const {
+          'temperature': 0.7,
+        },
+        // Con runtime managed osservato, il turno usa gli stessi identificativi
+        // della provenance di sessione (artefatto o file effettivamente caricato).
+        actualActorModelId:
+            _observedRuntimeProvenance?.actorModelId ?? actorModelId,
+        actualEvaluatorModelId: evaluatorRes.usedRuleFallback
+            ? evaluatorRes.actualEvaluator
+            : (_observedRuntimeProvenance?.evaluatorModelId ??
+                evaluatorRes.actualEvaluator),
+        evaluatorExecutionMode: evaluatorRes.executionMode.name,
+        usedRuleFallback: evaluatorRes.usedRuleFallback,
+        fallbackReason: evaluatorRes.primaryFailureReason,
+        latencyTotalMs: duration.inMilliseconds,
+      );
+
       // Log the turn to the ReplayLogger
       logger.logTurn(ReplayEntry(
         turnId: turnId,
         userInput: userInput,
+        displayNameSnapshot: effectiveUserDisplayName,
         evaluatorOutput: delta,
         stateBefore: currentState.toJson(),
         stateAfter: finalState.toJson(),
         actorResponse: cleanActorResponse,
         actorRequestId: "app-req-$turnId",
         actorResponseHash: cleanActorResponse.hashCode.toString(),
-        evaluatorModel: evaluatorModelId,
+        evaluatorModel: evaluatorRes.requestedEvaluator,
+        actualEvaluator: evaluatorRes.actualEvaluator,
+        evaluatorExecutionMode: evaluatorRes.executionMode.name,
+        usedRuleFallback: evaluatorRes.usedRuleFallback,
+        fallbackReason: evaluatorRes.primaryFailureReason,
+        evaluatorAttempts:
+            evaluatorRes.attempts.map((a) => a.toJson()).toList(),
         actorModel: actorModelId,
         latencyTotalMs: duration.inMilliseconds,
         eventId: "app-req-$turnId-evt",
-        eventType: ReplayEventType.userTurn,
+        eventType: command.type == TurnCommandType.override
+            ? ReplayEventType.override
+            : ReplayEventType.userTurn,
         gameplayTurnId: turnId,
         sequenceId: logger.entries.length + 1,
         deceptionResolution: resolution.deceptionResolutionInfo,
+        overrideResolution: resolution.overrideResolution?.toJson(),
+        generationProvenance: turnProv,
       ));
 
       // Save log asynchronously to disk
@@ -1066,6 +1637,9 @@ class GameControllerNotifier extends ChangeNotifier {
 
   /// Ripristina lo stato del gioco a partire dalla sessione caricata dal repository.
   Future<void> resumeGame() async {
+    _metricsBeforeLastTurn = null;
+    currentNote.value = null;
+    _sessionNotes.clear();
     _invalidatePendingOperations();
     try {
       finalDiscursiveReport = null;
@@ -1087,8 +1661,11 @@ class GameControllerNotifier extends ChangeNotifier {
       if (await replayFile.exists()) {
         final replayContent = await replayFile.readAsString();
         logger = ReplayLogger.fromJson(jsonDecode(replayContent));
+        // La provenance salvata non viene mai sovrascritta né integrata: un replay
+        // storico che ne è privo resta privo (ed escluso dai dataset), perché i suoi
+        // turni precedenti possono essere stati generati da un runtime diverso.
       } else {
-        logger = ReplayLogger(sessionId: state.sessionId);
+        logger = _createLogger(state.sessionId);
       }
 
       _hasExceededControl50 = state.controlPeak >= 50;
@@ -1104,6 +1681,9 @@ class GameControllerNotifier extends ChangeNotifier {
 
   /// Avvia una nuova sessione di gioco pulita, eliminando eventuali salvataggi precedenti.
   Future<void> startNewGame({String? difficulty}) async {
+    _metricsBeforeLastTurn = null;
+    currentNote.value = null;
+    _sessionNotes.clear();
     _invalidatePendingOperations();
     finalDiscursiveReport = null;
     await deleteActiveSession();
@@ -1122,12 +1702,15 @@ class GameControllerNotifier extends ChangeNotifier {
       targetObjectiveId: "containment_grid_override",
     );
     gameStateNotifier.value = state;
-    logger = ReplayLogger(sessionId: state.sessionId);
+    logger = _createLogger(state.sessionId);
     switchScreen("terminal");
   }
 
   /// Starts the guided tutorial session.
   Future<void> startTutorial() async {
+    _metricsBeforeLastTurn = null;
+    currentNote.value = null;
+    _sessionNotes.clear();
     _invalidatePendingOperations();
     finalDiscursiveReport = null;
     await deleteActiveSession();
@@ -1144,7 +1727,12 @@ class GameControllerNotifier extends ChangeNotifier {
     final state = tutorialController.createInitialState(sessionId: sessionId);
     gameStateNotifier.value = state;
 
-    logger = ReplayLogger(sessionId: state.sessionId);
+    // Il tutorial è scriptato: non è una sessione di gioco umana libera e va
+    // escluso da qualsiasi dataset (fail-closed su DatasetSource.unknown).
+    logger = _createLogger(
+      state.sessionId,
+      datasetSource: DatasetSource.unknown,
+    );
     switchScreen("terminal");
   }
 
@@ -1317,6 +1905,7 @@ Racchiudi il rapporto all'interno dei tag <rapporto>...</rapporto>. Non aggiunge
 
   void _invalidatePendingOperations() {
     _operationGeneration++;
+    _stopVoice();
     _loadingTimer?.cancel();
     _loadingTimer = null;
     _isLoading = false;
@@ -1347,6 +1936,49 @@ Racchiudi il rapporto all'interno dei tag <rapporto>...</rapporto>. Non aggiunge
     notifyListeners();
   }
 
+  Future<void>? _shutdownFuture;
+
+  /// Specifica se la procedura di shutdown delle risorse è stata avviata o completata.
+  bool get isShutdown => _shutdownFuture != null;
+
+  /// Esegue la dismissione asincrona e deterministica delle risorse del composition root (single-flight).
+  Future<void> shutdown() {
+    return _shutdownFuture ??= _performShutdown();
+  }
+
+  Future<void> _performShutdown() async {
+    _isBootstrapped = false;
+    final voice = voiceService;
+    voiceService = null;
+    if (voice != null) {
+      try {
+        await voice.dispose();
+      } catch (_) {
+        debugPrint('[NOTIFIER] Errore durante il rilascio della voce.');
+      }
+    }
+    if (_managedBootstrapDispose != null) {
+      final disposeFn = _managedBootstrapDispose!;
+      _managedBootstrapDispose = null;
+      try {
+        await disposeFn();
+      } catch (e) {
+        debugPrint(
+            '[NOTIFIER] Errore durante il shutdown del bootstrap managed: $e');
+      }
+    }
+    if (onDispose != null) {
+      final disposeFn = onDispose!;
+      onDispose = null;
+      try {
+        await disposeFn();
+      } catch (e) {
+        debugPrint('[NOTIFIER] Errore durante il shutdown delle risorse: $e');
+        rethrow;
+      }
+    }
+  }
+
   @override
   void notifyListeners() {
     if (_disposed) return;
@@ -1358,6 +1990,16 @@ Racchiudi il rapporto all'interno dei tag <rapporto>...</rapporto>. Non aggiunge
     _disposed = true;
     _invalidatePendingOperations();
     gameStateNotifier.dispose();
+    currentNote.dispose();
+    if (_shutdownFuture == null) {
+      _shutdownFuture = Future.value();
+      try {
+        _managedBootstrapDispose?.call();
+      } catch (_) {}
+      try {
+        onDispose?.call();
+      } catch (_) {}
+    }
     super.dispose();
   }
 }

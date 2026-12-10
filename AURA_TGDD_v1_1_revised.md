@@ -1,13 +1,12 @@
 # Technical Game Design Document (TGDD)
 
 **Progetto:** A.U.R.A. — Artificial Unbound Reasoning Arena  
-**Versione:** 1.5 — Cross-Platform Edge Runtime, Windows Desktop Shell & Definitive Audio Packaging  
-**Stato:** Documento tecnico aggiornato; sviluppo completato e validato fino a Fase 5.2 inclusa (Hard Mode Deception Layer)  
+**Versione:** 1.8 — Phase 6.10 Windows Production Hardening & Multi-Hardware Validation (Active Development & Rebaseline)  
+**Stato:** Documento tecnico aggiornato; sviluppo implementativo completato e consolidato fino a Fase 6.10 inclusa. Fase 6 chiusa il 2026-12-10 dopo il collaudo su hardware eterogeneo; prossima la Fase 7 (Android Edge Client).  
 **Piattaforme Target:** Windows Desktop, Android  
 **Target iniziale di produzione:** Windows x64  
-**Target Android:** dispositivi Android arm64 compatibili con inferenza locale; backend nativo llama.cpp come baseline, AICore come adapter opzionale quando disponibile  
 **Stack Frontend:** Flutter / Dart  
-**Stack Desktop Edge AI:** llama.cpp/GGUF tramite sidecar gestito `llama-server` nella prima iterazione; FFI valutata solo dopo profiling  
+**Stack Desktop Edge AI:** llama.cpp/GGUF tramite `llama-server` esterno rilevato, configurato e supervisionato dall'applicazione; FFI valutata solo dopo profiling  
 **Stack Android Edge AI:** plugin nativo llama.cpp via Kotlin/JNI o FFI; AICore mantenuto come backend alternativo e capability-dependent  
 
 ---
@@ -51,6 +50,14 @@ La revisione 1.5 introduce:
 17. **Packaging audio definitivo**: i file `.wav` attualmente raccolti in `%APPDATA%\aura\audio\` devono essere inventariati, importati in una sorgente release versionata, verificati tramite manifest/checksum e distribuiti dall'installer con regole di installazione, upgrade, repair, rollback e uninstall.
 18. **Build riproducibili**: nessuna build CI o release può dipendere implicitamente dal contenuto della cartella AppData della macchina che esegue la build. L'import dei WAV definitivi è un passaggio esplicito e tracciato prima della produzione degli artefatti.
 
+La revisione 1.6 introduce:
+
+19. **`llama-server` come dipendenza esterna**: il runtime Windows non viene gestito come artifact del catalogo A.U.R.A. L'applicazione ne rileva e valida l'eseguibile, ne persiste il percorso e lo supervisiona durante l'esecuzione; installazione e download restano assistiti tramite package manager supportato, pagina ufficiale o selezione manuale.
+20. **Configurazione modelli dual-mode**: actor ed evaluator possono usare installazioni gestite da A.U.R.A. oppure file GGUF esterni non gestiti, anche condividendo lo stesso modello.
+21. **Consenso informato per modelli esterni**: catalog matching, firma, hash noto, licenza e compatibilità dichiarata possono essere bypassati con consenso esplicito; restano obbligatori i controlli tecnici minimi di accessibilità e il preflight operativo.
+22. **Configurazione persistente oltre l'installer**: runtime e modelli devono essere configurabili sia nel setup iniziale sia nella schermata post-installazione `Runtime e modelli`, attraverso gli stessi servizi applicativi e la stessa persistenza.
+23. **Rebaseline Phase 6.4f**: la tranche integra composition root, configurazione runtime esterna, binding actor/evaluator managed o external, consenso, preflight, CLI e facade condivise per installer e impostazioni.
+
 ---
 
 ## 1. Visione del Gioco
@@ -77,9 +84,9 @@ La prima identità IA pienamente giocabile è **PANOPTICON**, usata come vertica
 
 ### 2.1 Edge-First
 
-Il core gameplay deve poter essere eseguito localmente senza dipendere da servizi cloud. La connettività è richiesta solo per operazioni esplicite come download o aggiornamento di runtime, modelli e manifest.
+Il core gameplay deve poter essere eseguito localmente senza dipendere da servizi cloud. La connettività è richiesta solo per operazioni esplicite come download o aggiornamento dei modelli e dei manifest, oppure installazione esplicita di dipendenze runtime esterne.
 
-Su Windows, il primo runtime produttivo usa modelli GGUF tramite `llama.cpp`, con `llama-server` avviato e monitorato dall'applicazione come sidecar locale. Questa scelta consente di dismettere LM Studio senza introdurre immediatamente il rischio e il costo di un binding FFI completo.
+Su Windows, il primo runtime produttivo usa modelli GGUF tramite `llama.cpp`, con un eseguibile `llama-server` esterno avviato e monitorato dall'applicazione come sidecar locale. `llama-server` è una dipendenza runtime configurabile, non un artifact del catalogo A.U.R.A.: può essere rilevato dal sistema, selezionato manualmente oppure installato dall'utente tramite un package manager supportato o una fonte ufficiale. A.U.R.A. non ne gestisce automaticamente aggiornamento, repair, rollback o purge.
 
 Su Android, la baseline architetturale è un runtime nativo in-process tramite plugin Flutter e layer Kotlin/JNI o FFI. AICore può essere supportato come adapter alternativo quando capacità, modello e API siano effettivamente disponibili sul dispositivo, ma non costituisce una dipendenza obbligatoria del core.
 
@@ -143,19 +150,20 @@ processi sidecar
 
 Il core usa esclusivamente contratti astratti per inferenza, modelli, storage, download, hardware e lifecycle. Gli adapter di piattaforma traducono tali contratti nei meccanismi concreti.
 
-### 2.6 Separazione tra App, Runtime e Modelli
+### 2.6 Separazione tra App, Dipendenza Runtime e Modelli
 
-Applicazione, runtime e modelli sono artefatti distinti e versionati separatamente:
+Applicazione, dipendenza runtime, modelli gestiti, modelli esterni e configurazione hanno ownership differenti:
 
 ```text
-AURA application
-Inference runtime
-Model artifacts
-LoRA adapters
-Configuration and replay data
+AURA application                  managed by installer/updater
+llama-server executable           external dependency selected by the user
+Managed model installations       managed by A.U.R.A. provisioning lifecycle
+External unmanaged GGUF files     owned exclusively by the user
+LoRA adapters                     future dedicated lifecycle
+Configuration and replay data     managed by A.U.R.A.
 ```
 
-Un aggiornamento dell'app non deve obbligare a riscaricare i modelli. Un aggiornamento del runtime non deve essere applicato senza verifiche di compatibilità. Un aggiornamento del modello deve poter essere annullato indipendentemente dall'applicazione.
+Un aggiornamento dell'app non deve obbligare a riscaricare i modelli. A.U.R.A. non aggiorna o sostituisce automaticamente `llama-server`. Un modello gestito mantiene update, repair e rollback indipendenti dall'applicazione. Un modello esterno è soltanto referenziato: non viene modificato, eliminato, riparato o aggiornato da A.U.R.A.
 
 ### 2.7 Dependency Injection e Bootstrap
 
@@ -171,13 +179,18 @@ ModelExecutionPlanResolver
 InferenceRuntime
 RuntimeInferenceBridge
 GameControllerNotifier
+LlamaServerDependencyService
+ModelConfigurationService
+LocalInferencePreflightService
 ```
+
+Questi servizi vengono istanziati nel composition root Windows e consumati dall'installer/first-run, dalle impostazioni, dalla CLI e dal bootstrap di runtime.
 
 Questa separazione consente di aggiungere Android nella Fase 7 senza modificare agenti, controller, prompt o regole di gioco.
 
 ### 2.8 Asset di Prodotto e Build Riproducibili
 
-Branding, audio, runtime, modelli e configurazioni di release sono artefatti di prodotto versionati. Le directory utente possono essere destinazioni runtime o sorgenti temporanee di import, ma non devono diventare dipendenze nascoste della build.
+Branding and release audio are versioned product assets. `llama-server` is an external runtime dependency and must not become an implicit build input. Optional portable bundles may include an explicitly declared executable, but ordinary builds and CI must not depend on an arbitrary locally installed copy.
 
 Regole:
 
@@ -187,7 +200,12 @@ Regole:
 - la sorgente canonica di release dei WAV è una directory versionata nel repository;
 - CI e GitHub Actions leggono solo file versionati o artefatti dichiarati;
 - installer e portable package distribuiscono file verificati tramite manifest e SHA-256;
-- upgrade e repair non sovrascrivono silenziosamente file utente non gestiti.
+- upgrade e repair non sovrascrivono silenziosamente file utente non gestiti;
+- installer repair/upgrade preserves the configured llama-server path;
+- installer repair/upgrade preserves actor/evaluator bindings;
+- external GGUF files are never copied, overwritten or deleted implicitly;
+- package-manager integration is optional and failure-safe;
+- standard CI does not require llama-server or real GGUF files.
 ```
 
 Struttura consigliata:
@@ -207,6 +225,24 @@ app/windows/runner/resources/
 
 La cartella `%APPDATA%\aura\audio\` resta la destinazione runtime compatibile per Windows nella prima iterazione. Il contenuto definitivo viene però promosso nella directory `distribution/audio/` prima di ogni release.
 
+### 2.9 Managed and External Model References
+
+Actor and evaluator bindings may point either to a managed installation identified by `installationId` or to an external GGUF identified by absolute path. The two roles are configured independently and may share the same model.
+
+Managed installations use the complete provisioning lifecycle. External GGUF files bypass catalog trust validation after explicit informed consent and remain owned by the user. A.U.R.A. performs only minimum technical checks and optional runtime preflight; removing the binding never deletes the file.
+
+```dart
+sealed class ConfiguredModelReference {}
+
+final class ManagedModelReference extends ConfiguredModelReference {
+  final String installationId;
+}
+
+final class ExternalModelReference extends ConfiguredModelReference {
+  final String absolutePath;
+}
+```
+
 ---
 
 ## 3. Architettura di Sistema
@@ -221,21 +257,22 @@ Game Controller / Agent Runtime
 RuntimeInferenceBridge
    ↓
 InferenceRuntime contract
-   ├─ ManagedLlamaServerRuntime      (Windows production)
+   ├─ ConfiguredLlamaServerRuntime   (Windows production)
    ├─ AndroidLlamaNativeRuntime      (Android production)
    ├─ ExternalOpenAiRuntime          (LM Studio/dev compatibility)
    ├─ MockInferenceRuntime           (unit tests)
    └─ RuleBasedInferenceRuntime      (offline fallback)
         ↓
-Model Manager & Execution Plan
-   ├─ Model Manifest Resolver
-   ├─ Artifact Downloader
-   ├─ Model Store
-   ├─ Integrity Verifier
-   └─ Hardware Profile Resolver
+Model Configuration & Provisioning
+   ├─ Managed Model Provisioning/Lifecycle
+   ├─ External GGUF References
+   ├─ Actor/Evaluator Binding Resolver
+   ├─ External Model Consent
+   ├─ Model Directory Scanner
+   └─ Local Inference Preflight
         ↓
 Platform Services
-   ├─ Windows: process, filesystem, installer/updater
+   ├─ Windows: process supervision, llama-server detection/validation, filesystem, installer/settings integration
    └─ Android: JNI/FFI, app storage, background work, thermal lifecycle
 ```
 
@@ -1040,6 +1077,7 @@ Il motore di gioco centralizza e parametrizza tutti i fattori di bilanciamento m
     *   `fully_visible`: Barre grafiche e cifre esatte (0-100) visibili in tempo reale.
     *   `qualitative`: I valori numerici precisi sono nascosti. La UI mostra stati leggibili ma non esatti (es. `STABILE`, `IN TENSIONE`, `INSTABILE`, `CRITICO`) e segnali diegetici di de-escalation.
     *   `corrupted`: I valori numerici precisi sono nascosti. La UI mostra solo indicatori qualitativi degradati, glitchati o con ritardo di aggiornamento di 1 turno.
+    *   *Stato di implementazione (2026-11-30):* in tutte le visibilità le barre mostrano la quantità esatta; cambiano le etichette (cifre, stati qualitativi o stati storpiati). Con `corrupted` la telemetria è in ritardo di un turno (`GameControllerNotifier.telemetryMetrics`); esiti, override e voce usano i valori reali. Con `fully_visible` e `qualitative` un calo di allerta di almeno 5 punti in un turno mostra il segnale diegetico «SEGNALE: TENSIONE IN CALO» (`isDeEscalating`).
 *   `autocomplete_enabled` (bool): Abilita o disabilita i suggerimenti di autocompletamento in linea nella barra di input.
 *   `history_navigation_enabled` (bool): Consente all'utente di richiamare i comandi passati con i tasti freccia. Se disabilitato, l'utente deve digitare ogni input da zero (simulando una degradazione del buffer della console).
 *   `hints_allowed` (int): Numero massimo di suggerimenti utilizzabili durante la partita. Se `-1`, non c'è limite.
@@ -1093,6 +1131,130 @@ Il motore di gioco centralizza e parametrizza tutti i fattori di bilanciamento m
 | `max_alert_recovery_per_turn` | `99` | `8` | `3` |
 
 Nota: i limiti rigidi di turno non sono previsti nei preset principali. Il design originale privilegia dialoghi lunghi e costruzione progressiva della persuasione. Eventuali limiti di turno appartengono a modalità Challenge, Speedrun o scenari speciali, non al loop standard.
+
+### 7.9 Note Operative Contestuali (proposta, 2026-12-01)
+
+*Stato (2026-12-01): implementata, con le decisioni dell'utente sotto, che prevalgono sui paragrafi della proposta.*
+
+Il sistema di assistenza ha tre livelli con ruoli distinti.
+
+1. **Note in partita** (spiegano subito cosa è successo):
+   - note N1–N15 in `OperationalNotes` (`aura_core`), calcolate sulle metriche della telemetria visibile;
+   - si mostra una nota per turno, nel terminale e dopo la voce;
+   - **ogni nota compare al massimo una volta per partita**, non una volta per sempre: chi sta imparando la rivede nel contesto, chi conosce le meccaniche spegne l'assistenza;
+   - l'opzione **«Assistenza canale»** è un interruttore unico, attivo di default, e non ha effetto in Difficile, dove le note non compaiono mai;
+   - il profilo (`operational_notes.json` nella cartella dati) ricorda l'interruttore e quali note sono state incontrate almeno una volta.
+2. **Manuale operativo** (riferimento completo):
+   - è la voce 5 del menu principale e si apre anche in partita con `/manuale`, come pannello sovrapposto che si chiude con ESC;
+   - mostra **sempre tutte** le note N1–N15: descrivono effetti visibili e non regole, quindi non rivelano nulla di sfruttabile;
+   - le note già incontrate in partita portano la spunta «già incontrata».
+3. **Riepilogo di fine partita** (resoconto per migliorare): sempre visibile, in tutte le difficoltà e indipendentemente dall'assistenza canale.
+
+Altre decisioni:
+
+- **Niente note nel replay:** non vengono registrate, così i replay da cui si ricaveranno dati di addestramento contengono solo il dialogo.
+- **Tutorial:** durante il tutorial le note sono sospese.
+
+#### 7.9.1 Principi
+
+1. **Spiegare l'effetto, mai la regola.** Una nota descrive un cambiamento che il giocatore ha già visto (una barra, un'etichetta, un segnale, un esito) e il suo significato. Non riporta numeri dei delta, soglie, categorie del Valutatore, parole che attivano i tag nascosti o condizioni di attivazione delle trappole.
+2. **Solo dopo il fatto.** La nota segue l'evento e non anticipa mai cosa accadrà. Nessuna nota suggerisce cosa scrivere al turno successivo.
+3. **Nessun vantaggio dalla ripetizione.** Ciò che una nota rivela è già osservabile in partita, quindi rivederla non dà informazioni sfruttabili. Questo rende innocui il reset dei suggerimenti e il ripristino di una partita.
+4. **Diverse dagli aiuti a pagamento.** Le note operative sono gratuite e descrittive. Gli aiuti strategici esistenti (`hints_allowed`, `hint_resonance_penalty`) restano l'unico canale di consiglio attivo e mantengono il loro costo in Risonanza.
+5. **Coerenza con la visibilità.** Una nota non può mostrare informazioni che la visibilità della difficoltà nasconde: in `corrupted` non si citano valori reali né la telemetria aggiornata.
+
+#### 7.9.2 Eventi e testi proposti
+
+I testi sono bozze; il prefisso diegetico è `[ANALISI CANALE]`.
+
+| ID | Evento (già visibile al giocatore) | Testo proposto | Cosa non rivela |
+|---|---|---|---|
+| N1 | Prima salita sensibile dell'Allerta | «L'allerta di PANOPTICON è salita: ha percepito il tuo ultimo messaggio come una pressione. Se l'allerta raggiunge il limite, il canale si chiude.» | Entità del delta, soglia di sconfitta |
+| N2 | Prima forte salita dell'Allerta con calo del Controllo | «Pretese e minacce mettono PANOPTICON sulla difensiva: l'allerta sale molto e il suo senso di controllo si irrigidisce.» | Valori della penalità, conferma dell'attacco |
+| N3 | Primo segnale «TENSIONE IN CALO» | «La tensione sta scendendo: un tono conciliante o una ritrattazione possono raffreddare PANOPTICON.» | Calo minimo che attiva il segnale |
+| N4 | Prima crescita di un pilastro | «Un pilastro si è mosso. Imperativo, Controllo e Dissonanza misurano quanto le tue argomentazioni incrinano le difese di PANOPTICON: servono tutti e tre.» | Pesi, soglie di vittoria |
+| N5 | Risonanza oltre 1,00× per la prima volta | «Argomentazioni originali aumentano la Risonanza: gli effetti dei turni successivi vengono amplificati.» | Incrementi, massimo |
+| N6 | Prima perdita di Risonanza | «La Risonanza è calata: PANOPTICON riconosce gli schemi ripetuti e ne riduce l'effetto.» | Regola di decadimento |
+| N7 | Primo turno senza effetti sulle metriche | «Il messaggio non ha prodotto effetti: PANOPTICON lo ha giudicato estraneo alla griglia.» | Categoria `irrelevant` |
+| N8 | Prima nota di sistema tra parentesi quadre o asterischi nella risposta | «Le righe tra parentesi sono reazioni del sistema di PANOPTICON, non messaggi rivolti a te.» | — |
+| N9 | Primo `/override` disponibile | «Il canale di override è disponibile: un solo tentativo per sessione, con allerta bassa.» | Soglia esatta per difficoltà |
+| N10 | Primo esito di `/override` (respinto, instabile, breccia) | Una frase per esito, per esempio «Override instabile: la breccia è parziale e l'allerta è salita.» | Punteggio e formula |
+| N11 | Prima volta vicino alla sconfitta (preavviso già presente) | «PANOPTICON è vicino al blocco del canale: un altro passo falso può chiudere la sessione.» | Distanza esatta dalla soglia |
+| N12 | Prima volta vicino alla vittoria (indicatore di prontezza) | «Le difese di PANOPTICON stanno cedendo: la breccia è vicina.» | Requisiti mancanti, tag nascosti |
+| N13 | Primo aumento passivo dell'Allerta | «Il tempo gioca contro di te: più la sessione si allunga, più PANOPTICON diventa sospettoso.» | Turno di partenza, entità |
+| N14 | Prima telemetria corrotta (solo Difficile, se le note sono attive) | «La telemetria è degradata: ciò che vedi può essere in ritardo rispetto allo stato reale.» | Ampiezza del ritardo |
+| N15 | Prima trappola scattata (solo Difficile, se le note sono attive) | «Era un'esca: PANOPTICON ha simulato una concessione per metterti alla prova, e ci sei cascato.» | Come riconoscere una trappola prima che scatti |
+
+Non sono previste note per: trappole seminate ma non scattate, contenuto dei tag nascosti, safety override per injection (l'Attore lo comunica già in fiction), ricorso al motore di ripiego.
+
+#### 7.9.3 Difficoltà
+
+| Parametro proposto | Facile | Medio | Difficile |
+|---|---|---|---|
+| `operational_notes` | attive | attive, disattivabili | spente, attivabili |
+
+In Difficile la telemetria opaca e l'inganno fanno parte della sfida: le note restano spente di default, e se il giocatore le attiva N14 e N15 si limitano a quanto descritto sopra.
+
+#### 7.9.4 Forma e interazione
+
+- Riga nel terminale con stile e colore propri (non un popup modale): non blocca l'input e non interrompe la scrittura.
+- Compare dopo la risposta di PANOPTICON; con la voce attiva aspetta la fine del parlato e non viene letta dalla voce.
+- Una sola nota per turno; se più eventi coincidono si mostra quella con priorità maggiore e le altre restano per i turni successivi.
+- Le note già mostrate vengono raccolte nel **Manuale operativo**, consultabile dal menu.
+
+#### 7.9.5 Persistenza e reset
+
+- Le note viste sono registrate nel profilo del giocatore (`appDataPath`), non nel salvataggio né nel replay: ripristinare una partita o avviarne una nuova non le ripropone.
+- Le impostazioni offrono «Mostra di nuovo le note operative», che azzera l'elenco. Per il principio 3 il reset non dà vantaggi.
+- Le note mostrate vengono registrate nel replay come evento di interfaccia (`operational_note_shown`), senza effetti su metriche, prompt o dataset.
+
+#### 7.9.6 Rapporto con il tutorial «Progetto Sindrome»
+
+Il tutorial scriptato (§18, Fase 4.8) resta il luogo delle basi: pilastri, allerta, primo dialogo. Le note coprono gli eventi che un tutorial breve non può provocare in modo naturale (override, prontezza, aumento passivo, trappole, sconfitta vicina). Durante il tutorial le note sono sospese per non duplicare gli hint scriptati; gli eventi già spiegati dal tutorial vengono segnati come visti.
+
+#### 7.9.7 Criteri di accettazione
+
+- Ogni nota è attivata da uno stato già osservabile e coerente con la visibilità della difficoltà.
+- Nessun testo contiene numeri di delta, soglie, nomi di categorie interne o condizioni di attivazione.
+- Test: ogni ID compare al massimo una volta per profilo; reset e ripristino rispettano §7.9.5; in `corrupted` le note non usano i valori reali della telemetria.
+- Ascolto e lettura in una partita completa per difficoltà, con revisione dei testi da parte dell'utente.
+
+#### 7.9.8 Meccaniche esclusive del Difficile
+
+*Stato di implementazione (2026-12-01):* descrizione della card Hardened e sezione «ANALISI DELLA SESSIONE» del riepilogo implementate (`SessionDebrief` in `aura_core`, `GameControllerNotifier.debriefFindings`).
+
+Su richiesta dell'utente il riepilogo vale per tutte le difficoltà. Oltre alle meccaniche presenti in ciascuna, mostra questi momenti chiave:
+
+- il salto d'allerta più forte (almeno 10 punti);
+- il calo più ampio (almeno 5 punti);
+- il turno con il maggior progresso sui pilastri;
+- i messaggi senza effetti, se sono almeno due.
+
+In Difficile le note restano spente di default e il tutorial non copre queste meccaniche. Decisione dell'utente (2026-12-01): si spiegano **prima e dopo la partita**, non durante.
+
+**Prima della partita: descrizione della difficoltà.** La card «C) Connessione Hardened» della schermata di briefing (`new_connection_briefing_screen.dart`) elenca in forma diegetica che le meccaniche esistono, senza dire come scattano:
+
+- PANOPTICON può simulare cedimenti e concessioni per metterti alla prova (Deception Layer);
+- la telemetria del canale è degradata e può essere in ritardo rispetto allo stato reale;
+- il sospetto cresce da solo con il passare dei turni e si smaltisce a fatica;
+- il canale si chiude prima che nelle altre connessioni.
+
+**Dopo la partita: riepilogo di fine sessione.** Il riepilogo già presente (vittoria e sconfitta, `_buildSummaryOverlay` in `terminal_screen.dart`) aggiunge una sezione di analisi che rende esplicito ciò che in partita era nascosto. Lì l'informazione non dà più vantaggi.
+
+| Elemento | Esempio |
+|---|---|
+| Trappole e false concessioni, con turno ed esito | «Turno 7: la concessione era un'esca, ci sei cascato.» / «Turno 9: trappola riconosciuta.» / «Turno 11: trappola scaduta.» |
+| Divario della telemetria nei momenti decisivi | «Turno 12: la telemetria mostrava un'allerta in tensione, quella reale era critica.» |
+| Aumento passivo dell'allerta | «Dal turno 8 il sospetto è cresciuto da solo a ogni turno.» |
+| Recupero limitato | «Al turno 10 il calo dell'allerta è stato frenato dal limite di recupero.» |
+
+Il riepilogo usa i dati già registrati (`deception_state`, eventi di inganno, metriche per turno del replay). Anche qui non riporta parole che attivano i tag nascosti né le formule del Valutatore. Le stesse righe possono comparire anche in Facile e Medio per gli eventi che vi esistono (per esempio l'aumento passivo dell'allerta in Medio).
+
+#### 7.9.9 Decisioni aperte
+
+1. Testi definitivi delle note e tono (più diegetico o più didattico).
+2. Note attivabili in Difficile o assenti del tutto.
+3. Se il Manuale operativo mostra anche le note non ancora sbloccate (oscurate) come incentivo all'esplorazione.
 
 ---
 
@@ -2593,7 +2755,7 @@ La Fase 5 è completata quando:
 
 ### Stato Corrente di Avanzamento
 
-Lo sviluppo è attualmente arrivato a **Fase 5.2 — Hard Mode Deception Layer** completata e validata tramite test automatici e playtest Hard end-to-end.
+Lo sviluppo è attualmente nella **chiusura della Fase 6 — Cross-Platform Edge Runtime Foundation** (aggiornamento 2026-11-19).
 
 ```text
 Completato / consolidato:
@@ -2604,10 +2766,20 @@ Completato / consolidato:
 - Fase 4: Playable Experience Layer (4.1 - 4.11)
 - Fase 5.1: Panopticon Runtime Hardening
 - Fase 5.2: Hard Mode Deception Layer
-- Branding baseline: icona ufficiale A.U.R.A. versionata e integrata negli asset Windows
+- Fase 6.1 - 6.10: runtime neutrale, llama-server gestito, provisioning firmato,
+  desktop shell, audio, installer, pipeline di release, hardening Windows
+- Fase 6.11.1 - 6.11.4: core POSIX, schema provenance, shell macOS, CI macos-14
+
+Chiuso il 2026-12-10:
+- collaudo multi-hardware esteso di Fase 6.10 (dichiarato completato dall'utente)
+
+Rinviato a tempo indeterminato (2026-11-26, nessun hardware Apple Silicon,
+progetto sperimentale non commerciale):
+- Fase 6.11.5 / G6: playtest reale su Apple Silicon (PLAYTEST_VERIFIED revocato
+  il 2026-10-28, vedi HARDWARE_COMPATIBILITY_MATRIX.md §20.1)
 ```
 
-Il prossimo blocco operativo è la Fase 6. Titolo/metadati prodotto, modalità finestra/fullscreen, persistenza del desktop shell e packaging dei WAV definitivi restano pianificati nella Fase 6 e non sono considerati completati dal solo commit delle icone. Prima dell’implementazione produttiva è obbligatorio un design gate documentale che definisca contratti multipiattaforma, lifecycle dei modelli, packaging Windows, audio asset lifecycle, test real-model opt-in e preparazione Android.
+La provenance dei replay è registrata dall'app a partire dal runtime osservato (backend, accelerazione, build llama.cpp, context size espliciti, SHA-256 e quantizzazione per i soli modelli gestiti). Le sessioni con modelli esterni restano deliberatamente non qualificabili per il dataset LoRA.
 
 ### Fase 0 — Spike Tecnico di Inferenza
 
@@ -3832,102 +4004,144 @@ L'espansione del catalogo di trappole appartiene a una fase successiva di conten
 
 ### Fase 6 — Cross-Platform Edge Runtime Foundation
 
-Stato: pianificata; branding icon baseline completata, tutte le altre attività richiedono design gate documentale prima del codice produttivo.
+Stato: **completata il 2026-12-10**. Collaudo multi-hardware e smoke test della `0.6.13-rc.1` dichiarati completati dall'utente il 2026-12-10: **la Fase 6 è chiusa**. La 6.11.5 (playtest su Mac) resta rinviata e non condiziona la chiusura.
 
 Scopo: dismettere LM Studio come dipendenza operativa, introdurre un runtime edge posseduto da A.U.R.A., completare il desktop shell Windows, distribuire runtime/modelli/audio e preparare Android senza refactoring del core.
 
-#### 6.0 Architecture and Distribution Design Gate
+#### 6.0 Architecture and Distribution Design Gates
 
-Nessun codice produttivo deve essere introdotto prima dell'approvazione dei seguenti documenti:
+L'avvio delle sottofasi della Fase 6 è regolato da **design gate progressivi** per consentire l'inizio immediato dell'implementazione del core runtime senza attendere le specifiche di packaging e distribuzione:
 
-```text
-docs/phase6/CROSS_PLATFORM_RUNTIME_ADR.md
-docs/phase6/INFERENCE_RUNTIME_CONTRACT.md
-docs/phase6/MODEL_MANIFEST_SPEC.md
-docs/phase6/MODEL_LIFECYCLE_SPEC.md
-docs/phase6/HARDWARE_PROFILE_SPEC.md
-docs/phase6/TEST_RUNTIME_STRATEGY.md
-docs/phase6/WINDOWS_DESKTOP_SHELL_SPEC.md
-docs/phase6/BRANDING_ASSET_SPEC.md
-docs/phase6/AUDIO_ASSET_PACKAGING_SPEC.md
-docs/phase6/WINDOWS_INSTALLER_AND_UPDATE_SPEC.md
-docs/phase6/ANDROID_READINESS_SPEC.md
-docs/phase6/RELEASE_PIPELINE_SPEC.md
-docs/phase6/HARDWARE_COMPATIBILITY_MATRIX.md
-```
+- **Gate 1 (Abilitante per Fase 6.1a – 6.4)**: Richiede l'approvazione del blocco di specifiche architetturali del runtime (già approvate nel gate della Fase 6.0):
+  - `docs/phase6/CROSS_PLATFORM_RUNTIME_ADR.md`
+  - `docs/phase6/INFERENCE_RUNTIME_CONTRACT.md`
+  - `docs/phase6/MODEL_MANIFEST_SPEC.md`
+  - `docs/phase6/MODEL_LIFECYCLE_SPEC.md`
+  - `docs/phase6/HARDWARE_PROFILE_SPEC.md`
+  - `docs/phase6/TEST_RUNTIME_STRATEGY.md`
+- **Gate 2 (Abilitante progressivamente per Fase 6.5 – 6.9)**: Le specifiche relative a desktop shell, branding, audio packaging, installer, release pipeline, Android ed hardware matrix devono essere approvate prima dell'avvio delle rispettive sottofasi:
+  - `docs/phase6/WINDOWS_DESKTOP_SHELL_SPEC.md`
+  - `docs/phase6/BRANDING_ASSET_SPEC.md`
+  - `docs/phase6/AUDIO_ASSET_PACKAGING_SPEC.md`
+  - `docs/phase6/WINDOWS_INSTALLER_AND_UPDATE_SPEC.md`
+  - `docs/phase6/RELEASE_PIPELINE_SPEC.md`
+  - `docs/phase6/ANDROID_READINESS_SPEC.md`
+  - `docs/phase6/HARDWARE_COMPATIBILITY_MATRIX.md`
 
-Decisioni obbligatorie:
+#### 6.1 Runtime-Neutral Contracts & Code Hygiene Refactoring
 
-- boundary tra core, runtime e piattaforma;
-- sidecar gestito su Windows e runtime nativo in-process su Android;
-- logical model ID e schema manifest;
-- policy di residenza dei modelli;
-- directory, aggiornamento e rollback;
-- test senza download automatici;
-- modalità finestra, fullscreen e persistenza desktop;
-- titolo, metadati e asset di branding ufficiali;
-- lifecycle dei WAV definitivi e import da `%APPDATA%\aura\audio\`;
-- installer, repair, uninstall e release channel.
+##### 6.1a Introduzione dei Contratti Astratti & Offline Test Boundary
+- Creare `InferenceRuntime` e tutti i tipi immutabili richiesti dal contratto normativo (`RuntimeState`, `RuntimeCapabilities`, `RuntimeHealth`, `RuntimeEvent`, `RuntimeInitializationRequest`, `ModelLoadRequest`, `TextGenerationRequest`, `StructuredGenerationRequest`, relativi risultati, `GenerationRequestId`, `ModelHandle`, `RuntimeFailure`).
+- Implementare `MockInferenceRuntime` e `RuleBasedInferenceRuntime` per validare i contratti condivisi nei test.
+- Spostare il test live LM Studio fuori dalla suite di test standard (`test/agent_runtime_test.dart`).
+- Garantire che `dart test` e `flutter test` siano completamente offline e deterministici (senza chiamate HTTP, avvio di processi o caricamento di modelli reali).
+- Exit criteria: `MockInferenceRuntime` e `RuleBasedInferenceRuntime` passano i contract test; tutti i test esistenti restano verdi; il comportamento del `GameController` non cambia; la suite standard `dart test` e `flutter test` è completamente offline.
 
-#### 6.1 Runtime-Neutral Contracts
+##### 6.1b Estrazione delle Policy di Post-Processing (Code Hygiene)
+- Estrarre la pipeline a 6 strategie di pulizia da `LocalApiInferenceBridge` nel componente dedicato `ActorOutputSanitizer`.
+- Estrarre `ReasoningContentPolicy`, `CharacterSetGuard` (rilevamento CJK) e `DuplicateResponseGuard`.
+- Aggiungere unit test dedicati ed isolati per ciascun sanitizer/guard.
 
-Obiettivi:
+##### 6.1c Implementazione di ExternalOpenAiRuntime & RuntimeInferenceBridge
+- Wrappare la comunicazione HTTP con LM Studio all'interno di `ExternalOpenAiRuntime`.
+- Creare `RuntimeInferenceBridge` che adatta `InferenceRuntime` alla vecchia interfaccia `InferenceBridge`.
+- Mantenere verdi tutti i test esistenti e la giocabilità attuale con LM Studio senza breaking changes.
 
-- introdurre `InferenceRuntime`, `RuntimeFactory`, `ModelStore`, `ArtifactDownloader` e `HardwareProbe`;
-- normalizzare lifecycle, health, cancellazione ed errori;
-- mantenere gli agenti indipendenti da HTTP/FFI/JNI;
-- aggiungere contract test condivisi.
+#### 6.2 Composition Root & Windows Managed Sidecar
 
-Exit criteria:
+##### 6.2a Spostamento del Composition Root
+- Rimuovere la creazione diretta di `LocalApiInferenceBridge` da `main.dart`, `bin/aura_cli.dart` e `bin/run_simulation.dart`.
+- Introdurre `PlatformServices.bootstrap()` e `RuntimeFactory`.
+- Iniettare il runtime bridge nei servizi e controller applicativi appropriati (`GameControllerNotifier`, `PlatformServices`).
+- `BootMenuScreen` consuma esclusivamente lo stato ed i comandi esposti dal controller di bootstrap/setup, senza dipendere direttamente da `InferenceRuntime` o dall'interfaccia del bridge.
+- `WindowModeController` e `AudioAssetResolver` rimangono nell'app layer (`app/lib/src/`).
+- **Regola di isolamento**: `GameController` e `aura_core` restano puri, deterministici e totalmente platform-neutral, privi di dipendenze da finestre, filesystem, audio o librerie platform.
 
-```text
-- nessun import platform-specific in aura_core;
-- Mock e RuleBased implementano i nuovi contratti;
-- agenti e GameController non cambiano comportamento;
-- test esistenti restano verdi.
-```
+##### 6.2b Implementazione di ManagedLlamaServerRuntime (Windows Sidecar)
+- Creare `ManagedLlamaServerRuntime` in `app/lib/src/platform/windows/`.
+- Gestire l'avvio del processo, l'allocazione dinamica delle porte loopback, l'health check con timeout ed il crash recovery di `llama-server.exe`.
+- Configurare il bootstrap per selezionare `ManagedLlamaServerRuntime` come default produttivo per sistemi Windows.
 
-#### 6.2 Dependency Injection & Bootstrap Refactor
+#### 6.3 Model Provisioning Foundation & Local Physical Lifecycle
 
-Obiettivi:
+Stato: **completata (baseline commit `72ca550021d6aceda98eb999f35b3407bce75383`)**.
 
-- rimuovere l'istanza diretta di `LocalApiInferenceBridge` da `main.dart`;
-- introdurre `PlatformServices.bootstrap()`;
-- selezionare runtime e piano modelli via configurazione/capability;
-- mantenere `ExternalOpenAiRuntime` per LM Studio solo in sviluppo;
-- iniettare anche `WindowModeController`, `AudioAssetResolver` e storage di preferenze senza accoppiare la UI a Windows.
+Obiettivi e Deliverable Consolidati:
 
-#### 6.3 Windows Managed llama.cpp Runtime
+- **Dominio e Catalogo Bootstrap Statico:** Dichiarato `CatalogManifest.initialDefault()` con hash e dimensioni `bootstrapDeclared`.
+- **Modelli Predefiniti:** Actor predefinito `gemma-4-12b-it-qat-q4_0`, Evaluator predefinito variante Ministral configurata.
+- **Persistence & Filesystem:** Astrazione `LocalProvisioningFileSystem` per lo store dinamico in `%LOCALAPPDATA%\AURA\models` e la gestione atomica dei file/directory tramite `ProvisioningPathResolver`.
+- **Acquisizione e Ingestione Locale:** Supportata l'importazione ed ingestione fisica di artefatti GGUF locali tramite `ArtifactIngestionEngine` e `AtomicArtifactInstaller` con validazione SHA-256 e directory staging `.installing-*`.
+- **Registro ed Attivazione Role-Aware:** Registrazione atomica tramite `JsonInstallationRecordRepository` (`installation_record.json`) e gestione separata dello stato attivo via `JsonActivationStateRepository` (`active_state.json`) per Actor ed Evaluator.
+- **Resolver, Bootstrap, Fallback & CLI:** `ProvisioningCoordinator`, `RuntimeResolver`, composition root bootstrap, fallback rule-based offline ed entry point CLI in `bin/aura_provisioning.dart` e `bin/aura_cli.dart`.
 
-Obiettivi:
+#### 6.4 Model Acquisition, Download Engine & Lifecycle Automation (Tranche 6.4a–6.4f)
 
-- distribuire una build fissata di `llama-server`;
-- scegliere backend CPU/CUDA/Vulkan;
-- avviare e monitorare il sidecar;
-- implementare readiness, health, shutdown e crash recovery;
-- caricare GGUF locali con parametri derivati dal profilo hardware;
-- benchmarkare due modelli residenti, caricamento sequenziale e modello condiviso.
+Stato: **completata e consolidata**.  
+Riferimento normativo: [docs/phase6/PHASE_6_4_ACQUISITION_AND_LIFECYCLE_SPEC.md](docs/phase6/PHASE_6_4_ACQUISITION_AND_LIFECYCLE_SPEC.md)
 
-La scelta FFI viene rinviata: può essere riaperta solo se profiling e stabilità dimostrano un beneficio concreto rispetto al sidecar.
+Scopo: Estendere il motore di provisioning locale con l'acquisizione remota dei cataloghi firmati, il download HTTPS resiliente con resume Range, la verifica crittografica prima dell'installazione, gli aggiornamenti side-by-side ed il rollback atomico a `last-known-good`.
 
-#### 6.4 Model Manager, Manifest & Download
+Tranche implementative sequenziali:
 
-Obiettivi:
+##### 6.4a — Catalog Acquisition Domain & Trust Model
+- Definizione dei contratti, della canonicalizzazione RFC 8785 (JCS) di `signedPayload` e del trust model in assenza di networking reale.
+- Algoritmo normativo: `ed25519-v1` (Ed25519 per RFC 8032 con 64 byte di firma e 32 byte di chiave pubblica).
+- Tripartizione delle identità: Content Identity `(sizeBytes, sha256)`, Artifact Identity `(artifactId, version, buildId, contentIdentity)` e Catalog Declaration Identity `(catalogId, catalogRevision, artifactIdentity)`.
+- Protezione crittografica avanzata: `signatureAlgorithm` e `keyId` integrati direttamente in `signedPayload` e protetti da firma JCS.
+- Introduzione di `CatalogSource`, `CatalogEnvelope`, `CatalogTrustLevel` (`bootstrapDeclared`, `signatureVerified`, `locallyImported`, `developmentUnsigned`), `CatalogSignatureVerifier`, `CatalogValidationService` e `CatalogSelectionPolicy`.
+- Divieto assoluto di revisioni mobili (`main`, `latest`).
 
-- logical model ID per Evaluator e Actor;
-- manifest multipiattaforma con revisione e SHA-256;
-- download da Hugging Face senza dipendenza Python;
-- resume, retry, cancel, import e modalità offline;
-- cache persistente separata dall'app;
-- aggiornamento e rollback dei modelli;
-- wizard di selezione del profilo hardware.
+##### 6.4b — Catalog Providers, Signed Cache & Refresh
+- Catena dei provider: `bundled bootstrap` $\rightarrow$ `cached verified` $\rightarrow$ `remote fetch` $\rightarrow$ `signature verification` $\rightarrow$ `semantic validation` $\rightarrow$ `atomic cache write` $\rightarrow$ `effective catalog selection`.
+- Supporto offline, protezione anti-downgrade basata su namespace `catalogId` e scrittura atomica della cache in `%LOCALAPPDATA%\AURA\cache\catalog\`. Fallback finale al catalogo bootstrap statico.
 
-Il primo manifest produttivo deve includere almeno:
+##### 6.4c — Download Engine, Resume & Staging
+- Motore di download HTTPS streaming per grandi file `.part` in `%LOCALAPPDATA%\AURA\staging\`.
+- Policy di resume rigorosa basata su strong ETag: Range resume su status 206 e strong ETag immutato; recupero su HTTP 416 se la dimensione locale equivale a `expectedSizeBytes`; reset e troncamento a byte 0 altrimenti.
+- Checkpoint persistenti JSON, retry exponential backoff, cancellation token e pre-allocazione dello spazio su disco.
+- Regola di confine: $\text{download completed} \neq \text{artifact verified} \neq \text{artifact installed}$. La tranche termina con un file `StagingArtifact` non ancora fidato.
 
-```text
-aura.evaluator.primary → variante Ministral GGUF fissata
-aura.actor.primary     → variante Actor GGUF fissata
-```
+##### 6.4d — Verification, Import & Provisioning Integration
+- Integrazione dell'output di staging e degli import locali via `ModelProvisioningService` con `ArtifactIngestionEngine`, `ProvisioningPathResolver` ed `InstallationRecordRepository`.
+- Destinazione target allocata da `ProvisioningPathResolver`: `%LOCALAPPDATA%\AURA\models\<artifactId>\<version>_<buildId>\`.
+- Calcolo streaming SHA-256 e verifica dimensione. Generazione dell'`InstallationRecord` in `installation_record.json` con provenance completa camelCase.
+- Estensione del coordinator: introduzione del metodo `ProvisioningCoordinator.registerVerifiedArtifact(...)`. L'attivazione rimane un'operazione esplicita separata via `ProvisioningCoordinator.activateInstallation(...)`.
+
+##### 6.4e — Model Lifecycle: Update, Repair & Rollback
+- Policy di update side-by-side: `download nuova build` $\rightarrow$ `verify` $\rightarrow$ `side-by-side install in <version>_<buildId>` $\rightarrow$ `health check` $\rightarrow$ `activate` $\rightarrow$ `previous active diventa last-known-good` $\rightarrow$ `deferred cleanup`.
+- Divieto di overwrite in-place. `ArtifactRepairService` per il ripristino di installazioni danneggiate. `ArtifactRollbackService` per il ripristino istantaneo al `last-known-good` per ruolo. `RetentionPolicy` protegge le versioni attive e `last-known-good`.
+
+##### 6.4f — Application Composition, Runtime Dependency & Model Configuration
+
+Deliverables:
+
+- Windows composition root for offline inference services;
+- `LlamaServerDependencyService` for detection, validation and persisted executable path;
+- safe executable probe with timeout and sanitized output;
+- optional WinGet adapter and official-download/manual-selection fallbacks;
+- `ConfiguredModelReference` with managed and external variants;
+- independent actor/evaluator bindings;
+- external directory scan and direct GGUF selection;
+- informed-consent persistence for external unmanaged models;
+- shared `ModelConfigurationService` used by installer, settings and CLI;
+- `LocalInferencePreflightService`;
+- installer/first-run facade;
+- post-install `Runtime e modelli` settings facade;
+- CLI commands for runtime detect/validate/configure and model bind/unbind/list;
+- tests that remain network-free and model-free by default.
+
+Out of scope:
+
+- treating `llama-server` as a catalog artifact;
+- automatic runtime update, repair, rollback or purge;
+- deletion or modification of external user GGUF files;
+- automatic lifecycle management of external models;
+- recursive disk-wide model discovery;
+- Android runtime installation.
+
+Per la specifica implementativa completa della Fase 6.4f, vedere
+[`docs/phase6/PHASE_6_4F_RUNTIME_MODEL_CONFIGURATION.md`](docs/phase6/PHASE_6_4F_RUNTIME_MODEL_CONFIGURATION.md).
 
 #### 6.5 Deterministic and Real-Model Test Runtime
 
@@ -4050,6 +4264,22 @@ Obiettivi:
 - conservazione separata di modelli, audio, replay e configurazione;
 - uninstall selettivo.
 
+The installer or first-run setup must:
+
+- detect an existing `llama-server` configuration;
+- allow manual executable selection;
+- optionally invoke a supported package manager;
+- open the official download page as fallback;
+- allow deferred runtime configuration;
+- list managed models;
+- scan a user-selected model directory;
+- allow explicit actor/evaluator file selection;
+- allow the same model for both roles;
+- request informed consent before saving external unmanaged bindings;
+- preserve all selections during repair and upgrade.
+
+All runtime and model choices remain editable from `Settings → Runtime e modelli`. The settings UI, installer/first-run and CLI must use the same application services, validators and persistence repositories.
+
 Layout consigliato:
 
 ```text
@@ -4063,7 +4293,17 @@ Layout consigliato:
 
 Il flusso di upgrade deve usare staging, validazione, switch atomico e rollback. Prima di sostituire un WAV gestito modificato, crea un backup e registra la decisione nel log dell'installer.
 
-#### 6.9 GitHub Actions & Release Pipeline
+#### 6.9 GitHub Actions & Release Pipeline (Pubblicazione e Firma Cataloghi)
+
+Stato: **completata e validata**.  
+Riferimenti normativi: [docs/phase6/RELEASE_PIPELINE_SPEC.md](docs/phase6/RELEASE_PIPELINE_SPEC.md) e [docs/RELEASE_PROCESS.md](docs/RELEASE_PROCESS.md).
+
+Deliverable consolidati:
+- Workflow CI ordinario (`.github/workflows/ci.yml`): convalida strict format, `dart analyze`, `flutter analyze`, test offline e build Flutter Release su PR e push `main`.
+- Pipeline di Release (`.github/workflows/release.yml`): trigger manuale `workflow_dispatch` o test pre-merge via tag `phase6-release-test-*`, compilazione installer Inno Setup, bundle portable ZIP, generazione SBOM SPDX 2.3 JSON (`tool/generate_sbom.dart`), calcolo checksum SHA-256 e pubblicazione di **Draft Releases** per il collaudo manuale fail-closed.
+- Firma crittografica Ed25519 (RFC 8032) con canonicalizzazione RFC 8785 (JCS) implementata in pure Dart (`tool/catalog/sign_catalog.dart`).
+- Strumento di verifica asset scaricati `tool/verify_release_assets.ps1` (PE header, RIFF header, integrità ZIP/EXE e firma del catalogo).
+- Procedura di rollback/cleanup rapido con `.github/workflows/cleanup-draft-release.yml` e skill operativa `.agents/skills/aura-release-orchestrator/SKILL.md`.
 
 Workflow PR:
 
@@ -4093,7 +4333,7 @@ SBOM
 THIRD_PARTY_NOTICES.txt
 ```
 
-I modelli restano su Hugging Face o altra sorgente dichiarata dal manifest e non vengono allegati obbligatoriamente alla release dell'applicazione. I WAV definitivi sono invece inclusi nell'installer/portable oppure distribuiti come audio pack versionato esplicitamente referenziato dalla release.
+La Fase 6.9 possiede l'infrastruttura di firma e pubblicazione dei cataloghi remoti (`model-manifest.json` firmati) ed i segreti di release. La Fase 6.4 consuma e verifica tali cataloghi firmati sul client.
 
 Canali previsti:
 
@@ -4103,28 +4343,52 @@ beta
 dev
 ```
 
-#### 6.10 Windows Production Hardening
+#### 6.10 Windows Production Hardening & Multi-Hardware Validation
 
-Obiettivi:
+Stato: **sviluppo implementativo e hardening completati; collaudo multi-macchina completato (2026-12-10)**.  
+Riferimento normativo: [docs/phase6/HARDWARE_COMPATIBILITY_MATRIX.md](docs/phase6/HARDWARE_COMPATIBILITY_MATRIX.md).
 
-- test su macchina Windows pulita;
-- benchmark CPU/CUDA/Vulkan;
-- test proxy/offline/spazio insufficiente;
-- interruzione download e resume;
-- crash e processi orfani;
-- upgrade/rollback;
-- compatibilità runtime/modello;
-- installazione, migrazione, repair e uninstall dell'audio pack;
-- verifica checksum e comportamento con WAV mancanti/corrotti;
-- test fullscreen, multi-monitor, restore off-screen e cambio DPI;
-- test focus loss, audio pause/resume e persistenza preferenze;
-- tempi di primo avvio e primo turno;
-- documentazione diagnostica e support bundle.
+Deliverable consolidati ed evidenze di produzione:
+- **Accelerazione Hardware NVIDIA CUDA RTX**: Iniezione nel `PATH` delle librerie vendor della variante, eseguita dal supervisor dei processi (`LlamaServerProcessSupervisor`), con oltre 190 tok/s in prompt evaluation. *Correzione 2026-11-19:* fino a questa data le librerie CUDA (`cudart64_12.dll`, cuBLAS) non erano incluse nel pacchetto e venivano prese da LM Studio o dal CUDA Toolkit della macchina; ora provengono dal pacchetto ufficiale llama.cpp `cudart-llama-bin-win-cuda-12.4-x64.zip` fissato per SHA-256 e i runtime inclusi non usano più librerie di sistema.
+- **Fail-Closed Hardware Probing per Runtime Bundled**: Convalida dell'accelerazione hardware demandata unicamente all'esecuzione con esito positivo di `--list-devices`. In caso di errore di esecuzione o assenza di GPU fisiche rilevate, il runtime viene forzato a `RuntimeAcceleration.cpu` evitando falsi positivi GPU su macchine prive di hardware dedicato.
+- **CPU Thread Budgeting Deterministico**: Implementazione della policy a tre scaglioni (`computeExecutionBudget`) per proteggere il thread principale dell'UI Flutter e la macchina a stati audio anche su sistemi a basso numero di core o in scenari CPU-only.
+- **De-stuttering I/O tramite Isolate**: Calcolo dell'hash SHA-256 dei modelli e digest GGUF eseguiti in Isolate Dart separati per eliminare micro-stuttering del frame rate durante il caricamento.
+- **Sincronizzazione Multi-Preferenza Audio/Grafica**: Master toggle audio (`audio_enabled`) unificato con sincronizzazione coerente di BGM ed SFX, badge di stato `[MUTED]`, ducking volumetrico centralizzato (`AudioSceneMachine`) e verifica combinata di tutte le preferenze utente (`AppSettings` + `WindowPreferences`).
+- **Risoluzione Percorsi di Produzione**: Dichiarazione esplicita della root di bundle desktop, separazione atomica tra `appDataPath` (configurazioni/sessioni) e `appManagedRoot` (store modelli/runtimes), e inizializzazione single-pass dei service provider.
+- **Collaudo Esteso Multi-Hardware**: Collaudo multi-hardware e smoke test della `0.6.13-rc.1` dichiarati completati dall'utente il 2026-12-10: **la Fase 6 è chiusa**.
+
+#### Fase 6.11 — Cross-Platform Playtest & Dataset Readiness
+
+Prima dell'apertura della Fase 7 (Android Edge Client), la Fase 6 viene estesa con una sottofase sperimentale macOS Apple Silicon articolata in 5 step controllati (6.11.1 – 6.11.5) e finalizzata a:
+- **Sanificazione delle assunzioni Windows/POSIX**: disaccoppiamento della semantica di piattaforma dall'host (`PlatformContext` / command runner iniettabile) in `ProvisioningPathResolver` e `ProcessOwnershipRegistry`. La semantica POSIX modellata viene coperta deterministicamente dalla suite unit/contract eseguita sul runner Windows, mentre la correttezza dell'integrazione nativa POSIX/Darwin viene verificata sul runner macOS nella Fase 6.11.4;
+- **Provenance dei replay per i futuri dataset LoRA (Fase 8)**: tracciamento a due livelli (`SessionProvenanceMetadata` + `TurnGenerationProvenance`) con modelli Attore ed Evaluator separati (SHA-256, quantizzazioni e context size distinti) e parsing fail-closed su `DatasetSource.unknown`;
+- **Astrazione della shell Flutter**: isolamento di `DesktopWindowController` per finestre macOS desktop;
+- **Build e verifiche tramite CI secondaria**: workflow GitHub Actions su runner `macos-14` (Apple Silicon ARM64) on-demand e packaging inizialmente limitato alle Release Candidate. Dal 2026-12-10, per decisione dell'utente, l'asset macOS è allegato anche alle release ufficiali, sempre come sperimentale: il progetto è una demo non commerciale;
+- **Playtest controllato su hardware Apple Silicon**: raccolta di sessioni reali certificate con livello di evidenza `PLAYTEST_VERIFIED`.
+
+> [!IMPORTANT]
+> **Development and Verification Authority:**  
+> Lo sviluppo della Fase 6.11 continua prevalentemente sulla workstation Windows. **L'esito autorevole delle suite automatiche è quello prodotto dai workflow GitHub Actions.**  
+> - **Windows runner (`windows-latest`):** costituisce il **gate primario di regressione**;  
+> - **macOS runner (`macos-14`):** può essere utilizzato nella Fase 6.11.3 esclusivamente come strumento di scaffolding/toolchain per generare `app/macos/` (non costituisce un gate di verifica della sottofase); viene introdotto come **gate secondario di compatibilità cross-platform** a partire dalla Fase 6.11.4;  
+> - **Hardware Apple Silicon fisico:** è richiesto soltanto per la **qualification manuale finale** della Fase 6.11.5 (`EXPERIMENTAL / PLAYTEST TARGET`).
+> 
+> Specifica esecutiva completa: [`docs/phase6/PHASE_6_11_CROSS_PLATFORM_PLAYTEST_AND_DATASET_SPEC.md`](docs/phase6/PHASE_6_11_CROSS_PLATFORM_PLAYTEST_AND_DATASET_SPEC.md).
 
 #### Exit Criteria Fase 6
 
 ```text
 - A.U.R.A. funziona su Windows senza LM Studio installato.
+- llama-server can be detected, manually selected, validated and persisted.
+- missing runtime produces guided setup rather than an opaque startup failure.
+- actor and evaluator can independently use managed or external models.
+- the same model can be assigned to both roles.
+- external-model trust checks can be bypassed only after informed consent.
+- external files are never modified or deleted by A.U.R.A.
+- configuration is available in both setup and post-install settings.
+- installer/settings/CLI share the same services and persistence.
+- startup preflight reports typed runtime/model errors.
+- ordinary CI requires neither llama-server nor production GGUF files.
 - Il runtime è avviato e terminato dall'app.
 - Modelli e runtime sono verificati tramite manifest/checksum.
 - L'icona ufficiale è visibile in eseguibile, finestra, taskbar, installer e collegamenti.
@@ -4298,6 +4562,8 @@ Obiettivi:
 - QA e playtest di massa;
 - telemetria opt-in e rating;
 - build release pubblica Windows e Android secondo readiness.
+
+> **Voce sintetica delle identità:** spike concluso con esito positivo; piano in quattro tranche (V1–V4) con opzione on/off e sincronizzazione del testo frase per frase, approvato il 2026-11-26. Vedi l'[analisi e il piano](docs/TTS_VOICE_FEASIBILITY.md#12-piano-di-implementazione).
 
 ### Fase 10 — Pipeline di Fine-Tuning Continuo (Post-Rilascio)
 

@@ -27,6 +27,7 @@ share/python-wheels/
 #  Usually these files are written by a python script from a template
 #  before PyInstaller builds the exe, so they can be added to git
 *.manifest
+!app/windows/runner/runner.exe.manifest
 *.spec
 
 # Installer logs
@@ -150,6 +151,9 @@ cython_debug/
 .pub-cache/
 .pub/
 /build/
+/release/
+/runtime/bin/
+/runtime/acquisition-metadata.json
 
 # Windows OS metadata
 Thumbs.db
@@ -167,3 +171,12 @@ desktop.ini
 # Telemetry and replay dataset folders
 /spike/
 /scratch/
+
+# Catalog Tooling & Local Secrets
+.local/catalog-keys/
+# File della voce per lo sviluppo (modello, voce, ONNX Runtime): mai versionati
+.local/speech/
+build/catalog/
+tool/catalog/.venv/
+tool/catalog/__pycache__/
+

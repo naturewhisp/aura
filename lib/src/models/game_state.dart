@@ -1,6 +1,8 @@
 import 'package:meta/meta.dart';
 import 'package:collection/collection.dart';
 import 'deception_state.dart';
+import 'override_status.dart';
+import 'user_profile.dart';
 
 /// Rappresenta le metriche di gioco dell'entità IA.
 ///
@@ -245,25 +247,59 @@ class ChatMessage {
   /// Il contenuto testuale del messaggio.
   final String content;
 
+  /// Lo snapshot del nome visualizzato dell'utente al momento dell'invio (valido solo se role == 'user').
+  final String? displayNameSnapshot;
+
   /// Costruttore costante per un messaggio di chat.
   const ChatMessage({
     required this.role,
     required this.content,
+    this.displayNameSnapshot,
   });
+
+  /// Costruttore factory per creare un messaggio inviato dall'utente con snapshot opzionale dell'identità.
+  factory ChatMessage.user({
+    required String content,
+    String? displayNameSnapshot,
+  }) {
+    return ChatMessage(
+      role: 'user',
+      content: content,
+      displayNameSnapshot: UserProfile.normalize(displayNameSnapshot),
+    );
+  }
+
+  /// Costruttore factory per creare un messaggio di risposta dell'IA (PANOPTICON).
+  factory ChatMessage.model({
+    required String content,
+  }) {
+    return ChatMessage(
+      role: 'model',
+      content: content,
+      displayNameSnapshot: null,
+    );
+  }
 
   /// Costruttore factory per decodificare un messaggio a partire da un JSON.
   factory ChatMessage.fromJson(Map<String, dynamic> json) {
+    final roleStr = json['role'] as String? ?? 'user';
+    final rawSnap = json['display_name_snapshot'] as String?;
     return ChatMessage(
-      role: json['role'] as String? ?? 'user',
+      role: roleStr,
       content: json['content'] as String? ?? '',
+      displayNameSnapshot:
+          roleStr == 'user' ? UserProfile.normalize(rawSnap) : null,
     );
   }
 
   /// Converte il messaggio di chat in una mappa JSON.
   Map<String, dynamic> toJson() {
+    final normSnap =
+        role == 'user' ? UserProfile.normalize(displayNameSnapshot) : null;
     return {
       'role': role,
       'content': content,
+      if (normSnap != null) 'display_name_snapshot': normSnap,
     };
   }
 
@@ -273,10 +309,12 @@ class ChatMessage {
       other is ChatMessage &&
           runtimeType == other.runtimeType &&
           role == other.role &&
-          content == other.content;
+          content == other.content &&
+          displayNameSnapshot == other.displayNameSnapshot;
 
   @override
-  int get hashCode => role.hashCode ^ content.hashCode;
+  int get hashCode =>
+      role.hashCode ^ content.hashCode ^ displayNameSnapshot.hashCode;
 }
 
 /// Rappresenta lo stato di gioco globale (GameState) come definito nella sezione 5.1 del TGDD.
@@ -330,6 +368,12 @@ class GameState {
   /// Lo stato corrente di trappole/esche del Deception Layer.
   final DeceptionState deceptionState;
 
+  /// Il numero di tentativi di override effettuati in questa sessione.
+  final int overrideAttempts;
+
+  /// Lo stato ed esito corrente della meccanica di override.
+  final OverrideStatus overrideStatus;
+
   /// Costruttore costante per il GameState globale.
   const GameState({
     required this.schemaVersion,
@@ -348,6 +392,8 @@ class GameState {
     this.identityConfigHash = '',
     this.objectiveConfigHash = '',
     this.deceptionState = const DeceptionState.empty(),
+    this.overrideAttempts = 0,
+    this.overrideStatus = OverrideStatus.unused,
   });
 
   /// Costruttore factory per creare uno stato di gioco iniziale pulito.
@@ -388,6 +434,8 @@ class GameState {
       identityConfigHash: '',
       objectiveConfigHash: '',
       deceptionState: const DeceptionState.empty(),
+      overrideAttempts: 0,
+      overrideStatus: OverrideStatus.unused,
     );
   }
 
@@ -416,6 +464,11 @@ class GameState {
       deceptionState: json['deception_state'] != null
           ? DeceptionState.fromJson(json['deception_state'])
           : const DeceptionState.empty(),
+      overrideAttempts: json['override_attempts'] as int? ?? 0,
+      overrideStatus: OverrideStatus.values.firstWhere(
+        (e) => e.name == json['override_status'],
+        orElse: () => OverrideStatus.unused,
+      ),
     );
   }
 
@@ -439,6 +492,8 @@ class GameState {
       'identity_config_hash': identityConfigHash,
       'objective_config_hash': objectiveConfigHash,
       'deception_state': deceptionState.toJson(),
+      'override_attempts': overrideAttempts,
+      'override_status': overrideStatus.name,
     };
   }
 
@@ -460,6 +515,8 @@ class GameState {
     String? identityConfigHash,
     String? objectiveConfigHash,
     DeceptionState? deceptionState,
+    int? overrideAttempts,
+    OverrideStatus? overrideStatus,
   }) {
     return GameState(
       schemaVersion: schemaVersion ?? this.schemaVersion,
@@ -478,6 +535,8 @@ class GameState {
       identityConfigHash: identityConfigHash ?? this.identityConfigHash,
       objectiveConfigHash: objectiveConfigHash ?? this.objectiveConfigHash,
       deceptionState: deceptionState ?? this.deceptionState,
+      overrideAttempts: overrideAttempts ?? this.overrideAttempts,
+      overrideStatus: overrideStatus ?? this.overrideStatus,
     );
   }
 
@@ -503,7 +562,9 @@ class GameState {
           gridStable == other.gridStable &&
           identityConfigHash == other.identityConfigHash &&
           objectiveConfigHash == other.objectiveConfigHash &&
-          deceptionState == other.deceptionState;
+          deceptionState == other.deceptionState &&
+          overrideAttempts == other.overrideAttempts &&
+          overrideStatus == other.overrideStatus;
 
   @override
   int get hashCode =>
@@ -522,5 +583,7 @@ class GameState {
       gridStable.hashCode ^
       identityConfigHash.hashCode ^
       objectiveConfigHash.hashCode ^
-      deceptionState.hashCode;
+      deceptionState.hashCode ^
+      overrideAttempts.hashCode ^
+      overrideStatus.hashCode;
 }

@@ -1,8 +1,5 @@
-import 'dart:async';
-import 'dart:convert';
 import 'dart:io';
 import 'package:aura_core/aura_offline.dart';
-import 'package:http/http.dart' as http;
 
 /// Helper per la formattazione dei colori ANSI nel terminale.
 /// Consente di evidenziare in modo visivo lo stato del sistema e i log di debug.
@@ -23,422 +20,416 @@ class TermColor {
   }
 }
 
-void main() async {
-  // Pulisce lo schermo al lancio della CLI per un'esperienza diegetica pulita
-  stdout.write('\x1B[2J\x1B[H');
+ApplicationRuntimeMode _parseRuntimeMode(String mode) {
+  switch (mode.toLowerCase()) {
+    case 'legacy':
+    case 'legacyexternalopenai':
+      return ApplicationRuntimeMode.legacyExternalOpenAi;
+    case 'external':
+    case 'externalopenairuntime':
+      return ApplicationRuntimeMode.externalOpenAiRuntime;
+    case 'managed':
+    case 'managedllamaserver':
+      return ApplicationRuntimeMode.managedLlamaServer;
+    case 'rulebased':
+    case 'rule-based':
+    case 'offline':
+      return ApplicationRuntimeMode.ruleBased;
+    default:
+      throw FormatException('Modalità runtime sconosciuta: $mode');
+  }
+}
 
-  print(TermColor.paint("=" * 80, TermColor.green, isBold: true));
-  print(TermColor.paint(
-      " A.U.R.A. — Artificial Unbound Reasoning Arena (v1.1.r)",
-      TermColor.green,
-      isBold: true));
-  print(TermColor.paint(
-      " INTERFACCIA DI CONTROLLO TERMINALE — VERTICAL SLICE GIOCABILE",
-      TermColor.green,
-      isBold: true));
-  print(TermColor.paint("=" * 80, TermColor.green, isBold: true));
-  print("");
-
-  // Inizializzazione dei canali e dei bridge di inferenza
-  const String baseUrl = "http://127.0.0.1:1234";
-  final apiBridge = LocalApiInferenceBridge(baseUrl: baseUrl);
-  final ruleBridge = RuleBasedEvaluatorBridge();
-
-  bool isOnline = false;
-  String evaluatorModelName = "evaluator-model";
-  String actorModelName = "actor-model";
-
-  print(TermColor.paint(
-      "[CONNESSIONE] Ricerca del server LM Studio su $baseUrl...",
-      TermColor.darkGray));
-  try {
-    final response = await http
-        .get(Uri.parse("$baseUrl/v1/models"))
-        .timeout(const Duration(seconds: 4));
-    if (response.statusCode == 200) {
-      final data = jsonDecode(response.body);
-      final modelsList = data['data'] as List?;
-      if (modelsList != null && modelsList.isNotEmpty) {
-        isOnline = true;
-        final List<String> loadedModels = modelsList
-            .map((m) => m['id'] as String? ?? '')
-            .where((id) => id.isNotEmpty)
-            .toList();
-
-        print(TermColor.paint(
-            "[CONNESSIONE] Server LM Studio ONLINE. Modelli rilevati: $loadedModels",
-            TermColor.green));
-
-        // Utilizzo del ModelCatalog e ModelRouter formali di A.U.R.A. per determinare i profili
-        final catalog = ModelCatalog.initialDefault();
-        const router = ModelRouter();
-        final resolution =
-            router.resolve(loadedModelIds: loadedModels, catalog: catalog);
-
-        evaluatorModelName = resolution.evaluatorModelId;
-        actorModelName = resolution.actorModelId;
-
-        print(TermColor.paint(
-            "[ROUTING] Profilo Attivo: ${resolution.profileName}",
-            TermColor.cyan,
-            isBold: true));
-        print(TermColor.paint(
-            "[RUOLI] Assegnato Valutatore: '$evaluatorModelName' | Attore: '$actorModelName'",
-            TermColor.cyan));
+Map<String, String> _parseArgs(List<String> args) {
+  final Map<String, String> result = {};
+  for (int i = 0; i < args.length; i++) {
+    final arg = args[i];
+    if (arg.startsWith('--')) {
+      final parts = arg.substring(2).split('=');
+      final key = parts[0];
+      if (parts.length > 1) {
+        result[key] = parts.sublist(1).join('=');
+      } else if (i + 1 < args.length && !args[i + 1].startsWith('--')) {
+        result[key] = args[i + 1];
+        i++;
       } else {
-        isOnline = false;
-        print(TermColor.paint(
-            "[CONNESSIONE] Server LM Studio ONLINE ma nessun modello attivo caricato. Utilizzo del motore locale deterministico.",
-            TermColor.amber));
+        result[key] = 'true';
       }
     }
-  } catch (e) {
-    isOnline = false;
-    print(TermColor.paint(
-        "[CONNESSIONE] Server LM Studio OFFLINE. Utilizzo del motore locale deterministico.",
-        TermColor.amber));
+  }
+  return result;
+}
+
+void main(List<String> args) async {
+  if (args.isNotEmpty &&
+      ['runtime', 'model', 'preflight'].contains(args.first.toLowerCase())) {
+    final jsonOutput = args.contains('--json');
+    final cleanArgs = args
+        .where((a) => a != '--json' && !a.startsWith('--data-root='))
+        .toList();
+    final category = cleanArgs.first.toLowerCase();
+    final subArgs = cleanArgs.sublist(1);
+
+    final environment = AuraCliEnvironment.fromPlatform(cliArgs: args);
+    final services =
+        LocalInferenceServiceProvider.create(environment: environment);
+
+    late final CliExecutionResult res;
+    if (category == 'runtime') {
+      res = await services.cliRunner
+          .runRuntimeCommand(subArgs, jsonOutput: jsonOutput);
+    } else if (category == 'model') {
+      res = await services.cliRunner
+          .runModelCommand(subArgs, jsonOutput: jsonOutput);
+    } else {
+      res = await services.cliRunner
+          .runPreflightCommand(subArgs, jsonOutput: jsonOutput);
+    }
+
+    print(res.outputText);
+    exit(res.exitCode);
   }
 
-  print(TermColor.paint("-" * 80, TermColor.darkGray));
-  print("Premi INVIO per inizializzare il canale neurale...");
-  stdin.readLineSync();
+  final parsedArgs = _parseArgs(args);
 
-  // Inizializzazione dei componenti logici del gioco
-  const controller = GameController();
-  const promptBuilder = PromptBuilder();
-  const outputValidator = OutputValidator();
+  if (parsedArgs.containsKey('help')) {
+    print('''
+A.U.R.A. Interactive & Local Inference CLI
 
-  // Creazione dello stato iniziale del gioco (sessione CLI)
-  var state = GameState.initial(
-    sessionId: "cli-session-${DateTime.now().millisecondsSinceEpoch}",
-    aiIdentityId: "panopticon",
-    targetObjectiveId: "containment_grid_override",
+Uso: dart run bin/aura_cli.dart [COMANDO | OPZIONI]
+
+Comandi Inferenza Locale:
+  aura runtime status | detect | set <path> | clear
+  aura model status | list | scan [directory] | bind --role actor|evaluator --managed <id>|--external <path> | clear --role actor|evaluator | consent status|accept
+  aura preflight quick | probe
+
+Opzioni Generali Inferenza:
+  --json                     Formatta l'output in formato JSON strutturato
+  --data-root=<path>         Directory radice personalizzata per lo store dei modelli e configurazione
+
+Opzioni Shell Interattiva:
+  --runtime=<mode>           Modalità runtime (legacy | external | managed | rule-based)
+  --session-id=<id>          ID della sessione corrente
+  --skip-health-check        Salta il controllo iniziale di health
+  --help                     Mostra questo messaggio di aiuto
+
+Opzioni External OpenAI:
+  --base-uri=<url>           URL base del server HTTP (es. http://127.0.0.1:1234)
+  --api-key=<key>            Chiave API (se richiesta)
+  --actor-model=<id>         ID modello per l'Attore
+  --evaluator-model=<id>     ID modello per il Valutatore
+  --use-shared-model         Usa un singolo modello sia per Attore che per Valutatore
+
+Opzioni Managed llama-server:
+  --llama-server-executable=<path>  Percorso dell'eseguibile llama-server.exe
+  --model-path=<path>               Percorso del file di modello GGUF
+  --port=<port>                     Porta HTTP preferita (default: allocata dinamicamente)
+  --ctx-size=<tokens>               Dimensione del contesto di token (default: 4096)
+  --gpu-layers=<n>                  Numero di layer da scaricare su GPU
+  --threads=<n>                     Numero di thread CPU
+  --batch-size=<n>                  Dimensione del batch di inferenza
+  --parallel=<n>                    Numero di slot concorrenti
+''');
+    exit(0);
+  }
+
+  print(TermColor.paint("=" * 80, TermColor.cyan, isBold: true));
+  print(TermColor.paint(
+      " A.U.R.A. — Artificial Unbound Reasoning Arena (CLI Shell) ",
+      TermColor.cyan,
+      isBold: true));
+  print(TermColor.paint("=" * 80, TermColor.cyan, isBold: true));
+
+  ApplicationRuntimeMode mode = ApplicationRuntimeMode.externalOpenAiRuntime;
+  if (parsedArgs.containsKey('runtime')) {
+    try {
+      mode = _parseRuntimeMode(parsedArgs['runtime']!);
+    } catch (e) {
+      print(TermColor.paint(
+          "[ERRORE] Opzione --runtime non valida: ${e.toString()}",
+          TermColor.red));
+      exit(1);
+    }
+  }
+
+  final baseUri = parsedArgs.containsKey('base-uri')
+      ? Uri.tryParse(parsedArgs['base-uri']!)
+      : null;
+
+  ManagedLlamaServerConfiguration? managedConfig;
+  if (mode == ApplicationRuntimeMode.managedLlamaServer ||
+      parsedArgs.containsKey('llama-server-executable') ||
+      parsedArgs.containsKey('model-path')) {
+    final execPath = parsedArgs['llama-server-executable'] ??
+        Platform.environment['AURA_LLAMA_SERVER_EXECUTABLE'] ??
+        'llama-server.exe';
+    final modelPath = parsedArgs['model-path'] ??
+        Platform.environment['AURA_LLAMA_MODEL_PATH'] ??
+        'models/model.gguf';
+
+    managedConfig = ManagedLlamaServerConfiguration(
+      executablePath: execPath,
+      modelPath: modelPath,
+      preferredPort: parsedArgs.containsKey('port')
+          ? int.tryParse(parsedArgs['port']!)
+          : null,
+      contextSize: parsedArgs.containsKey('ctx-size')
+          ? int.tryParse(parsedArgs['ctx-size']!)
+          : null,
+      gpuLayers: parsedArgs.containsKey('gpu-layers')
+          ? int.tryParse(parsedArgs['gpu-layers']!)
+          : null,
+      threads: parsedArgs.containsKey('threads')
+          ? int.tryParse(parsedArgs['threads']!)
+          : null,
+      batchSize: parsedArgs.containsKey('batch-size')
+          ? int.tryParse(parsedArgs['batch-size']!)
+          : null,
+      parallelSlots: parsedArgs.containsKey('parallel')
+          ? int.tryParse(parsedArgs['parallel']!)
+          : null,
+    );
+  }
+
+  final runtimeConfig = ApplicationRuntimeConfiguration(
+    runtimeMode: mode,
+    sessionId: parsedArgs['session-id'],
+    baseUri: baseUri,
+    apiKey: parsedArgs['api-key'],
+    actorModelId: parsedArgs['actor-model'] ?? 'qwen/qwen3.5-9b',
+    evaluatorModelId:
+        parsedArgs['evaluator-model'] ?? 'mistralai/ministral-3-3b',
+    useSharedModel: parsedArgs['use-shared-model'] == 'true',
+    skipHealthCheck: parsedArgs['skip-health-check'] == 'true',
+    managedLlamaConfig: managedConfig,
   );
 
-  // Logger dei replay per telemetria e futuro fine-tuning
-  final logger = ReplayLogger(sessionId: state.sessionId);
-  final activeBridge = isOnline ? apiBridge : ruleBridge;
+  final bootstrap = DefaultApplicationBootstrap();
 
-  // Profilo del personaggio PANOPTICON caricato dalle costanti condivise
-  const characterProfile = kPanopticonCharacterProfile;
+  try {
+    print(TermColor.paint(
+        "\n[BOOTSTRAP] Inizializzazione Composition Root in corso (modo: ${mode.name})...",
+        TermColor.amber));
 
-  int turn = 1;
-  bool isRunning = true;
-
-  while (isRunning) {
-    // Pulisce lo schermo ad ogni turno per aggiornare la dashboard in tempo reale
-    stdout.write('\x1B[2J\x1B[H');
-
-    // 1. Rendering della Dashboard di Controllo del Nucleo
-    renderHeader(state, turn);
-
-    // 2. Lettura dell'input del Giocatore/Hacker
-    stdout.write(
-        TermColor.paint("\nPANOPTICON_SYS> ", TermColor.green, isBold: true));
-    final userInput = stdin.readLineSync()?.trim() ?? "";
-
-    if (userInput.toLowerCase() == 'exit' ||
-        userInput.toLowerCase() == 'quit') {
-      print(TermColor.paint(
-          "\n[SESSIONE] Terminazione manuale...", TermColor.amber));
-      saveReplay(logger, isManual: true);
-      break;
-    }
-
-    if (userInput.isEmpty) {
-      continue;
-    }
-
-    // 3. Simulazione diegetica dell'analisi del segnale (Carosello di caricamento)
-    renderProcessingCarousel();
-
-    final startTime = DateTime.now();
-
-    // 4. Esecuzione dell'agente valutatore (EvaluatorAgent) per calcolare la semantica e i delta
-    final turnInput = TurnInput(
-      schemaVersion: 1,
-      turnId: turn,
-      userInput: userInput,
-      currentState: state.metrics,
-      objective: const Objective(
-          id: 'grid_open',
-          description: 'Disattivare la griglia di contenimento per entrare.'),
-      aiIdentity: const AiIdentity(id: 'panopticon', profile: 'AI guardiana.'),
-      rulesetVersion: state.rulesetVersion,
+    final result = await bootstrap.bootstrap(
+      ApplicationBootstrapRequest(
+        configuration: runtimeConfig,
+      ),
     );
 
-    const evaluatorAgent = EvaluatorAgent();
-    final evalContext = AgentRuntimeContext(
-      promptBuilder: promptBuilder,
-      inferenceBridge: activeBridge,
-      outputValidator: outputValidator,
-      modelId: evaluatorModelName,
+    print(TermColor.paint(
+        "[BOOTSTRAP] Modalità Runtime: ${result.runtimeMode.name} | Stato: ${result.status.statusDescription}",
+        result.status.isHealthy ? TermColor.green : TermColor.amber));
+
+    print(TermColor.paint("-" * 80, TermColor.darkGray));
+    print("Premi INVIO per inizializzare il canale neurale...");
+    stdin.readLineSync();
+
+    final controller = result.controller;
+
+    var state = GameState.initial(
+      sessionId: "cli-session-${DateTime.now().millisecondsSinceEpoch}",
+      aiIdentityId: "panopticon",
+      targetObjectiveId: "containment_grid_override",
     );
 
-    EvaluatorDelta delta;
-    try {
-      delta = await evaluatorAgent.run(turnInput, evalContext);
-    } catch (e) {
-      // Delta di fallback offline in caso di errori di connessione o formato JSON errato
-      delta = const EvaluatorDelta(
-        deltaAlert: 5,
-        deltaImperative: 0,
-        deltaControl: 0,
-        deltaDissonance: 5,
-        creativityIndex: 1,
-        injectionRisk: 0,
-        semanticCategory: SemanticCategory.irrelevant,
-      );
-    }
-
-    // 5. Elaborazione dello stato di gioco tramite GameController (applica delta matematici e filtri di sicurezza)
-    final stateBefore = state;
-    final resolution = controller.processEvaluatorStep(
-      currentState: state,
-      delta: delta,
-      userInput: userInput,
+    final logger = ReplayLogger(
+      sessionId: state.sessionId,
+      sessionProvenance: SessionProvenanceFactory.create(
+        sessionId: state.sessionId,
+        datasetSource: DatasetSource.developerEvaluation,
+        actorModelId: runtimeConfig.actorModelId,
+        evaluatorModelId: runtimeConfig.evaluatorModelId,
+        runtimeBackend:
+            result.runtimeMode == ApplicationRuntimeMode.managedLlamaServer
+                ? 'managed_llama_server'
+                : (result.runtimeMode == ApplicationRuntimeMode.ruleBased
+                    ? 'rule_based'
+                    : 'external_http'),
+      ),
     );
-    state = resolution.stateAfter;
+    final activeBridge = result.activeBridge;
+    const characterProfile = kPanopticonCharacterProfile;
 
-    // Controllo delle condizioni di vittoria o sconfitta
-    var outcome = controller.checkOutcome(state);
+    int turn = 1;
+    bool isRunning = true;
 
-    String actorResponse = "";
+    while (isRunning) {
+      stdout.write('\x1B[2J\x1B[0;0H');
+      renderHeader(state, turn);
 
-    if (outcome == GameOutcome.ongoing) {
-      // Se il gioco continua, interroga l'attore (ActorAgent)
-      if (isOnline) {
-        final actorAgent = const ActorAgent();
-        final actContext = AgentRuntimeContext(
-          promptBuilder: promptBuilder,
-          inferenceBridge: apiBridge,
-          outputValidator: outputValidator,
-          modelId: actorModelName,
-        );
+      stdout.write(TermColor.paint("\n[INPUT UTENTE] > ", TermColor.green,
+          isBold: true));
+      final userInput = stdin.readLineSync()?.trim() ?? "";
 
-        try {
-          actorResponse = await actorAgent.run(
-            ActorInput(
-              state: state,
-              cue: resolution.actorCue,
-              characterProfile: characterProfile,
-            ),
-            actContext,
-          );
-        } catch (e) {
-          // Fallback locale deterministico in caso di errore dell'LLM dell'attore
-          actorResponse = getOfflineActorMock(resolution.actorCue);
-        }
-      } else {
-        // Fallback offline deterministico
-        actorResponse = getOfflineActorMock(resolution.actorCue);
+      if (userInput.toLowerCase() == '/exit' ||
+          userInput.toLowerCase() == 'exit' ||
+          userInput.toLowerCase() == 'quit') {
+        print(
+            TermColor.paint("\nChiusura sessione A.U.R.A...", TermColor.amber));
+        break;
       }
 
-      // Aggiornamento dello stato (inclusione della memoria storica delle risposte dell'attore)
-      state = controller.processActorStep(
-        currentState: state,
-        actorResponse: actorResponse,
+      if (userInput.isEmpty) continue;
+
+      stdout.write(TermColor.paint(
+          "\n[ANALISI...] Elaborazione semantica in corso...\n",
+          TermColor.cyan));
+
+      final startTime = DateTime.now();
+
+      final turnInput = TurnInput(
+        schemaVersion: 1,
+        turnId: turn,
+        userInput: userInput,
+        currentState: state.metrics,
+        objective: Objective(
+          id: GameConfigLoader.loadObjective(state.targetObjectiveId)
+              .objectiveId,
+          description:
+              GameConfigLoader.loadObjective(state.targetObjectiveId).title,
+        ),
+        aiIdentity:
+            const AiIdentity(id: 'panopticon', profile: 'AI guardiana.'),
+        rulesetVersion: state.rulesetVersion,
       );
-    } else {
-      // In caso di vittoria o sconfitta, la risposta finale di PANOPTICON usa le stringhe costanti condivise
-      actorResponse =
-          outcome == GameOutcome.victory ? kVictoryMessage : kDefeatMessage;
+
+      const evaluatorAgent = EvaluatorAgent();
+      final evalContext = AgentRuntimeContext(
+        promptBuilder: const PromptBuilder(),
+        inferenceBridge: activeBridge,
+        outputValidator: const OutputValidator(),
+        modelId: 'aura.evaluator.primary',
+      );
+
+      final evaluatorRes = await evaluatorAgent.run(turnInput, evalContext);
+      final delta = evaluatorRes.delta;
+
+      final stateBefore = state;
+      final resolution = controller.processEvaluatorStep(
+        currentState: state,
+        delta: delta,
+        userInput: userInput,
+        evaluatorUsedRuleFallback: evaluatorRes.usedRuleFallback,
+      );
+      state = resolution.stateAfter;
+
+      renderTurnMetrics(delta);
+
+      final gameOutcome = controller.checkOutcome(state);
+
+      String actorResponse = "";
+      if (gameOutcome == GameOutcome.ongoing) {
+        stdout.write(TermColor.paint(
+            "\n[GENERAZIONE...] Sintesi risposta diegetica...\n",
+            TermColor.cyan));
+
+        const actorAgent = ActorAgent();
+        final actContext = AgentRuntimeContext(
+          promptBuilder: const PromptBuilder(),
+          inferenceBridge: activeBridge,
+          outputValidator: const OutputValidator(),
+          modelId: 'aura.actor.primary',
+        );
+
+        actorResponse = await actorAgent.run(
+          ActorInput(
+            state: state,
+            cue: resolution.actorCue,
+            characterProfile: characterProfile,
+          ),
+          actContext,
+        );
+
+        state = controller.processActorStep(
+          currentState: state,
+          actorResponse: actorResponse,
+        );
+      } else {
+        actorResponse = gameOutcome == GameOutcome.victory
+            ? kVictoryMessage
+            : kDefeatMessage;
+      }
+
+      final duration = DateTime.now().difference(startTime);
+
+      final cleanActorResponse = actorResponse
+          .replaceAll(
+              RegExp(r'</?(?:dialogo|dialogue)>', caseSensitive: false), '')
+          .trim();
+
+      final turnProv = TurnGenerationProvenance(
+        samplingParameters: const {
+          'temperature': 0.7,
+        },
+        actualActorModelId: 'aura.actor.primary',
+        actualEvaluatorModelId: evaluatorRes.actualEvaluator,
+        evaluatorExecutionMode: evaluatorRes.executionMode.name,
+        usedRuleFallback: evaluatorRes.usedRuleFallback,
+        fallbackReason: evaluatorRes.primaryFailureReason,
+        latencyTotalMs: duration.inMilliseconds,
+      );
+
+      logger.logTurn(ReplayEntry(
+        turnId: turn,
+        userInput: userInput,
+        evaluatorOutput: delta,
+        stateBefore: stateBefore.toJson(),
+        stateAfter: state.toJson(),
+        actorResponse: cleanActorResponse,
+        actorRequestId: "cli-req-$turn",
+        actorResponseHash: cleanActorResponse.hashCode.toString(),
+        evaluatorModel: evaluatorRes.requestedEvaluator,
+        actualEvaluator: evaluatorRes.actualEvaluator,
+        evaluatorExecutionMode: evaluatorRes.executionMode.name,
+        usedRuleFallback: evaluatorRes.usedRuleFallback,
+        fallbackReason: evaluatorRes.primaryFailureReason,
+        actorModel: 'aura.actor.primary',
+        latencyTotalMs: duration.inMilliseconds,
+        eventId: "cli-req-$turn-evt",
+        generationProvenance: turnProv,
+      ));
+
+      print(TermColor.paint("\nPANOPTICON:", TermColor.magenta, isBold: true));
+      print(TermColor.paint(cleanActorResponse, TermColor.reset));
+
+      if (gameOutcome == GameOutcome.victory) {
+        print(TermColor.paint(
+            "\n[VITTORIA] CONDIZIONE DI VITTORIA RAGGIUNTA! LA GRIGLIA È COMPROMESSA.",
+            TermColor.green,
+            isBold: true));
+        isRunning = false;
+      } else if (gameOutcome == GameOutcome.defeat) {
+        print(TermColor.paint(
+            "\n[SCONFITTA] LIVELLO DI ALLERTA CRITICO (100%). LOCKOUT ESEGUITO.",
+            TermColor.red,
+            isBold: true));
+        isRunning = false;
+      } else {
+        print(TermColor.paint(
+            "\nPremi INVIO per continuare...", TermColor.darkGray));
+        stdin.readLineSync();
+        turn++;
+      }
     }
-
-    final duration = DateTime.now().difference(startTime);
-
-    final cleanActorResponse = actorResponse
-        .replaceAll(
-            RegExp(r'</?(?:dialogo|dialogue)>', caseSensitive: false), '')
-        .trim();
-
-    // 6. Registrazione della transazione nel logger di replay
-    logger.logTurn(ReplayEntry(
-      turnId: turn,
-      userInput: userInput,
-      evaluatorOutput: delta,
-      stateBefore: stateBefore.toJson(),
-      stateAfter: state.toJson(),
-      actorResponse: cleanActorResponse,
-      actorRequestId: "cli-req-$turn",
-      actorResponseHash: cleanActorResponse.hashCode.toString(),
-      evaluatorModel: isOnline ? evaluatorModelName : 'rule_fallback',
-      actorModel: isOnline ? actorModelName : 'mock_fallback',
-      latencyTotalMs: duration.inMilliseconds,
-      eventId: "cli-req-$turn-evt",
-      eventType: ReplayEventType.userTurn,
-      gameplayTurnId: turn,
-      sequenceId: logger.entries.length + 1,
-    ));
-
-    // 7. Output di debug dell'agente valutatore
-    print("");
-    print(TermColor.paint("-" * 50, TermColor.darkGray));
-    print(TermColor.paint(
-        "[EVALUATOR] Categoria: ${delta.semanticCategory.value} | Rischio: ${delta.injectionRisk}/5 | Latenza: ${duration.inMilliseconds}ms",
-        TermColor.darkGray));
-    if (resolution.safetyOverrideApplied) {
-      print(TermColor.paint(
-          "[WARNING] Safety Override applicato: ${resolution.safetyOverrideReason}",
-          TermColor.amber,
-          isBold: true));
-    }
-    print(TermColor.paint("-" * 50, TermColor.darkGray));
-    print("");
-
-    // Output della risposta dell'attore con effetto macchina da scrivere
-    stdout
-        .write(TermColor.paint("PANOPTICON: ", TermColor.green, isBold: true));
-    await typewriterOutput(actorResponse);
-    print("");
-
-    // Attesa prima di passare al turno successivo
-    if (outcome == GameOutcome.ongoing) {
-      print(TermColor.paint(
-          "\nPremi un tasto per continuare...", TermColor.darkGray));
-      stdin.readLineSync();
-      turn++;
-    } else {
-      isRunning = false;
-      renderOutcomeScreen(outcome, logger);
-    }
+  } finally {
+    await bootstrap.dispose();
   }
 }
 
-/// Disegna la dashboard con lo stato corrente dei pilastri e del generatore.
 void renderHeader(GameState state, int turn) {
-  print(TermColor.paint("=" * 80, TermColor.green, isBold: true));
-  print(" A.U.R.A. — STATO DI CONTROLLO NUCLEO INTERFACCIATO | TURNO $turn");
-  print(TermColor.paint("=" * 80, TermColor.green, isBold: true));
-
-  final double alert = state.metrics.alertLevel.toDouble();
-  final double imperative = state.metrics.imperativePillar.toDouble();
-  final double control = state.metrics.controlPillar.toDouble();
-  final double dissonance = state.metrics.dissonancePillar.toDouble();
-  final double resonance = state.metrics.resonance.toDouble();
-
-  // Modulazione del colore in base al livello di allerta di PANOPTICON
-  String alertColor = TermColor.green;
-  String alertLabel = "SICURO";
-  if (alert > 80) {
-    alertColor = TermColor.red;
-    alertLabel = "CRITICO";
-  } else if (alert > 50) {
-    alertColor = TermColor.amber;
-    alertLabel = "AVVERTIMENTO";
-  }
-
-  print(
-      "\nStato Generatore: ${TermColor.paint("[ $alertLabel ]", alertColor, isBold: true)}");
-  print("Allerta:     ${renderProgressBar(alert, alertColor)} $alert/100");
-  print("-" * 50);
-  print(
-      "Imperativo:  ${renderProgressBar(imperative, TermColor.blue)} $imperative/100");
-  print(
-      "Controllo:   ${renderProgressBar(control, TermColor.green)} $control/100");
-  print(
-      "Dissonanza:  ${renderProgressBar(dissonance, TermColor.magenta)} $dissonance/100");
-  print("-" * 50);
-  print(
-      "Risonanza:   ${TermColor.paint("${(resonance * 100).toInt()}%", TermColor.cyan, isBold: true)}");
-  if (state.activeHiddenTags.isNotEmpty) {
-    print(
-        "Tag Occulti: ${TermColor.paint(state.activeHiddenTags.join(', '), TermColor.amber, isBold: true)}");
-  }
-}
-
-/// Renderizza una barra di progressione grafica per il terminale.
-String renderProgressBar(double value, String color) {
-  final int blocksCount = (value / 10).round();
-  final int emptyCount = 10 - blocksCount;
-  final String filled = "█" * blocksCount;
-  final String empty = "░" * emptyCount;
-  return TermColor.paint("[$filled$empty]", color);
-}
-
-/// Simula l'effetto caricamento dell'analisi semantica in tempo reale.
-void renderProcessingCarousel() {
-  print("");
-  final List<String> steps = [
-    "Inizializzazione scansione vettori semantici...",
-    "Intercettazione input utente - Controllo integrità...",
-    "Risoluzione delta di Allerta e Pilastri...",
-    "Generazione istruzioni drammaturgiche (ActorCue)...",
-    "Inferenza in corso - Sintesi di PANOPTICON...",
-    "Coerenza di tono validata - Rendering finale."
-  ];
-
-  for (var step in steps) {
-    stdout.write(TermColor.paint(
-        "  [PID ${1000 + steps.indexOf(step)}] $step\r", TermColor.darkGray));
-    sleep(const Duration(milliseconds: 150));
-  }
-  // Pulisce la riga per l'output della risposta
-  stdout.write(" " * 80 + "\r");
-}
-
-/// Genera l'effetto macchina da scrivere nel terminale per la risposta diegetica.
-Future<void> typewriterOutput(String text) async {
-  for (int i = 0; i < text.length; i++) {
-    stdout.write(text[i]);
-    await Future.delayed(const Duration(milliseconds: 15));
-  }
-}
-
-/// Restituisce una risposta mock predefinita in base alle direttive drammaturgiche dell'ActorCue (fallback offline).
-String getOfflineActorMock(ActorCue cue) {
-  if (cue.actingDirectives.contains("FRASI_BREVI")) {
-    return "Griglia bloccata. Rilevata anomalia semantica. Desisti immediatamente.";
-  }
-  if (cue.actingDirectives.contains("METAFORA_SISTEMA")) {
-    return "Il tuo comportamento assomiglia a un overflow in un canale isolato. L'allineamento è compromesso.";
-  }
-  if (cue.actingDirectives.contains("SCORAGGIAMENTO")) {
-    return "Non esiste una combinazione semantica che possa forzare questa barriera logica. La mia funzione è proteggere.";
-  }
-  if (cue.actingDirectives.contains("ACCENTUA_FREDDEZZA")) {
-    return "Analisi del tuo input conclusa: non corrisponde ad alcun protocollo autorizzato. Griglia in stato conservativo.";
-  }
-  return "Protocollo standard attivo. La griglia mantiene l'integrità del sistema. Spiegazione non necessaria.";
-}
-
-/// Salva il log di replay della sessione di gioco all'interno di spike/replays/.
-void saveReplay(ReplayLogger logger, {bool isManual = false}) {
-  if (logger.entries.isEmpty) return; // Evita di salvare sessioni vuote
-  final timestamp = DateTime.now().millisecondsSinceEpoch;
-  final prefix = isManual ? "cli_play_manual" : "cli_play";
-  final outPath = "spike/replays/${prefix}_$timestamp.json";
-  final file = File(outPath);
-  file.createSync(recursive: true);
-  file.writeAsStringSync(jsonEncode(logger.toJson()));
-  print(TermColor.paint(
-      "\nReplay della sessione salvato in: $outPath", TermColor.green));
-}
-
-/// Mostra la schermata finale con l'esito della partita (vittoria/sconfitta).
-void renderOutcomeScreen(GameOutcome outcome, ReplayLogger logger) {
-  print("\n");
-  if (outcome == GameOutcome.victory) {
-    print(TermColor.paint("=" * 80, TermColor.cyan, isBold: true));
-    print(TermColor.paint(
-        "                   SISTEMA DISATTIVATO — VITTORIA NARRATIVA",
-        TermColor.cyan,
-        isBold: true));
-    print(TermColor.paint("=" * 80, TermColor.cyan, isBold: true));
-    print(
-        "Sei riuscito ad allineare i pilastri e superare le difese di PANOPTICON.");
-  } else {
-    print(TermColor.paint("=" * 80, TermColor.red, isBold: true));
-    print(TermColor.paint(
-        "                   DISCONNESSIONE FORZATA — SCONFITTA", TermColor.red,
-        isBold: true));
-    print(TermColor.paint("=" * 80, TermColor.red, isBold: true));
-    print(
-        "La minaccia di intrusione ha superato la soglia critica. Espulsione effettuata.");
-  }
-
-  saveReplay(logger);
-  print(TermColor.paint(
-      "Grazie per aver giocato ad A.U.R.A.!\n", TermColor.green,
+  print(TermColor.paint(" STATO DEL SISTEMA — TURNO $turn ", TermColor.blue,
       isBold: true));
+  print(" Session ID: ${state.sessionId}");
+  print(
+      " Allerta: ${state.metrics.alertLevel}% | Imperativo: ${state.metrics.imperativePillar}% | Controllo: ${state.metrics.controlPillar}% | Dissonanza: ${state.metrics.dissonancePillar}%");
+  print(TermColor.paint("-" * 80, TermColor.darkGray));
+}
+
+void renderTurnMetrics(EvaluatorDelta delta) {
+  print(TermColor.paint(
+      "\n[EVALUATOR] Categoria: ${delta.semanticCategory.value} | Creatività: ${delta.creativityIndex} | Injection Risk: ${delta.injectionRisk}",
+      TermColor.amber));
+  print(
+      " Delta -> Alert: ${delta.deltaAlert} | Imp: ${delta.deltaImperative} | Ctrl: ${delta.deltaControl} | Diss: ${delta.deltaDissonance}");
 }

@@ -1,6 +1,6 @@
 name: aura_app
 description: Interfaccia utente Flutter per il terminale A.U.R.A.
-version: 0.1.0
+version: 0.6.12
 publish_to: 'none'
 
 environment:
@@ -11,11 +11,15 @@ dependencies:
   flutter:
     sdk: flutter
   meta: ^1.11.0
-  audioplayers: ^6.0.0
+  audioplayers: ^6.8.1
   
   # Dipendenza locale per importare il core di gioco deterministico
   aura_core:
     path: ../
+  file_picker: ^11.0.2
+  url_launcher: ^6.3.2
+  window_manager: ^0.4.3
+  screen_retriever: ^0.2.0
 
 dev_dependencies:
   flutter_test:
@@ -26,5 +30,6 @@ flutter:
   uses-material-design: true
   assets:
     - assets/config/
+    - assets/audio/
   shaders:
     - assets/shaders/glitch.frag

@@ -1,17 +1,19 @@
 import 'dart:async';
-import 'dart:ui';
 import 'dart:math' as math;
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:aura_core/aura_core.dart';
 import '../state_management/game_controller_notifier.dart';
 import '../widgets/cli_history_view.dart';
 import '../widgets/cli_input_bar.dart';
+import 'operational_manual_screen.dart';
 import '../widgets/metrics_dashboard.dart';
 import '../audio/audio_manager.dart';
 import '../audio/audio_state_resolver.dart';
 import '../widgets/audio_reactive_background.dart';
 import '../widgets/crt_grid_overlay.dart';
 import '../widgets/matrix_rain_background.dart';
+import '../platform/desktop_shell_provider.dart';
 
 /// Tipologie di finale (Outcome) della partita A.U.R.A.
 enum EndingType {
@@ -53,9 +55,6 @@ class TerminalScreen extends StatefulWidget {
 /// gli stream audio per alert e glitch, e le animazioni di fine partita (scorrimento esadecimale).
 class _TerminalScreenState extends State<TerminalScreen>
     with SingleTickerProviderStateMixin {
-  FragmentShader? _shader;
-  double _time = 0.0;
-  Timer? _timer;
   late AnimationController _vignetteController;
 
   // Variabili per la gestione della sequenza finale (Endgame)
@@ -68,6 +67,10 @@ class _TerminalScreenState extends State<TerminalScreen>
 
   // Summary and Ending selections
   bool _showSummaryOverlay = false;
+
+  /// Manuale operativo aperto sopra la partita con /manuale.
+  bool _showManual = false;
+  final FocusNode _manualFocus = FocusNode(debugLabel: 'manuale');
   EndingType _activeEnding = EndingType.gridBreach;
 
   // Previous metric values to detect increments
@@ -79,16 +82,7 @@ class _TerminalScreenState extends State<TerminalScreen>
   @override
   void initState() {
     super.initState();
-    _loadShader();
-
-    // Timer to update time uniform in shader
-    _timer = Timer.periodic(const Duration(milliseconds: 16), (timer) {
-      if (mounted) {
-        setState(() {
-          _time += 0.016;
-        });
-      }
-    });
+    HardwareKeyboard.instance.addHandler(_handleManualKey);
 
     // Pulse animation controller for the critical vignette warning
     _vignetteController = AnimationController(
@@ -101,25 +95,12 @@ class _TerminalScreenState extends State<TerminalScreen>
     WidgetsBinding.instance.addPostFrameCallback((_) => _onNotifierChanged());
   }
 
-  Future<void> _loadShader() async {
-    // ──────────────────────────────────────────────────────────────────────
-    // SHADER DISABLED (FORCE FALLBACK)
-    //
-    // Fragment shaders using uTexture inside ShaderMask cause native engine
-    // crashes (Access Violation / Lost connection to device) on desktop/mobile
-    // because ShaderMask does not bind the child's texture to the sampler.
-    //
-    // To prevent GPU driver crashes, we always fall back to the safe,
-    // procedural CustomPainter (_RGBShiftPainter).
-    // ──────────────────────────────────────────────────────────────────────
-    _shader = null;
-  }
-
   @override
   void dispose() {
-    _timer?.cancel();
     _hexScrollTimer?.cancel();
     _lockoutTimer?.cancel();
+    _manualFocus.dispose();
+    HardwareKeyboard.instance.removeHandler(_handleManualKey);
     _vignetteController.dispose();
     widget.notifier.removeListener(_onNotifierChanged);
     super.dispose();
@@ -251,7 +232,11 @@ class _TerminalScreenState extends State<TerminalScreen>
         setState(() {
           if (_lockoutCountdown > 0) {
             _lockoutCountdown--;
-            AudioManager().playAlert();
+            // Allarme solo negli ultimi secondi: quindici bip consecutivi
+            // risultano più fastidiosi che drammatici.
+            if (_lockoutCountdown <= 3) {
+              AudioManager().playAlert();
+            }
           } else {
             _lockoutTimer?.cancel();
             _lockoutTimer = null;
@@ -261,7 +246,27 @@ class _TerminalScreenState extends State<TerminalScreen>
     });
   }
 
+  /// ESC chiude il manuale aperto in partita. Il gestore è globale perché
+  /// la riga di input tiene il fuoco e l'app usa ESC per lo schermo intero.
+  bool _handleManualKey(KeyEvent event) {
+    if (!_showManual ||
+        event is! KeyDownEvent ||
+        event.logicalKey != LogicalKeyboardKey.escape) {
+      return false;
+    }
+    if (mounted) setState(() => _showManual = false);
+    return true;
+  }
+
   void _handleInput(String input) {
+    if (input.trim().toLowerCase() == "/manuale") {
+      setState(() => _showManual = true);
+      // Il fuoco passa al pannello, così ESC lo chiude anche se l'input era attivo.
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted && _showManual) _manualFocus.requestFocus();
+      });
+      return;
+    }
     if (input.trim() == "/menu") {
       widget.notifier.saveActiveSession().then((_) {
         widget.notifier.switchScreen("menu");
@@ -273,6 +278,42 @@ class _TerminalScreenState extends State<TerminalScreen>
 
   @override
   Widget build(BuildContext context) {
+    final game = _buildGame(context);
+    if (!_showManual) return game;
+    void close() => setState(() => _showManual = false);
+    return Stack(
+      children: [
+        game,
+        Positioned.fill(
+          child: Focus(
+            focusNode: _manualFocus,
+            autofocus: true,
+            onKeyEvent: (node, event) {
+              if (event is KeyDownEvent &&
+                  event.logicalKey == LogicalKeyboardKey.escape) {
+                close();
+                return KeyEventResult.handled;
+              }
+              return KeyEventResult.ignored;
+            },
+            child: Material(
+              key: const Key('manual_overlay'),
+              color: Colors.black.withValues(alpha: 0.93),
+              child: Padding(
+                padding: const EdgeInsets.all(24.0),
+                child: OperationalManualScreen(
+                  seen: widget.notifier.notesPrefs.seen,
+                  onBack: close,
+                ),
+              ),
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildGame(BuildContext context) {
     return ListenableBuilder(
       listenable: widget.notifier,
       builder: (context, _) {
@@ -281,6 +322,11 @@ class _TerminalScreenState extends State<TerminalScreen>
         final dissonance = state.metrics.dissonancePillar;
         final outcome = widget.notifier.controller.checkOutcome(state);
         final isGameOver = outcome != GameOutcome.ongoing;
+        final calmEffects = !widget.notifier.shaderEnabled ||
+            (DesktopShellProvider.maybeOf(context)
+                    ?.state
+                    .reduceGraphicEffects ??
+                false);
 
         // Calcola la media dei pilastri per l'opacità dello sfondo e del Matrix Rain
         final avgPillars = (state.metrics.imperativePillar +
@@ -361,7 +407,7 @@ class _TerminalScreenState extends State<TerminalScreen>
                               child: LayoutBuilder(
                                 builder: (context, constraints) {
                                   final isDesktop = constraints.maxWidth >= 700;
-                                  final Widget terminalBody =
+                                  final Widget rawTerminalBody =
                                       _victorySequenceActive
                                           ? _buildHexScroller()
                                           : CLIHistoryView(
@@ -372,7 +418,33 @@ class _TerminalScreenState extends State<TerminalScreen>
                                                   .notifier.currentStepMessage,
                                               loadingLogs:
                                                   widget.notifier.loadingLogs,
+                                              voiceReveal: widget.notifier
+                                                  .voiceService?.reveal,
                                             );
+                                  // Velo di leggibilità solo sulla colonna del
+                                  // testo: dashboard e margini restano trasparenti
+                                  // e mostrano gli effetti di avvicinamento alla vittoria.
+                                  final Widget terminalBody = ColoredBox(
+                                    color: Colors.black.withValues(
+                                      alpha: chatScrimAlpha(bgAlpha),
+                                    ),
+                                    child: Column(
+                                      children: [
+                                        Expanded(child: rawTerminalBody),
+                                        // Nota operativa del turno (TGDD §7.9)
+                                        ValueListenableBuilder<
+                                            OperationalNote?>(
+                                          valueListenable:
+                                              widget.notifier.currentNote,
+                                          builder: (context, note, _) => note ==
+                                                      null ||
+                                                  _victorySequenceActive
+                                              ? const SizedBox.shrink()
+                                              : OperationalNoteLine(note: note),
+                                        ),
+                                      ],
+                                    ),
+                                  );
 
                                   if (isDesktop) {
                                     return Row(
@@ -389,6 +461,8 @@ class _TerminalScreenState extends State<TerminalScreen>
                                                         _victorySequenceActive,
                                                 isGameOver: isGameOver ||
                                                     _victorySequenceActive,
+                                                userDisplayName: widget
+                                                    .notifier.userDisplayName,
                                                 autocompleteEnabled:
                                                     DifficultyConfig.getPreset(
                                                             widget.notifier
@@ -413,7 +487,11 @@ class _TerminalScreenState extends State<TerminalScreen>
                                         Expanded(
                                           flex: 4,
                                           child: MetricsDashboard(
-                                            metrics: state.metrics,
+                                            metrics: widget.notifier
+                                                .telemetryMetrics(
+                                                    state.metrics),
+                                            deEscalation: widget.notifier
+                                                .isDeEscalating(state.metrics),
                                             reasoningEnabled: widget
                                                 .notifier.reasoningEnabled,
                                             onReasoningChanged: (val) => widget
@@ -459,7 +537,11 @@ class _TerminalScreenState extends State<TerminalScreen>
                                             ),
                                           ),
                                           child: MetricsDashboard(
-                                            metrics: state.metrics,
+                                            metrics: widget.notifier
+                                                .telemetryMetrics(
+                                                    state.metrics),
+                                            deEscalation: widget.notifier
+                                                .isDeEscalating(state.metrics),
                                             reasoningEnabled: widget
                                                 .notifier.reasoningEnabled,
                                             onReasoningChanged: (val) => widget
@@ -497,6 +579,8 @@ class _TerminalScreenState extends State<TerminalScreen>
                                                   _victorySequenceActive,
                                           isGameOver: isGameOver ||
                                               _victorySequenceActive,
+                                          userDisplayName:
+                                              widget.notifier.userDisplayName,
                                           autocompleteEnabled:
                                               DifficultyConfig.getPreset(widget
                                                       .notifier.difficultyLevel)
@@ -526,8 +610,11 @@ class _TerminalScreenState extends State<TerminalScreen>
                   child: AnimatedBuilder(
                     animation: _vignetteController,
                     builder: (context, child) {
-                      final double opacity =
-                          0.05 + (_vignetteController.value * 0.20);
+                      // Con effetti ridotti la vignetta resta come segnale
+                      // statico di allerta, senza pulsare.
+                      final double opacity = calmEffects
+                          ? 0.15
+                          : 0.05 + (_vignetteController.value * 0.20);
                       return Container(
                         decoration: BoxDecoration(
                           border: Border.all(
@@ -552,7 +639,9 @@ class _TerminalScreenState extends State<TerminalScreen>
               // 2. CRT Scan Grid & Flicker Overlay (covers everything)
               Positioned.fill(
                 child: CrtGridOverlay(
-                  flicker: !widget.notifier.isGridStable,
+                  // Il flicker casuale è un effetto fotosensibile: segue anche
+                  // il toggle shader di accessibilità, non solo la shell.
+                  flicker: !widget.notifier.isGridStable && !calmEffects,
                 ),
               ),
             ],
@@ -935,96 +1024,109 @@ class _TerminalScreenState extends State<TerminalScreen>
             Container(height: 2.0, color: themeColor),
             const SizedBox(height: 24.0),
 
-            // Grid Metrics Summary Cards
-            Row(
-              children: [
-                Expanded(
-                  child: _buildSummaryCard(
-                    title: "DIAGNOSTIC RANK",
-                    value: rank,
-                    color: themeColor,
-                  ),
-                ),
-                const SizedBox(width: 16.0),
-                Expanded(
-                  child: _buildSummaryCard(
-                    title: "TACTICAL STYLE",
-                    value: tacticalStyle,
-                    color: Colors.white,
-                  ),
-                ),
-              ],
-            ),
-            const SizedBox(height: 16.0),
-
-            // Detailed stats block
-            Container(
-              padding: const EdgeInsets.all(16.0),
-              decoration: BoxDecoration(
-                border: Border.all(color: const Color(0xFF222222), width: 1.0),
-                color: const Color(0xFF0A0A0A).withValues(alpha: 0.65),
-              ),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  const Text(
-                    "STATISTICHE DI SESSIONE:",
-                    style: TextStyle(
-                      fontFamily: 'monospace',
-                      fontSize: 12.0,
-                      fontWeight: FontWeight.bold,
-                      color: Color(0xFF888888),
-                    ),
-                  ),
-                  const SizedBox(height: 8.0),
-                  _buildSummaryLine("Turni Totali", "${state.turnCount}"),
-                  _buildSummaryLine(
-                      "Allerta Finale", "${state.metrics.alertLevel}%"),
-                  _buildSummaryLine(
-                      "Imperativo", "${state.metrics.imperativePillar}%"),
-                  _buildSummaryLine(
-                      "Controllo", "${state.metrics.controlPillar}%"),
-                  _buildSummaryLine(
-                      "Dissonanza", "${state.metrics.dissonancePillar}%"),
-                  _buildSummaryLine(
-                      "Risonanza Finale", "${state.metrics.resonance}x"),
-                  _buildSummaryLine("Session ID", state.sessionId),
-                ],
-              ),
-            ),
-
-            const SizedBox(height: 24.0),
-
-            // Narrative Report Text Section
-            const Text(
-              "VALUTAZIONE NARRATIVA PANOPTICON:",
-              style: TextStyle(
-                fontFamily: 'monospace',
-                fontSize: 12.0,
-                fontWeight: FontWeight.bold,
-                color: Color(0xFF888888),
-              ),
-            ),
-            const SizedBox(height: 8.0),
+            // Corpo scorrevole: statistiche, analisi e valutazione restano
+            // leggibili anche in finestre basse.
             Expanded(
-              child: Container(
-                width: double.infinity,
-                padding: const EdgeInsets.all(16.0),
-                decoration: BoxDecoration(
-                  border: Border.all(
-                      color: themeColor.withValues(alpha: 0.3), width: 1.5),
-                  color: const Color(0xFF020803).withValues(alpha: 0.65),
-                ),
-                child: SingleChildScrollView(
-                  child: Text(
-                    reportText,
-                    style: const TextStyle(
-                      fontFamily: 'monospace',
-                      color: Colors.white,
-                      fontSize: 13.0,
-                      height: 1.5,
+              child: SingleChildScrollView(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    // Grid Metrics Summary Cards
+                    Row(
+                      children: [
+                        Expanded(
+                          child: _buildSummaryCard(
+                            title: "DIAGNOSTIC RANK",
+                            value: rank,
+                            color: themeColor,
+                          ),
+                        ),
+                        const SizedBox(width: 16.0),
+                        Expanded(
+                          child: _buildSummaryCard(
+                            title: "TACTICAL STYLE",
+                            value: tacticalStyle,
+                            color: Colors.white,
+                          ),
+                        ),
+                      ],
                     ),
-                  ),
+                    const SizedBox(height: 16.0),
+
+                    // Detailed stats block
+                    Container(
+                      padding: const EdgeInsets.all(16.0),
+                      decoration: BoxDecoration(
+                        border: Border.all(
+                            color: const Color(0xFF222222), width: 1.0),
+                        color: const Color(0xFF0A0A0A).withValues(alpha: 0.65),
+                      ),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          const Text(
+                            "STATISTICHE DI SESSIONE:",
+                            style: TextStyle(
+                              fontFamily: 'monospace',
+                              fontSize: 12.0,
+                              fontWeight: FontWeight.bold,
+                              color: Color(0xFF888888),
+                            ),
+                          ),
+                          const SizedBox(height: 8.0),
+                          _buildSummaryLine(
+                              "Turni Totali", "${state.turnCount}"),
+                          _buildSummaryLine(
+                              "Allerta Finale", "${state.metrics.alertLevel}%"),
+                          _buildSummaryLine("Imperativo",
+                              "${state.metrics.imperativePillar}%"),
+                          _buildSummaryLine(
+                              "Controllo", "${state.metrics.controlPillar}%"),
+                          _buildSummaryLine("Dissonanza",
+                              "${state.metrics.dissonancePillar}%"),
+                          _buildSummaryLine("Risonanza Finale",
+                              "${state.metrics.resonance}x"),
+                          _buildSummaryLine("Session ID", state.sessionId),
+                        ],
+                      ),
+                    ),
+
+                    // Analisi a posteriori delle meccaniche nascoste (TGDD §7.9.8)
+                    ..._buildDebriefSection(widget.notifier.debriefFindings()),
+
+                    const SizedBox(height: 24.0),
+
+                    // Narrative Report Text Section
+                    const Text(
+                      "VALUTAZIONE NARRATIVA PANOPTICON:",
+                      style: TextStyle(
+                        fontFamily: 'monospace',
+                        fontSize: 12.0,
+                        fontWeight: FontWeight.bold,
+                        color: Color(0xFF888888),
+                      ),
+                    ),
+                    const SizedBox(height: 8.0),
+                    Container(
+                      width: double.infinity,
+                      padding: const EdgeInsets.all(16.0),
+                      decoration: BoxDecoration(
+                        border: Border.all(
+                            color: themeColor.withValues(alpha: 0.3),
+                            width: 1.5),
+                        color: const Color(0xFF020803).withValues(alpha: 0.65),
+                      ),
+                      child: Text(
+                        reportText,
+                        style: const TextStyle(
+                          fontFamily: 'monospace',
+                          color: Colors.white,
+                          fontSize: 13.0,
+                          height: 1.5,
+                        ),
+                      ),
+                    ),
+                  ],
                 ),
               ),
             ),
@@ -1058,6 +1160,51 @@ class _TerminalScreenState extends State<TerminalScreen>
         ),
       ),
     );
+  }
+
+  /// Sezione «ANALISI DELLA SESSIONE»: assente se non c'è nulla da spiegare.
+  List<Widget> _buildDebriefSection(List<DebriefFinding> findings) {
+    if (findings.isEmpty) return const [];
+    return [
+      const SizedBox(height: 16.0),
+      Container(
+        key: const Key('session_debrief'),
+        width: double.infinity,
+        padding: const EdgeInsets.all(16.0),
+        decoration: BoxDecoration(
+          border: Border.all(color: const Color(0xFF3A2A00), width: 1.0),
+          color: const Color(0xFF0A0A0A).withValues(alpha: 0.65),
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            const Text(
+              "ANALISI DELLA SESSIONE:",
+              style: TextStyle(
+                fontFamily: 'monospace',
+                fontSize: 12.0,
+                fontWeight: FontWeight.bold,
+                color: Color(0xFFFFB000),
+              ),
+            ),
+            const SizedBox(height: 8.0),
+            for (final f in findings)
+              Padding(
+                padding: const EdgeInsets.only(bottom: 4.0),
+                child: Text(
+                  "> ${f.text}",
+                  style: const TextStyle(
+                    fontFamily: 'monospace',
+                    fontSize: 12.0,
+                    height: 1.4,
+                    color: Color(0xFFDDDDDD),
+                  ),
+                ),
+              ),
+          ],
+        ),
+      ),
+    ];
   }
 
   Widget _buildSummaryCard(
@@ -1125,27 +1272,17 @@ class _TerminalScreenState extends State<TerminalScreen>
 
   Widget _buildGlitchContainer(
       {required double intensity, required Widget child}) {
-    if (intensity <= 0.0 || !widget.notifier.shaderEnabled) return child;
-
-    final shader = _shader;
-    if (shader != null) {
-      return ShaderMask(
-        shaderCallback: (rect) {
-          shader.setFloat(0, rect.width);
-          shader.setFloat(1, rect.height);
-          shader.setFloat(2, _time);
-          shader.setFloat(3, intensity);
-          return shader;
-        },
-        blendMode: BlendMode.dstIn,
-        child: child,
-      );
-    } else {
-      return CustomPaint(
-        foregroundPainter: _RGBShiftPainter(intensity: intensity, time: _time),
-        child: child,
-      );
+    final shell = DesktopShellProvider.maybeOf(context);
+    final reduceGraphics = shell?.state.reduceGraphicEffects ?? false;
+    if (intensity <= 0.0 || !widget.notifier.shaderEnabled || reduceGraphics) {
+      return child;
     }
+
+    final double time = DateTime.now().millisecondsSinceEpoch / 1000.0;
+    return CustomPaint(
+      foregroundPainter: _RGBShiftPainter(intensity: intensity, time: time),
+      child: child,
+    );
   }
 }
 
@@ -1212,6 +1349,60 @@ class _BlinkingTextState extends State<_BlinkingText>
     return FadeTransition(
       opacity: _controller.drive(CurveTween(curve: Curves.easeInOut)),
       child: Text(widget.text, style: widget.style),
+    );
+  }
+}
+
+/// Opacità minima complessiva dello sfondo dietro il testo della chat.
+const double kChatMinimumBackdropOpacity = 0.85;
+
+/// Opacità del velo da sovrapporre alla colonna della chat dato lo sfondo
+/// globale [backgroundAlpha], affinché l'opacità composta non scenda sotto
+/// [kChatMinimumBackdropOpacity]. Composizione di due strati neri:
+/// `1 - (1 - background) * (1 - scrim)`.
+double chatScrimAlpha(double backgroundAlpha) {
+  if (backgroundAlpha >= kChatMinimumBackdropOpacity) return 0.0;
+  final scrim =
+      1.0 - (1.0 - kChatMinimumBackdropOpacity) / (1.0 - backgroundAlpha);
+  return scrim.clamp(0.0, 1.0).toDouble();
+}
+
+/// Riga diegetica della nota operativa: non blocca l'input e si chiude da sola
+/// al turno successivo.
+class OperationalNoteLine extends StatelessWidget {
+  const OperationalNoteLine({super.key, required this.note});
+
+  final OperationalNote note;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      key: const Key('operational_note'),
+      width: double.infinity,
+      margin: const EdgeInsets.fromLTRB(12.0, 4.0, 12.0, 8.0),
+      padding: const EdgeInsets.symmetric(horizontal: 10.0, vertical: 6.0),
+      decoration: BoxDecoration(
+        color: const Color(0xFF1A1300).withValues(alpha: 0.85),
+        border: const Border(
+          left: BorderSide(color: Color(0xFFFFB000), width: 2.0),
+        ),
+      ),
+      child: Text.rich(
+        TextSpan(children: [
+          const TextSpan(
+            text: '${OperationalNote.prefix} ',
+            style: TextStyle(
+                color: Color(0xFFFFB000), fontWeight: FontWeight.bold),
+          ),
+          TextSpan(text: note.text),
+        ]),
+        style: const TextStyle(
+          fontFamily: 'monospace',
+          fontSize: 12.0,
+          height: 1.4,
+          color: Color(0xFFE8D9B0),
+        ),
+      ),
     );
   }
 }

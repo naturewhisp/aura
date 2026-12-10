@@ -106,6 +106,14 @@ class ModelCatalogEntry {
   }
 }
 
+/// Identificatori logici stabili dei ruoli dei modelli in A.U.R.A.
+abstract final class LogicalModelIds {
+  static const String defaultActor = 'actor.default';
+  static const String defaultEvaluator = 'evaluator.default';
+  static const String primaryActorAlias = 'aura.actor.primary';
+  static const String primaryEvaluatorAlias = 'aura.evaluator.primary';
+}
+
 /// Gestisce un registro di modelli noti e supportati all'interno di A.U.R.A.
 class ModelCatalog {
   final List<ModelCatalogEntry> _models = [];
@@ -124,8 +132,12 @@ class ModelCatalog {
   ///
   /// Ritorna `null` se il modello non è presente nel catalogo.
   ModelCatalogEntry? findModel(String modelId) {
+    final clean = modelId.trim();
     for (var model in _models) {
-      if (model.modelId == modelId) return model;
+      if (model.modelId == clean) return model;
+    }
+    if (clean == "google/gemma-4-12b-qat") {
+      return findModel("gemma-4-12b-it-qat-q4-0");
     }
     return null;
   }
@@ -139,6 +151,31 @@ class ModelCatalog {
       registerEntry(
           ModelCatalogEntry.fromJson(Map<String, dynamic>.from(item)));
     }
+  }
+
+  /// Risolve un identificatore o alias logico (es. 'actor.default' o 'aura.actor.primary')
+  /// nel corrispondente artifact/modelId fisico interrogando le voci ed i ruoli registrati nel catalogo.
+  String resolveLogicalModelId(String logicalOrPhysicalId) {
+    final clean = logicalOrPhysicalId.trim();
+    if (clean == LogicalModelIds.defaultActor ||
+        clean == LogicalModelIds.primaryActorAlias) {
+      for (final model in _models) {
+        if (model.recommendedAgents.contains("actor")) {
+          return model.modelId;
+        }
+      }
+      return "gemma-4-12b-it-qat-q4-0";
+    }
+    if (clean == LogicalModelIds.defaultEvaluator ||
+        clean == LogicalModelIds.primaryEvaluatorAlias) {
+      for (final model in _models) {
+        if (model.recommendedAgents.contains("evaluator")) {
+          return model.modelId;
+        }
+      }
+      return "mistralai/ministral-3-3b";
+    }
+    return clean;
   }
 
   /// Costruttore factory per caricare il catalogo con i modelli predefiniti iniziali.
@@ -165,6 +202,22 @@ class ModelCatalog {
       preferredBackend: "llama_cpp",
     ));
     catalog.registerEntry(const ModelCatalogEntry(
+      modelId: "gemma-4-12b-it-qat-q4-0",
+      name: "Gemma 4 12B IT QAT (Q4_0)",
+      source: "lmstudio-community",
+      format: "gguf",
+      platforms: ["windows", "linux", "macos"],
+      parameterClass: "12b",
+      quantization: "q4_0",
+      minRamGb: 24,
+      minVramGb: 10,
+      recommendedAgents: ["actor"],
+      capabilities: ["generate_character_response", "instruction_following"],
+      supportsGrammar: true,
+      supportsStructuredOutput: false,
+      preferredBackend: "llama_cpp",
+    ));
+    catalog.registerEntry(const ModelCatalogEntry(
       modelId: "qwen/qwen3.5-9b",
       name: "Qwen 3.5 9B Instruct (Q4_K_M)",
       source: "lmstudio-community",
@@ -186,7 +239,7 @@ class ModelCatalog {
     ));
     catalog.registerEntry(const ModelCatalogEntry(
       modelId: "google/gemma-4-12b",
-      name: "Gemma 4 12B (Q4_K_M)",
+      name: "Gemma 4 12B (Q4_K_M Legacy)",
       source: "lmstudio-community",
       format: "gguf",
       platforms: ["windows", "linux", "macos"],
@@ -194,8 +247,8 @@ class ModelCatalog {
       quantization: "q4_k_m",
       minRamGb: 24,
       minVramGb: 10,
-      recommendedAgents: ["actor"],
-      capabilities: ["generate_character_response", "high_logic_reasoning"],
+      recommendedAgents: [],
+      capabilities: ["generate_character_response", "instruction_following"],
       supportsGrammar: true,
       supportsStructuredOutput: false,
       preferredBackend: "llama_cpp",

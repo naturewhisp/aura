@@ -1,7 +1,9 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/rendering.dart';
 import 'package:aura_core/aura_core.dart';
+import '../speech/voice_service.dart';
 
 /// Widget che visualizza la cronologia dei messaggi scambiati tra l'utente e PANOPTICON.
 ///
@@ -20,6 +22,10 @@ class CLIHistoryView extends StatefulWidget {
   /// Lista dei log intermedi di caricamento dell'inferenza generati durante il turno corrente.
   final List<String> loadingLogs;
 
+  /// Avanzamento della voce sintetica: se una nuova battuta è in corso di
+  /// pronuncia, il testo la segue invece della macchina da scrivere.
+  final ValueListenable<VoiceReveal?>? voiceReveal;
+
   /// Costruisce una vista della cronologia [CLIHistoryView].
   const CLIHistoryView({
     super.key,
@@ -27,6 +33,7 @@ class CLIHistoryView extends StatefulWidget {
     required this.isLoading,
     required this.currentLoadingMessage,
     required this.loadingLogs,
+    this.voiceReveal,
   });
 
   @override
@@ -43,6 +50,10 @@ class _CLIHistoryViewState extends State<CLIHistoryView> {
   int _charIndex = 0;
   String _lastTypewrittenMessageId = "";
 
+  /// Messaggio che segue la voce: testo completo e posizione della battuta pronunciata.
+  String? _voiceContent;
+  int _voiceOffset = 0;
+
   /// Flag che indica se lo scroll automatico è attivo.
   /// Disattivato quando l'utente scorre manualmente verso l'alto,
   /// riattivato quando l'utente torna vicino al fondo.
@@ -58,6 +69,15 @@ class _CLIHistoryViewState extends State<CLIHistoryView> {
   void initState() {
     super.initState();
     _previousHistoryLength = widget.history.length;
+    if (widget.history.isNotEmpty) {
+      final lastMsg = widget.history.last;
+      if (lastMsg.role == 'model') {
+        final messageKey =
+            "${widget.history.length}_${lastMsg.content.hashCode}";
+        _lastTypewrittenMessageId = messageKey;
+        _typedText = lastMsg.content;
+      }
+    }
     _scrollController.addListener(_onScrollChanged);
     // Al primo frame (incluso il resume di una partita salvata), scorri al fondo.
     WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -68,13 +88,19 @@ class _CLIHistoryViewState extends State<CLIHistoryView> {
   @override
   void didUpdateWidget(covariant CLIHistoryView oldWidget) {
     super.didUpdateWidget(oldWidget);
+    if (_voiceContent != null && oldWidget.voiceReveal != widget.voiceReveal) {
+      oldWidget.voiceReveal?.removeListener(_onVoiceReveal);
+      widget.voiceReveal?.addListener(_onVoiceReveal);
+    }
 
     // Avvia l'effetto macchina da scrivere solo se c'è un nuovo messaggio dell'IA
     if (widget.history.isNotEmpty) {
       final lastMsg = widget.history.last;
       final messageKey = "${widget.history.length}_${lastMsg.content.hashCode}";
       if (lastMsg.role == 'model' && messageKey != _lastTypewrittenMessageId) {
-        _startTypewriter(lastMsg.content, messageKey);
+        if (!_startVoiceSync(lastMsg.content, messageKey)) {
+          _startTypewriter(lastMsg.content, messageKey);
+        }
       }
     }
 
@@ -102,7 +128,57 @@ class _CLIHistoryViewState extends State<CLIHistoryView> {
     _scrollController.removeListener(_onScrollChanged);
     _scrollController.dispose();
     _typewriterTimer?.cancel();
+    _stopVoiceSync();
     super.dispose();
+  }
+
+  /// Fa seguire alla battuta [content] l'avanzamento della voce, se la voce la sta
+  /// pronunciando. Restituisce false se il testo deve usare la macchina da scrivere.
+  bool _startVoiceSync(String content, String messageId) {
+    _stopVoiceSync();
+    final reveal = widget.voiceReveal?.value;
+    if (reveal == null || reveal.done || reveal.line.isEmpty) return false;
+    final offset = content.indexOf(reveal.line);
+    if (offset < 0) return false;
+    _typewriterTimer?.cancel();
+    _lastTypewrittenMessageId = messageId;
+    _voiceContent = content;
+    _voiceOffset = offset;
+    widget.voiceReveal!.addListener(_onVoiceReveal);
+    _applyVoiceReveal(reveal);
+    return true;
+  }
+
+  void _onVoiceReveal() {
+    if (!mounted) return;
+    final reveal = widget.voiceReveal?.value;
+    final content = _voiceContent;
+    if (content == null) return;
+    // Una battuta diversa o conclusa: il testo va mostrato tutto.
+    if (reveal == null ||
+        reveal.done ||
+        content.indexOf(reveal.line) != _voiceOffset) {
+      setState(() => _typedText = content);
+      _stopVoiceSync();
+      _scheduleScrollToBottom();
+      return;
+    }
+    _applyVoiceReveal(reveal);
+  }
+
+  void _applyVoiceReveal(VoiceReveal reveal) {
+    final content = _voiceContent!;
+    final end = (_voiceOffset + reveal.revealed).clamp(0, content.length);
+    final next = content.substring(0, end);
+    if (next == _typedText) return;
+    setState(() => _typedText = next);
+    _scheduleScrollToBottom();
+  }
+
+  void _stopVoiceSync() {
+    if (_voiceContent == null) return;
+    widget.voiceReveal?.removeListener(_onVoiceReveal);
+    _voiceContent = null;
   }
 
   /// Listener sullo scroll: aggiorna il flag in base alla posizione dell'utente.
@@ -122,6 +198,7 @@ class _CLIHistoryViewState extends State<CLIHistoryView> {
   /// Avvia l'effetto macchina da scrivere per stampare il testo carattere per carattere.
   void _startTypewriter(String text, String messageId) {
     _typewriterTimer?.cancel();
+    _stopVoiceSync();
     _lastTypewrittenMessageId = messageId;
     _typedText = "";
     _charIndex = 0;
@@ -133,9 +210,9 @@ class _CLIHistoryViewState extends State<CLIHistoryView> {
           _typedText += text[_charIndex];
           _charIndex++;
         });
-        if (_shouldAutoScroll) {
-          _jumpToBottom();
-        }
+        // Dopo il layout: maxScrollExtent include la riga appena aggiunta solo
+        // a frame completato.
+        _scheduleScrollToBottom();
       } else {
         timer.cancel();
       }
@@ -145,7 +222,7 @@ class _CLIHistoryViewState extends State<CLIHistoryView> {
   /// Pianifica uno scroll istantaneo al fondo dopo il layout del frame corrente.
   void _scheduleScrollToBottom() {
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (_shouldAutoScroll) {
+      if (mounted && _shouldAutoScroll) {
         _jumpToBottom();
       }
     });
@@ -161,147 +238,187 @@ class _CLIHistoryViewState extends State<CLIHistoryView> {
     }
   }
 
+  /// Stato vuoto guidato: prima del primo turno il terminale spiega cosa fare.
+  Widget _buildEmptyState() {
+    return const Padding(
+      padding: EdgeInsets.only(top: 8.0),
+      child: Text(
+        "CANALE APERTO CON PANOPTICON.\n\n"
+        "Scrivi liberamente il tuo messaggio e premi INVIO.\n"
+        "Persuadi, argomenta, metti alla prova la sua logica: "
+        "ogni frase sposta i pilastri della griglia.\n\n"
+        "Digita /menu per salvare e tornare al menu principale.",
+        style: TextStyle(
+          fontFamily: 'monospace',
+          color: Color(0xFF4D9966),
+          fontSize: 13.0,
+          height: 1.5,
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
+    if (widget.history.isEmpty && !widget.isLoading) {
+      return Container(
+        color: Colors.transparent,
+        padding: const EdgeInsets.all(16.0),
+        alignment: Alignment.topLeft,
+        child: _buildEmptyState(),
+      );
+    }
     return Container(
       color: Colors.transparent,
       padding: const EdgeInsets.all(16.0),
-      child: NotificationListener<ScrollNotification>(
-        onNotification: (notification) {
-          if (notification is ScrollUpdateNotification &&
-              notification.dragDetails != null) {
-            final pos = _scrollController.position;
-            final atBottom = (pos.maxScrollExtent - pos.pixels) <= 80.0;
-
-            if (_shouldAutoScroll != atBottom) {
-              setState(() {
-                _shouldAutoScroll = atBottom;
-              });
-            }
-          }
-
-          if (notification is UserScrollNotification &&
-              notification.direction != ScrollDirection.idle) {
-            final pos = _scrollController.position;
-            final atBottom = (pos.maxScrollExtent - pos.pixels) <= 80.0;
-
-            if (!atBottom && _shouldAutoScroll) {
-              setState(() {
-                _shouldAutoScroll = false;
-              });
-            }
-          }
-
+      // L'altezza dei messaggi è animata (AnimatedCrossFade): il fondo si sposta
+      // anche dopo l'ultimo carattere e va seguito ad ogni cambio di metriche.
+      child: NotificationListener<ScrollMetricsNotification>(
+        onNotification: (_) {
+          if (_shouldAutoScroll) _scheduleScrollToBottom();
           return false;
         },
-        child: ListView.builder(
-          controller: _scrollController,
-          itemCount: widget.history.length +
-              (widget.isLoading ? 1 + widget.loadingLogs.length : 0),
-          itemBuilder: (context, index) {
-            // 1. Renderizzazione dei messaggi standard della cronologia
-            if (index < widget.history.length) {
-              final msg = widget.history[index];
-              final isUser = msg.role == 'user';
+        child: NotificationListener<ScrollNotification>(
+          onNotification: (notification) {
+            if (notification is ScrollUpdateNotification &&
+                notification.dragDetails != null) {
+              final pos = _scrollController.position;
+              final atBottom = (pos.maxScrollExtent - pos.pixels) <= 80.0;
 
-              // Applica l'effetto macchina da scrivere solo all'ultimo messaggio dell'IA
-              final isLastModelMsg =
-                  !isUser && index == widget.history.length - 1;
-              final displayText = isLastModelMsg ? _typedText : msg.content;
-
-              return Padding(
-                padding: const EdgeInsets.symmetric(vertical: 6.0),
-                child: AnimatedCrossFade(
-                  firstChild: _buildMessageRow(isUser, displayText),
-                  secondChild: _buildMessageRow(isUser, msg.content),
-                  crossFadeState: isLastModelMsg
-                      ? CrossFadeState.showFirst
-                      : CrossFadeState.showSecond,
-                  duration: const Duration(milliseconds: 100),
-                ),
-              );
+              if (_shouldAutoScroll != atBottom) {
+                setState(() {
+                  _shouldAutoScroll = atBottom;
+                });
+              }
             }
 
-            // 2. Renderizzazione dei log intermedi di avanzamento dell'inferenza
-            final loadingIndex = index - widget.history.length;
+            if (notification is UserScrollNotification &&
+                notification.direction != ScrollDirection.idle) {
+              final pos = _scrollController.position;
+              final atBottom = (pos.maxScrollExtent - pos.pixels) <= 80.0;
 
-            if (loadingIndex < widget.loadingLogs.length) {
-              return Padding(
-                padding: const EdgeInsets.symmetric(vertical: 4.0),
-                child: Text(
-                  widget.loadingLogs[loadingIndex],
-                  style: TextStyle(
-                    fontFamily: 'monospace',
-                    fontSize: 14.0,
-                    color: Colors.orange.shade700.withValues(alpha: 0.8),
+              if (!atBottom && _shouldAutoScroll) {
+                setState(() {
+                  _shouldAutoScroll = false;
+                });
+              }
+            }
+
+            return false;
+          },
+          child: ListView.builder(
+            controller: _scrollController,
+            itemCount: widget.history.length +
+                (widget.isLoading ? 1 + widget.loadingLogs.length : 0),
+            itemBuilder: (context, index) {
+              // 1. Renderizzazione dei messaggi standard della cronologia
+              if (index < widget.history.length) {
+                final msg = widget.history[index];
+                final isUser = msg.role == 'user';
+
+                // Applica l'effetto macchina da scrivere solo all'ultimo messaggio dell'IA
+                final isLastModelMsg =
+                    !isUser && index == widget.history.length - 1;
+                final displayText = isLastModelMsg ? _typedText : msg.content;
+
+                return Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 6.0),
+                  child: AnimatedCrossFade(
+                    firstChild: _buildMessageRow(msg, displayText),
+                    secondChild: _buildMessageRow(msg, msg.content),
+                    crossFadeState: isLastModelMsg
+                        ? CrossFadeState.showFirst
+                        : CrossFadeState.showSecond,
+                    duration: const Duration(milliseconds: 100),
                   ),
-                ),
-              );
-            } else {
-              // Renderizzazione dell'indicatore di caricamento attivo principale
-              return Padding(
-                padding: const EdgeInsets.symmetric(vertical: 6.0),
-                child: Row(
-                  children: [
-                    const SizedBox(
-                      width: 12.0,
-                      height: 12.0,
-                      child: CircularProgressIndicator(
-                        strokeWidth: 2.0,
-                        valueColor:
-                            AlwaysStoppedAnimation<Color>(Colors.orange),
-                      ),
+                );
+              }
+
+              // 2. Renderizzazione dei log intermedi di avanzamento dell'inferenza
+              final loadingIndex = index - widget.history.length;
+
+              if (loadingIndex < widget.loadingLogs.length) {
+                return Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 4.0),
+                  child: Text(
+                    widget.loadingLogs[loadingIndex],
+                    style: TextStyle(
+                      fontFamily: 'monospace',
+                      fontSize: 14.0,
+                      color: Colors.orange.shade700.withValues(alpha: 0.8),
                     ),
-                    const SizedBox(width: 8.0),
-                    Expanded(
-                      child: AnimatedSwitcher(
-                        duration: const Duration(milliseconds: 350),
-                        switchInCurve: Curves.easeInOut,
-                        switchOutCurve: Curves.easeInOut,
-                        transitionBuilder:
-                            (Widget child, Animation<double> animation) {
-                          return FadeTransition(
-                            opacity: animation,
-                            child: SlideTransition(
-                              position: Tween<Offset>(
-                                begin: const Offset(0.0, 0.15),
-                                end: Offset.zero,
-                              ).animate(animation),
-                              child: child,
-                            ),
-                          );
-                        },
-                        child: Align(
-                          alignment: Alignment.centerLeft,
-                          key: ValueKey<String>(widget.currentLoadingMessage),
-                          child: Text(
-                            widget.currentLoadingMessage,
-                            style: const TextStyle(
-                              fontFamily: 'monospace',
-                              fontSize: 14.0,
-                              color: Colors.orange,
+                  ),
+                );
+              } else {
+                // Renderizzazione dell'indicatore di caricamento attivo principale
+                return Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 6.0),
+                  child: Row(
+                    children: [
+                      const SizedBox(
+                        width: 12.0,
+                        height: 12.0,
+                        child: CircularProgressIndicator(
+                          strokeWidth: 2.0,
+                          valueColor:
+                              AlwaysStoppedAnimation<Color>(Colors.orange),
+                        ),
+                      ),
+                      const SizedBox(width: 8.0),
+                      Expanded(
+                        child: AnimatedSwitcher(
+                          duration: const Duration(milliseconds: 350),
+                          switchInCurve: Curves.easeInOut,
+                          switchOutCurve: Curves.easeInOut,
+                          transitionBuilder:
+                              (Widget child, Animation<double> animation) {
+                            return FadeTransition(
+                              opacity: animation,
+                              child: SlideTransition(
+                                position: Tween<Offset>(
+                                  begin: const Offset(0.0, 0.15),
+                                  end: Offset.zero,
+                                ).animate(animation),
+                                child: child,
+                              ),
+                            );
+                          },
+                          child: Align(
+                            alignment: Alignment.centerLeft,
+                            key: ValueKey<String>(widget.currentLoadingMessage),
+                            child: Text(
+                              widget.currentLoadingMessage,
+                              style: const TextStyle(
+                                fontFamily: 'monospace',
+                                fontSize: 14.0,
+                                color: Colors.orange,
+                              ),
                             ),
                           ),
                         ),
                       ),
-                    ),
-                  ],
-                ),
-              );
-            }
-          },
+                    ],
+                  ),
+                );
+              }
+            },
+          ),
         ),
       ),
     );
   }
 
   /// Crea la riga del singolo messaggio formattato con i colori del terminale retro.
-  Widget _buildMessageRow(bool isUser, String text) {
+  Widget _buildMessageRow(ChatMessage msg, String text) {
+    final isUser = msg.role == 'user';
+    final label =
+        isUser ? UserProfile.resolve(msg.displayNameSnapshot) : "PANOPTICON";
+
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         Text(
-          isUser ? "AURA_USER" : "PANOPTICON",
+          label,
           style: TextStyle(
             fontFamily: 'monospace',
             fontWeight: FontWeight.bold,

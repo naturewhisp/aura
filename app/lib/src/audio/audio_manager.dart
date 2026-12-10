@@ -1,10 +1,84 @@
+import 'dart:convert';
 import 'dart:io';
 import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
 import 'package:audioplayers/audioplayers.dart';
+import 'package:aura_core/aura_core.dart';
 import 'sound_generator.dart';
 import 'audio_scene.dart';
 import 'bgm_player.dart';
 import 'audio_scene_machine.dart';
+
+/// Implementazione concreta di [AudioAssetSource] basata su [rootBundle] di Flutter con fallback locale.
+class FlutterBundleAudioSource implements AudioAssetSource {
+  final String assetPathPrefix;
+
+  FlutterBundleAudioSource({this.assetPathPrefix = 'assets/audio'});
+
+  @override
+  Future<List<int>?> read(String filename) async {
+    try {
+      final byteData = await rootBundle.load('$assetPathPrefix/$filename');
+      return byteData.buffer
+          .asUint8List(byteData.offsetInBytes, byteData.lengthInBytes);
+    } catch (_) {
+      final file = File('$assetPathPrefix/$filename');
+      if (file.existsSync()) {
+        return file.readAsBytesSync();
+      }
+      return null;
+    }
+  }
+}
+
+/// Implementazione concreta di [ManagedAudioStore] su filesystem locale.
+class DiskManagedAudioStore implements ManagedAudioStore {
+  final String storeDirPath;
+
+  DiskManagedAudioStore(this.storeDirPath);
+
+  @override
+  Future<List<int>?> read(String filename) async {
+    final file = File('$storeDirPath/$filename');
+    if (file.existsSync()) {
+      return file.readAsBytesSync();
+    }
+    return null;
+  }
+
+  @override
+  Future<void> writeAtomically(String filename, List<int> bytes) async {
+    final targetFile = File('$storeDirPath/$filename');
+    final tempFile = File(
+        '$storeDirPath/$filename.tmp_${DateTime.now().microsecondsSinceEpoch}');
+    if (!targetFile.parent.existsSync()) {
+      targetFile.parent.createSync(recursive: true);
+    }
+    await tempFile.writeAsBytes(bytes, flush: true);
+    if (targetFile.existsSync()) {
+      await targetFile.delete();
+    }
+    await tempFile.rename(targetFile.path);
+  }
+
+  @override
+  Future<void> delete(String filename) async {
+    final file = File('$storeDirPath/$filename');
+    if (file.existsSync()) {
+      await file.delete();
+    }
+  }
+}
+
+/// Implementazione concreta di [ProceduralAudioFallback] basata su [SoundGenerator].
+class SoundGeneratorProceduralAudioFallback implements ProceduralAudioFallback {
+  const SoundGeneratorProceduralAudioFallback();
+
+  @override
+  Future<List<int>> generate(AudioTrackDescriptor descriptor) async {
+    return SoundGenerator.generateTrackBuffer(descriptor.filename);
+  }
+}
 
 /// Implementazione di [BgmPlayer] basata su [AudioPlayer] nativo del pacchetto `audioplayers`.
 class AudioplayersBgmPlayer implements BgmPlayer {
@@ -71,6 +145,8 @@ class AudioManager {
 
   bool _initialized = false;
   bool _audioEnabled = true;
+  bool _musicEnabled = true;
+  bool _sfxEnabled = true;
   bool _playersCreated = false;
   bool _sfxPlayersCreated = false;
   bool _disposed = false;
@@ -108,12 +184,20 @@ class AudioManager {
   /// Indica se il gestore audio è stato correttamente inizializzato.
   bool get isInitialized => _initialized;
 
-  /// Indica se la riproduzione audio è abilitata.
+  /// Indica se la riproduzione audio globale è abilitata.
   bool get audioEnabled => _audioEnabled;
+
+  /// Indica se la musica di sottofondo (BGM) è abilitata.
+  bool get musicEnabled => _musicEnabled;
+
+  /// Indica se gli effetti sonori (SFX) sono abilitati.
+  bool get sfxEnabled => _sfxEnabled;
 
   /// Restituisce i BPM effettivi della traccia in esecuzione ricavati dal profilo attivo.
   double get currentBpm {
-    if (_disposed || !_initialized || !_audioEnabled) return 0.0;
+    if (_disposed || !_initialized || !_audioEnabled || !_musicEnabled) {
+      return 0.0;
+    }
     return _machine.currentBpm;
   }
 
@@ -122,22 +206,34 @@ class AudioManager {
 
   /// Restituisce il timestamp di avvio della traccia attiva.
   DateTime get trackStartTime {
-    if (_disposed || !_initialized) {
+    if (_disposed || !_initialized || !_audioEnabled || !_musicEnabled) {
       return _idleTrackStartTime;
     }
     return _machine.trackStartTime;
   }
 
   /// Inizializza il modulo audio, genera i file WAV procedurali su disco e alloca il pool dei player.
-  Future<void> initialize(String appDataPath,
-      {bool audioEnabled = true}) async {
+  Future<void> initialize(
+    String appDataPath, {
+    bool? audioEnabled,
+    bool? musicEnabled,
+    bool? sfxEnabled,
+  }) async {
     if (_disposed) {
       throw StateError("Impossibile inizializzare un AudioManager dismesso.");
     }
     if (_initialized) {
       return;
     }
-    _audioEnabled = audioEnabled;
+    if (audioEnabled != null) {
+      _audioEnabled = audioEnabled;
+    }
+    if (musicEnabled != null) {
+      _musicEnabled = musicEnabled;
+    }
+    if (sfxEnabled != null) {
+      _sfxEnabled = sfxEnabled;
+    }
 
     // Avviso specifico per la piattaforma Windows
     if (Platform.isWindows &&
@@ -159,8 +255,12 @@ class AudioManager {
         trackPaths: const {},
       );
 
-      if (!_audioEnabled) {
+      if (!_audioEnabled || !_musicEnabled) {
         await _machine.suspendAudio();
+      }
+
+      if (_isDucked) {
+        await _machine.setDucked(true);
       }
 
       _playersCreated = true;
@@ -174,24 +274,91 @@ class AudioManager {
       return;
     }
 
-    // Assicura che la directory temporanea per i file audio esista
+    // Assicura che le directory per lo store gestito ed il fallback degradato esistano
     final audioDir = Directory('$appDataPath/audio');
+    final degradedDir = Directory('$appDataPath/audio/degraded');
     if (!audioDir.existsSync()) {
       audioDir.createSync(recursive: true);
     }
+    if (!degradedDir.existsSync()) {
+      degradedDir.createSync(recursive: true);
+    }
 
-    // Genera proceduralmente tutti i suoni WAV necessari al gioco
-    await SoundGenerator.generateAllSounds(audioDir.path);
+    final bundleSource = FlutterBundleAudioSource();
+    final managedStore = DiskManagedAudioStore(audioDir.path);
+    const fallback = SoundGeneratorProceduralAudioFallback();
 
-    // Memorizza i percorsi dei file WAV generati
-    _bgmMainPath = '${audioDir.path}/bgm_main.wav';
-    _bgmAmbientPath = '${audioDir.path}/bgm_ambient.wav';
-    _bgmTensePath = '${audioDir.path}/bgm_tense.wav';
-    _bgmEpicPath = '${audioDir.path}/bgm_epic.wav';
-    _sfxClickPath = '${audioDir.path}/sfx_click.wav';
-    _sfxAlertPath = '${audioDir.path}/sfx_alert.wav';
-    _sfxGlitchPath = '${audioDir.path}/sfx_glitch.wav';
-    _sfxChimePath = '${audioDir.path}/sfx_chime.wav';
+    final engine = AudioImportEngine(
+      bundledSource: bundleSource,
+      managedStore: managedStore,
+      proceduralFallback: fallback,
+    );
+
+    final resolvedPaths = <String, String>{};
+
+    AudioManifest? manifest;
+    try {
+      final manifestBytes = await bundleSource.read('audio_manifest.json');
+      if (manifestBytes != null) {
+        final jsonStr = utf8.decode(manifestBytes);
+        manifest = AudioManifest.fromJson(jsonDecode(jsonStr));
+      }
+    } catch (e) {
+      debugPrint(
+          '[AUDIO] Warning: Impossibile decodificare audio_manifest.json ($e). Fallback procedurale attivo.');
+    }
+
+    if (manifest != null) {
+      final resolvedMap = await engine.resolveAll(manifest);
+      for (final entry in resolvedMap.entries) {
+        final track = entry.value;
+        if (track.isProceduralFallback) {
+          debugPrint(
+              '[AUDIO] [WARN] Traccia "${track.descriptor.id}" caricata in modalità degradata (proceduralFallback).');
+          final degradedFile =
+              File('${degradedDir.path}/${track.descriptor.filename}');
+          if (!degradedFile.existsSync()) {
+            await degradedFile.writeAsBytes(track.bytes);
+          }
+          resolvedPaths[track.descriptor.filename] = degradedFile.path;
+        } else {
+          resolvedPaths[track.descriptor.filename] =
+              '${audioDir.path}/${track.descriptor.filename}';
+        }
+      }
+    } else {
+      await SoundGenerator.generateAllSounds(degradedDir.path);
+      for (final filename in [
+        'bgm_main.wav',
+        'bgm_ambient.wav',
+        'bgm_tense.wav',
+        'bgm_epic.wav',
+        'sfx_click.wav',
+        'sfx_alert.wav',
+        'sfx_glitch.wav',
+        'sfx_chime.wav'
+      ]) {
+        resolvedPaths[filename] = '${degradedDir.path}/$filename';
+      }
+    }
+
+    // Memorizza i percorsi dei file WAV verificati
+    _bgmMainPath =
+        resolvedPaths['bgm_main.wav'] ?? '${degradedDir.path}/bgm_main.wav';
+    _bgmAmbientPath = resolvedPaths['bgm_ambient.wav'] ??
+        '${degradedDir.path}/bgm_ambient.wav';
+    _bgmTensePath =
+        resolvedPaths['bgm_tense.wav'] ?? '${degradedDir.path}/bgm_tense.wav';
+    _bgmEpicPath =
+        resolvedPaths['bgm_epic.wav'] ?? '${degradedDir.path}/bgm_epic.wav';
+    _sfxClickPath =
+        resolvedPaths['sfx_click.wav'] ?? '${degradedDir.path}/sfx_click.wav';
+    _sfxAlertPath =
+        resolvedPaths['sfx_alert.wav'] ?? '${degradedDir.path}/sfx_alert.wav';
+    _sfxGlitchPath =
+        resolvedPaths['sfx_glitch.wav'] ?? '${degradedDir.path}/sfx_glitch.wav';
+    _sfxChimePath =
+        resolvedPaths['sfx_chime.wav'] ?? '${degradedDir.path}/sfx_chime.wav';
 
     // Crea i player di sottofondo nativi (sempre creati per prevenire stati incoerenti)
     final bgmMainPlayer = AudioPlayer();
@@ -232,8 +399,12 @@ class AudioManager {
       trackPaths: trackPaths,
     );
 
-    if (!_audioEnabled) {
+    if (!_audioEnabled || !_musicEnabled) {
       await _machine.suspendAudio();
+    }
+
+    if (_isDucked) {
+      await _machine.setDucked(true);
     }
 
     _playersCreated = true;
@@ -246,18 +417,74 @@ class AudioManager {
     }
   }
 
+  bool _focusDucked = false;
+
+  /// Attenuazione richiesta dalla voce sintetica mentre parla.
+  bool _voiceDucked = false;
+
+  /// La musica è attenuata se la finestra non ha il focus **oppure** se la voce parla:
+  /// le due cause si combinano e la fine di una non annulla l'altra.
+  bool get _isDucked => _focusDucked || _voiceDucked;
+
   /// Abilita o disabilita dinamicamente l'audio globale.
   Future<void> setAudioEnabled(bool enabled) async {
-    if (_disposed || !_playersCreated) return;
+    if (_disposed) return;
     if (_audioEnabled == enabled) return;
     _audioEnabled = enabled;
 
-    if (!_audioEnabled) {
+    if (!_playersCreated) return;
+
+    if (!_audioEnabled || !_musicEnabled) {
       await _machine.suspendAudio();
     } else {
       await _machine.resumeAudio();
     }
   }
+
+  /// Abilita o disabilita separatamente la musica di sottofondo (BGM).
+  Future<void> setMusicEnabled(bool enabled) async {
+    if (_disposed) return;
+    if (_musicEnabled == enabled) return;
+    _musicEnabled = enabled;
+
+    if (!_playersCreated) return;
+
+    if (!_musicEnabled || !_audioEnabled) {
+      await _machine.suspendAudio();
+    } else {
+      await _machine.resumeAudio();
+    }
+  }
+
+  /// Abilita o disabilita separatamente gli effetti sonori (SFX).
+  Future<void> setSfxEnabled(bool enabled) async {
+    if (_disposed) return;
+    _sfxEnabled = enabled;
+  }
+
+  /// Applica o rimuove l'attenuazione audio (ducking) in risposta alla perdita di focus della finestra.
+  Future<void> setFocusDucked(bool ducked) async {
+    if (_disposed) return;
+    if (_focusDucked == ducked) return;
+    final before = _isDucked;
+    _focusDucked = ducked;
+    if (!_playersCreated || before == _isDucked) return;
+    await _machine.setDucked(_isDucked);
+  }
+
+  /// Applica o rimuove l'attenuazione della musica mentre la voce sintetica parla.
+  Future<void> setVoiceDucked(bool ducked) async {
+    if (_disposed) return;
+    if (_voiceDucked == ducked) return;
+    final before = _isDucked;
+    _voiceDucked = ducked;
+    if (!_playersCreated || before == _isDucked) return;
+    await _machine.setDucked(_isDucked);
+  }
+
+  /// Vero se la musica è attualmente attenuata (per focus o per voce).
+  @visibleForTesting
+  bool get isDucked => _isDucked;
 
   /// Avvia la transizione verso uno stato della scena musicale.
   Future<void> transitionTo(AudioSceneState nextState,
@@ -267,6 +494,10 @@ class AudioManager {
     if (!_initialized) {
       _pendingScene = nextState;
       return;
+    }
+
+    if (!_audioEnabled || !_musicEnabled) {
+      await _machine.suspendAudio();
     }
 
     try {
@@ -284,7 +515,13 @@ class AudioManager {
 
   /// Esegue la riproduzione interna di un file SFX in modalità Fire-and-Forget.
   void _playSfx(AudioPlayer player, String? path, {double volume = 1.0}) {
-    if (_disposed || !_playersCreated || !_audioEnabled || path == null) return;
+    if (_disposed ||
+        !_playersCreated ||
+        !_audioEnabled ||
+        !_sfxEnabled ||
+        path == null) {
+      return;
+    }
     player.stop().then((_) {
       player.play(DeviceFileSource(path)).then((_) {
         player.setVolume(volume);
@@ -348,6 +585,10 @@ class AudioManager {
   void resetForTesting() {
     _initialized = false;
     _audioEnabled = true;
+    _musicEnabled = true;
+    _sfxEnabled = true;
+    _focusDucked = false;
+    _voiceDucked = false;
     _playersCreated = false;
     _sfxPlayersCreated = false;
     _disposed = false;

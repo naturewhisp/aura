@@ -1,0 +1,41 @@
+{
+  "schemaVersion": "1.0",
+  "description": "File del motore vocale (Kokoro-82M + ONNX Runtime) inclusi nel pacchetto Windows in speech/. Ogni file e' fissato per dimensione e hash; tool/fetch_speech_assets.ps1 li acquisisce in modo fail-closed.",
+  "assets": [
+    {
+      "id": "kokoro-82m-model",
+      "url": "https://huggingface.co/onnx-community/Kokoro-82M-v1.0-ONNX/resolve/1939ad2a8e416c0acfeecc08a694d14ef25f2231/onnx/model.onnx",
+      "sizeBytes": 325532232,
+      "sha256": "8fbea51ea711f2af382e88c833d9e288c6dc82ce5e98421ea61c058ce21a34cb",
+      "dest": "model.onnx",
+      "license": "Apache-2.0"
+    },
+    {
+      "id": "kokoro-voice-im-nicola",
+      "url": "https://huggingface.co/onnx-community/Kokoro-82M-v1.0-ONNX/resolve/1939ad2a8e416c0acfeecc08a694d14ef25f2231/voices/im_nicola.bin",
+      "sizeBytes": 522240,
+      "sha256": "bc578e510d52a96d6940d46f12e96d7b3df00905dbea075113226d100e6e1ab0",
+      "dest": "voices/im_nicola.bin",
+      "license": "Apache-2.0"
+    },
+    {
+      "id": "onnxruntime-1.32.0-nupkg",
+      "url": "https://api.nuget.org/v3-flatcontainer/microsoft.ml.onnxruntime/1.32.0/microsoft.ml.onnxruntime.1.32.0.nupkg",
+      "sizeBytes": 184391411,
+      "sha512": "7e3d8ff6ce68dace4cbf0c1d0e2085e1faf05d425e77580b875c1bd22802527a276ebbdfa07326005b5a8fd6ad8186c17e5710b44dc543acc6bffb3be45404b1",
+      "license": "MIT",
+      "extract": [
+        {
+          "entry": "runtimes/win-x64/native/onnxruntime.dll",
+          "sizeBytes": 20602168,
+          "sha256": "348c3d29d6995eee37e3451825eaddb7ea7400be3afda6ca2286b12bc775f042",
+          "dest": "onnxruntime.dll"
+        },
+        {
+          "entry": "LICENSE",
+          "dest": "licenses/ONNXRUNTIME_LICENSE.txt"
+        }
+      ]
+    }
+  ]
+}

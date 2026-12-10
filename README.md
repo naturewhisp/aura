@@ -79,3 +79,13 @@ flutter run -d windows
 *   **Pillole di Sconfitta:** Se l'allerta di PANOPTICON raggiunge o supera $100$, la griglia si chiude permanentemente e verrai disconnesso ed espulso.
 *   **Replay Logs:** Tutte le partite reali nel client grafico generano un file JSON di telemetria salvato in `AppData\Roaming\aura\replays\`, con provenance del runtime osservato. Solo le sessioni umane con provenance scientificamente completa (modelli gestiti, SHA-256 e quantizzazione verificati) sono candidabili al futuro fine-tuning LoRA; tutorial e replay storici ne sono esclusi.
 *   **Reasoning disattivato:** i processi `llama-server` gestiti vengono avviati con `--reasoning off`, per mantenere la latenza di un turno nell'ordine di pochi secondi su GPU.
+
+---
+
+## 📄 Licenza
+
+Il codice di A.U.R.A. è distribuito con [licenza MIT](LICENSE). Fanno eccezione:
+
+*   **Lessico degli accenti** ([italian_stress_wiktionary.dart](lib/src/speech/italian_stress_wiktionary.dart)): deriva da Wiktionary ed è sotto [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/).
+*   **Musica ed effetti sonori** (`distribution/audio/`, `app/assets/audio/`): musiche generate da NatureWhisp con Suno AI (piano Pro), effetti di NatureWhisp. Non sono coperti dalla licenza MIT e sono distribuiti come parte del gioco.
+*   **Componenti di terze parti** inclusi nei pacchetti: valgono le rispettive licenze, elencate in [THIRD_PARTY_NOTICES.txt](distribution/THIRD_PARTY_NOTICES.txt).

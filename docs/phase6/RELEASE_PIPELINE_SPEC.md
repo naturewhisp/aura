@@ -719,15 +719,18 @@ Asset opzionali:
 
 ```text
 AURA-AudioPack-<version>.zip
-aura-v<version>-macos-universal.zip (esclusivamente nelle Release Candidate con release_kind: candidate, Fase 6.11)
+aura-v<version>-macos-universal.zip (sperimentale, in ogni release)
 catalog signature files
 public key metadata
 provenance attestations
 debug symbols
 ```
 
-> [!CAUTION]
-> **Invariante di Piattaforma macOS**: L'asset `aura-v<version>-macos-universal.zip` è compilato e allegato esclusivamente nei workflow con `release_kind: candidate`. Nelle release ufficiali (`release_kind: official`), la presenza di qualsiasi archivio macOS o riferimento in `release-manifest.json` / `SHA256SUMS.txt` costituisce una violazione bloccante e causa il fallimento fail-closed immediato di `tool/verify_release_assets.ps1`.
+> [!IMPORTANT]
+> **Asset macOS**: `aura-v<version>-macos-universal.zip` è allegato sia alle candidate sia alle release ufficiali, dichiarato
+> come `macosExperimentalFile` in `release-manifest.json`. Se manca, la pipeline fallisce. Fino al 2026-12-10 era vietato nelle
+> release ufficiali; l'utente ha rimosso il vincolo perché il progetto è una demo non commerciale. L'app macOS non è mai stata
+> provata su un Mac reale, non è notarizzata e le note di rilascio lo dichiarano.
 
 I nomi effettivi già prodotti dagli script possono essere mantenuti. Un cambio di naming deve essere atomico e documentato.
 

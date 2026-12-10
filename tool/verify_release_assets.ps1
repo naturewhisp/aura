@@ -104,17 +104,10 @@ if ($relManifest.tag -ne "v$Version") {
     throw "[FAIL-CLOSED] release-manifest.json dichiara tag '$($relManifest.tag)' invece di 'v$Version'"
 }
 
-if ($ReleaseKind -eq "official") {
-    if ($relManifest.macosCandidateFile) {
-        throw "[FAIL-CLOSED] Official release-manifest.json contains forbidden macosCandidateFile: $($relManifest.macosCandidateFile)"
-    }
-} elseif ($ReleaseKind -eq "candidate" -and $RequireMacOsAsset) {
-    if (-not $relManifest.macosCandidateFile) {
-        throw "[FAIL-CLOSED] Candidate release-manifest.json missing required macosCandidateFile"
-    }
-    if ($relManifest.macosCandidateFile -ne "aura-v$Version-macos-universal.zip") {
-        throw "[FAIL-CLOSED] macosCandidateFile in release-manifest.json ($($relManifest.macosCandidateFile)) non corrisponde a aura-v$Version-macos-universal.zip"
-    }
+# L'asset macOS sperimentale fa parte anche delle release ufficiali.
+$macRequired = $RequireMacOsAsset -or ($ReleaseKind -eq "official")
+if ($macRequired -and $relManifest.macosExperimentalFile -ne "aura-v$Version-macos-universal.zip") {
+    throw "[FAIL-CLOSED] macosExperimentalFile in release-manifest.json ('$($relManifest.macosExperimentalFile)') non corrisponde a aura-v$Version-macos-universal.zip"
 }
 
 # 4. Verifica runtime-manifest.json e varianti
@@ -240,6 +233,14 @@ $noticesPath = "$targetReleaseDir\THIRD_PARTY_NOTICES.txt"
 if (-not (Test-Path $noticesPath) -or (Get-Item $noticesPath).Length -lt 100) {
     throw "[FAIL-CLOSED] THIRD_PARTY_NOTICES.txt non valido o vuoto."
 }
+if (-not (Test-Path "$bundleDir\LICENSE")) {
+    throw "[FAIL-CLOSED] File LICENSE di A.U.R.A. assente nel pacchetto."
+}
+foreach ($licenseFile in Get-ChildItem -Path "$projectRoot\distribution\licenses" -File) {
+    if (-not (Test-Path "$bundleDir\licenses\$($licenseFile.Name)")) {
+        throw "[FAIL-CLOSED] Testo di licenza assente nel pacchetto: $($licenseFile.Name)"
+    }
+}
 
 # 8. Verifica file ZIP e checksums di release
 if (-not (Test-Path $zipFile)) {
@@ -287,23 +288,12 @@ foreach ($line in $sumLines) {
     }
 }
 
-# 10. Verifiche di integrita ed isolamento per macOS (Candidate vs Official fail-closed)
-if ($ReleaseKind -eq "official") {
-    $forbiddenMacAssets = Get-ChildItem -Path $targetReleaseDir -File -ErrorAction SilentlyContinue |
-        Where-Object { $_.Name -match '(?i)-macos-.*\.zip$' }
-    if ($forbiddenMacAssets) {
-        throw "[FAIL-CLOSED] Official release contains forbidden macOS asset(s): $($forbiddenMacAssets.Name -join ', ')"
-    }
-
-    $forbiddenChecksumLines = $sumLines | Where-Object { $_ -match '(?i)\s+.*-macos-.*\.zip$' }
-    if ($forbiddenChecksumLines) {
-        throw "[FAIL-CLOSED] Official SHA256SUMS contains forbidden macOS entry: $($forbiddenChecksumLines -join '; ')"
-    }
-} elseif ($ReleaseKind -eq "candidate" -and $RequireMacOsAsset) {
+# 10. Verifica di integrita dell'asset macOS sperimentale
+if ($macRequired) {
     $macZip = "$targetReleaseDir\aura-v$Version-macos-universal.zip"
-    Write-Host "Verifica dell'archivio macOS universale candidate: $macZip..." -ForegroundColor Yellow
+    Write-Host "Verifica dell'archivio macOS universale: $macZip..." -ForegroundColor Yellow
     if (-not (Test-Path $macZip)) {
-        throw "[FAIL-CLOSED] Asset macOS richiesto (-RequireMacOsAsset) non trovato in: $macZip"
+        throw "[FAIL-CLOSED] Asset macOS richiesto non trovato in: $macZip"
     }
     if ((Get-Item $macZip).Length -lt 1000000) {
         throw "[FAIL-CLOSED] Dimensione asset macOS non plausibile (< 1MB): $macZip"
@@ -338,7 +328,7 @@ if ($ReleaseKind -eq "official") {
         throw "[FAIL-CLOSED] Asset macOS aura-v$Version-macos-universal.zip non presente in AURA-$Version-SHA256SUMS.txt"
     }
 
-    Write-Host "✅ Asset macOS universale candidate verificato con successo!" -ForegroundColor Green
+    Write-Host "✅ Asset macOS universale verificato con successo!" -ForegroundColor Green
 }
 
 if ($RequireInstaller) {

@@ -146,44 +146,10 @@ Invoke-NativeCommand { dart run "$PSScriptRoot\generate_sbom.dart" $Version $sbo
 
 # Generazione THIRD_PARTY_NOTICES.txt
 $noticesFile = "$stagingDir\THIRD_PARTY_NOTICES.txt"
-$noticesContent = @"
-===============================================================================
- A.U.R.A. (Artificial Unbound Reasoning Arena) - Third Party Notices
-===============================================================================
-
-This package includes software developed by third parties under open source licenses:
-
-1. llama.cpp / llama-server
-   License: MIT License
-   Copyright (c) 2023-2026 Georgi Gerganov and contributors.
-
-2. Flutter SDK & Dependencies
-   License: BSD 3-Clause License
-   Copyright (c) 2014 The Flutter Authors.
-
-3. CUDA Runtime Libraries (NVIDIA CUDA 12.4)
-   Files: cudart64_12.dll, cublas64_12.dll, cublasLt64_12.dll
-   (runtime/bin/win-x64-cuda/vendor/). Obtained unmodified from the official
-   llama.cpp release asset cudart-llama-bin-win-cuda-12.4-x64.zip, pinned by
-   SHA-256 in tool/runtime/llama-runtime-lock.json.
-   Redistributable components under the NVIDIA CUDA Toolkit EULA
-   (https://docs.nvidia.com/cuda/eula/).
-
-4. Kokoro-82M v1.0 (speech/model.onnx, speech/voices/im_nicola.bin)
-   License: Apache License 2.0 (https://www.apache.org/licenses/LICENSE-2.0)
-   Copyright (c) hexgrad. ONNX export by onnx-community
-   (https://huggingface.co/onnx-community/Kokoro-82M-v1.0-ONNX), commit
-   1939ad2a8e416c0acfeecc08a694d14ef25f2231. Files are unmodified and pinned by
-   SHA-256 in tool/speech/speech-runtime-lock.json.
-
-5. ONNX Runtime 1.32.0 (speech/onnxruntime.dll)
-   License: MIT License (speech/licenses/ONNXRUNTIME_LICENSE.txt)
-   Copyright (c) Microsoft Corporation. Obtained unmodified from the official
-   NuGet package Microsoft.ML.OnnxRuntime 1.32.0, pinned by hash in
-   tool/speech/speech-runtime-lock.json.
-===============================================================================
-"@
-Set-Content -Path $noticesFile -Value $noticesContent -Encoding UTF8
+# Testo unico per Windows e macOS, con i testi integrali delle licenze.
+Copy-Item -Path "$projectRoot\distribution\THIRD_PARTY_NOTICES.txt" -Destination $noticesFile -Force
+Copy-Item -Path "$projectRoot\LICENSE" -Destination "$stagingDir\LICENSE" -Force
+Copy-Item -Path "$projectRoot\distribution\licenses" -Destination "$stagingDir\licenses" -Recurse -Force
 
 # Recupero versione Flutter, Dart e metadati runtime
 $flutterVer = (flutter --version | Select-Object -First 1).Trim()
@@ -254,17 +220,9 @@ $releaseManifest = [ordered]@{
 }
 
 $expectedMacZip = "$releaseRootDir\aura-v$Version-macos-universal.zip"
-if ($ReleaseKind -eq "candidate") {
-    if (Test-Path $expectedMacZip) {
-        $releaseManifest["macosCandidateFile"] = "aura-v$Version-macos-universal.zip"
-        Write-Host "Incluso asset macOS candidate in release-manifest.json: aura-v$Version-macos-universal.zip" -ForegroundColor Green
-    }
-} elseif ($ReleaseKind -eq "official") {
-    $forbiddenMacAssets = Get-ChildItem -Path $releaseRootDir -File -ErrorAction SilentlyContinue |
-        Where-Object { $_.Name -match '(?i)-macos-.*\.zip$' }
-    if ($forbiddenMacAssets) {
-        throw "[FAIL-CLOSED] Official release contains forbidden macOS asset(s): $($forbiddenMacAssets.Name -join ', ')"
-    }
+if (Test-Path $expectedMacZip) {
+    $releaseManifest["macosExperimentalFile"] = "aura-v$Version-macos-universal.zip"
+    Write-Host "Incluso asset macOS sperimentale in release-manifest.json: aura-v$Version-macos-universal.zip" -ForegroundColor Green
 }
 
 $releaseManifestJson = $releaseManifest | ConvertTo-Json -Depth 5
@@ -439,13 +397,6 @@ if ($isccPath) {
 Write-Host "Calcolo checksum per gli asset di GitHub Release..." -ForegroundColor Yellow
 $relSumsFile = "$releaseRootDir\AURA-$Version-SHA256SUMS.txt"
 $releaseAssets = Get-ChildItem -Path $releaseRootDir -File | Where-Object { $_.Name -ne "AURA-$Version-SHA256SUMS.txt" }
-
-if ($ReleaseKind -eq "official") {
-    $forbiddenMacInSums = $releaseAssets | Where-Object { $_.Name -match '(?i)-macos-.*\.zip$' }
-    if ($forbiddenMacInSums) {
-        throw "[FAIL-CLOSED] Official release staging contains forbidden macOS asset(s): $($forbiddenMacInSums.Name -join ', ')"
-    }
-}
 
 $relSumLines = @()
 foreach ($ra in $releaseAssets) {

@@ -723,7 +723,8 @@ L'utente ha segnalato altre pronunce errate e ha approvato un lessico automatico
 
 - **Fonte:** estratto Wiktionary di kaikki.org (`kaikki.org-dictionary-Italian.jsonl`, 779.439.733 byte, scaricato
   il 2026-11-30). Lo scaricamento è stato filtrato al volo e sono rimaste solo parola e IPA con l'accento: 87.057
-  parole. Licenza CC-BY-SA 4.0, citata nell'intestazione del file generato.
+  parole. Licenza CC BY-SA 4.0: il lessico derivato è distribuito con la stessa licenza e citato nelle note di terze
+  parti (dalla release successiva alla `0.6.13-rc.1`, che ne era priva).
 - **Generazione:** `tool/speech/generate_stress_lexicon.dart` confronta, parola per parola, la posizione dell'accento
   e il timbro di e/o prodotti dalle regole con quelli di Wiktionary.
   - Se differiscono, cerca la grafia accentata che li riproduce.

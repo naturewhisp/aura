@@ -181,7 +181,9 @@ void main(List<String> args) {
     ..writeln(
         '// non modificare a mano (le correzioni vanno in _stressLexicon).')
     ..writeln('// Accenti ricavati da Wiktionary (https://www.wiktionary.org),')
-    ..writeln('// estratto kaikki.org, licenza CC-BY-SA 4.0.')
+    ..writeln(
+        '// estratto kaikki.org. A differenza del resto del codice, questo file')
+    ..writeln('// e i suoi adattamenti sono sotto CC BY-SA 4.0.')
     ..writeln()
     ..writeln("part of 'italian_phonemizer.dart';")
     ..writeln()

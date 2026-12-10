@@ -39,10 +39,9 @@ concurrency:
 
 jobs:
   build-macos:
-    name: macOS Candidate Packaging (Apple Silicon)
+    name: macOS Experimental Packaging (Universal)
     runs-on: macos-15
     timeout-minutes: 25
-    if: ${{ inputs.release_kind == 'candidate' }}
 
     steps:
       - name: Checkout Repository
@@ -56,10 +55,6 @@ jobs:
           VER="${VER#v}"
           KIND="${{ inputs.release_kind }}"
           echo "Building macOS asset for version $VER (kind: $KIND)"
-          if [ "$KIND" != "candidate" ]; then
-            echo "::error::build-macos job must only run for release_kind == 'candidate'"
-            exit 1
-          fi
           echo "version=$VER" >> "$GITHUB_OUTPUT"
 
       - name: Run Shared Dart & Flutter Validation
@@ -127,17 +122,21 @@ jobs:
         shell: bash
         run: |
           VER="${{ steps.mac-params.outputs.version }}"
-          cp -R app/build/macos/Build/Products/Release/aura_app.app AURA.app
+          # L'app viaggia con le note di terze parti e i testi delle licenze.
+          mkdir -p macos-package
+          ditto app/build/macos/Build/Products/Release/aura_app.app macos-package/AURA.app
+          cp LICENSE distribution/THIRD_PARTY_NOTICES.txt macos-package/
+          cp -R distribution/licenses macos-package/licenses
           ZIP_NAME="aura-v${VER}-macos-universal.zip"
-          ditto -c -k --keepParent AURA.app "$ZIP_NAME"
+          ditto -c -k macos-package "$ZIP_NAME"
           echo "=== Checksum SHA256 of $ZIP_NAME ==="
           shasum -a 256 "$ZIP_NAME"
           ls -la "$ZIP_NAME"
 
-      - name: Upload macOS Release Candidate Artifact
+      - name: Upload macOS Release Artifact
         uses: actions/upload-artifact@v4
         with:
-          name: macos-release-candidate-asset
+          name: macos-release-asset
           path: aura-v${{ steps.mac-params.outputs.version }}-macos-universal.zip
           retention-days: 5
 
@@ -146,7 +145,6 @@ jobs:
     runs-on: windows-latest
     timeout-minutes: 45
     needs: [build-macos]
-    if: always() && (needs.build-macos.result == 'success' || needs.build-macos.result == 'skipped')
 
     permissions:
       contents: write
@@ -287,15 +285,13 @@ jobs:
               throw "[FAIL-CLOSED] Acquisizione binari llama.cpp fallita: $($_.Exception.Message)"
           }
 
-      - name: Download macOS Candidate Asset
-        if: ${{ steps.params.outputs.release_kind == 'candidate' }}
+      - name: Download macOS Asset
         uses: actions/download-artifact@v4
         with:
-          name: macos-release-candidate-asset
+          name: macos-release-asset
           path: release/
 
-      - name: Validate Downloaded macOS Candidate Asset
-        if: ${{ steps.params.outputs.release_kind == 'candidate' }}
+      - name: Validate Downloaded macOS Asset
         shell: pwsh
         run: |
           $ver = "${{ steps.params.outputs.version }}"
@@ -357,9 +353,7 @@ jobs:
           if ($reqInst) {
               $params.RequireInstaller = $true
           }
-          if ($kind -eq "candidate") {
-              $params.RequireMacOsAsset = $true
-          }
+          $params.RequireMacOsAsset = $true
           try {
               & .\tool\verify_release_assets.ps1 @params
           } catch {
@@ -379,9 +373,8 @@ jobs:
           $llamaCppTag = $runtimeLock.llamaCppTag
 
           $isCandidateMsg = if ($kind -eq "candidate") { "`n> [!WARNING]`n> **TEST BUILD — DO NOT REDISTRIBUTE**`n" } else { "" }
-          $macComponent = if ($kind -eq "candidate") { "- **Asset macOS Universale (Experimental Playtest)**: ``aura-v$ver-macos-universal.zip`` (Apple Silicon arm64 / Intel x86_64)`n" } else { "" }
-          $macInstructions = if ($kind -eq "candidate") {
-              @'
+          $macComponent = "- **Asset macOS Universale (sperimentale, mai provato su un Mac reale)**: ``aura-v$ver-macos-universal.zip`` (Apple Silicon arm64 / Intel x86_64)`n"
+          $macInstructions = @'
 
           ## Istruzioni Rapide per Tester macOS (Apple Silicon Playtest)
           1. **Download ed Estrazione**: Scarica ed estrai `aura-v{0}-macos-universal.zip` per ottenere l'applicazione `AURA.app`.
@@ -395,9 +388,8 @@ jobs:
              - Avvia `AURA.app` (si connetterà automaticamente a `localhost:1234`);
              - Gioca una sessione di almeno 10 turni per consentire la maturazione delle metriche diegetiche;
              - Al termine, condividi il file di log salvato in `~/Library/Application Support/AURA/replays/`.
-          *(Per la documentazione completa di installazione e troubleshooting, consulta la [Guida Operativa Playtest macOS](https://github.com/naturewhisp/aura/blob/fase6/docs/MACOS_PLAYTEST_GUIDE.md)).*
+          *(Per la documentazione completa di installazione e troubleshooting, consulta la [Guida Operativa Playtest macOS](https://github.com/naturewhisp/aura/blob/v{0}/docs/MACOS_PLAYTEST_GUIDE.md)).*
           '@ -f $ver
-          } else { "" }
 
           $notes = @"
           # A.U.R.A. v$ver ($chan / $kind)

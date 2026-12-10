@@ -1,7 +1,8 @@
 // File generato da tool/speech/generate_stress_lexicon.dart:
 // non modificare a mano (le correzioni vanno in _stressLexicon).
 // Accenti ricavati da Wiktionary (https://www.wiktionary.org),
-// estratto kaikki.org, licenza CC-BY-SA 4.0.
+// estratto kaikki.org. A differenza del resto del codice, questo file
+// e i suoi adattamenti sono sotto CC BY-SA 4.0.
 
 part of 'italian_phonemizer.dart';
 

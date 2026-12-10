@@ -124,6 +124,7 @@ Ogni esecuzione con successo del workflow `release.yml` produce i seguenti asset
 ```text
 aura-v<version>-win-x64.zip           Archive Portable ZIP
 aura_setup_v<version>.exe              Installer Standalone Inno Setup
+aura-v<version>-macos-universal.zip    App macOS sperimentale
 AURA-<version>-SHA256SUMS.txt          Checksum SHA-256 degli asset di release
 release-manifest.json                  Metadata ufficiali di release e tracciabilità
 runtime-manifest.json                  Manifest di runtime multi-variante

@@ -435,6 +435,12 @@ Se desideri estendere o modificare l'architettura agentica:
 
 ---
 
+## 8-bis. Prove Tecniche della Fase 7 (Android)
+
+Le prove in `spike/android/` seguono il [piano dedicato](docs/phase7/ANDROID_SPIKE_PLAN.md): sono usa e getta, escluse da Git, e **non** sono soggette alle regole di provisioning, ciclo di vita dei modelli e copertura dei test del §8. Restano obbligatori il consenso prima dei download, la verifica SHA-256 dei modelli e il divieto di cancellare file dal telefono senza un sì dell'utente. Il §8 torna a valere per intero sul codice che entra nell'app.
+
+---
+
 ## 9. Procedura Operativa di Orchestrazione Rilasci CI/CD
 
 L'agente assistente funge da **Orchestatore Ufficiale dei Rilasci** per il repository A.U.R.A. Su indicazione dell'utente, l'agente esegue, monitora, verifica e pubblica i rilasci (Candidate e Official) applicando rigidamente le direttive descritte nella skill [aura-release-orchestrator](.agents/skills/aura-release-orchestrator/SKILL.md).

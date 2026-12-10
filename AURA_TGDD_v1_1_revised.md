@@ -4409,6 +4409,8 @@ Prima dell'apertura della Fase 7 (Android Edge Client), la Fase 6 viene estesa c
 
 ### Fase 7 — Android Edge Client
 
+> **Stato (2026-12-10): prove tecniche preliminari.** La base prevista per Android diventa LiteRT-LM con Gemma 4 e un modello unico per Valutatore e Attore, al posto di llama.cpp. Le sottofasi qui sotto si confermano o si rivedono dopo le prove: [piano](docs/phase7/ANDROID_SPIKE_PLAN.md).
+
 Scopo: implementare Android come secondo adapter produttivo sulla fondazione della Fase 6, senza duplicare logica di gioco o model management.
 
 #### 7.0 Android Hardware & Storage Spike

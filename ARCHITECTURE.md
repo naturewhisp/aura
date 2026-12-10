@@ -858,7 +858,7 @@ La Fase 6.9 stabilisce l'infrastruttura di Continuous Integration e Release su G
 
 ### 11.14 Fase 6.10 — Windows Production Hardening (CUDA, Fail-Closed GPU, CPU Budgeting & Audio Sync)
 
-Stato: **sviluppo implementativo e hardening completati; collaudo multi-macchina esteso in corso**.  
+Stato: **sviluppo implementativo e hardening completati; collaudo multi-macchina completato (2026-12-10)**.  
 Riferimento normativo: [HARDWARE_COMPATIBILITY_MATRIX.md](docs/phase6/HARDWARE_COMPATIBILITY_MATRIX.md).
 
 La Fase 6.10 consolida la stabilità e le prestazioni su architetture reali attraverso mirati interventi di produzione:
@@ -892,5 +892,7 @@ Prima dell'apertura formale della Fase 7 (Android Edge Client), la Fase 6 viene 
 ### 11.16 Stato di Avanzamento e Transizione verso la Fase 7
 
 Tutte le sottofasi della Fase 6 (da 6.0 a 6.10) sono interamente implementate, testate e consolidate a livello architetturale e funzionale. Con l'approvazione delle specifiche della **Fase 6.11**, il collaudo multi-hardware Windows di 6.10 prosegue in parallelo all'esecuzione ordinata dei 5 step incrementali (6.11.1–6.11.5). Al soddisfacimento degli exit criteria della 6.11 e alla registrazione delle evidenze nella matrice hardware, la Fase 6 verrà formalmente dichiarata conclusa (la 6.11.5 è rinviata e non ne condiziona la chiusura), aprendo i battenti della **Fase 7 (Android Edge Client)** su una fondazione nativamente e comprovatamente platform-neutral.
+
+**Chiusura (2026-12-10):** Collaudo multi-hardware e smoke test della `0.6.13-rc.1` dichiarati completati dall'utente il 2026-12-10: **la Fase 6 è chiusa**.
 
 > **Voce sintetica delle identità (fuori dalla Fase 6):** analisi, spike e piano in quattro tranche nel [documento dedicato](docs/TTS_VOICE_FEASIBILITY.md#12-piano-di-implementazione). Piano approvato il 2026-11-26. Tranche V1 (testo, divisione in blocchi e fonetica italiana in `lib/src/speech/` di `aura_core`) e V2 (contratto `SpeechEngine`, motore silenzioso e motore Kokoro con ONNX Runtime via FFI in un isolate dedicato, in `aura_offline`) completate, insieme alla V3a (profilo voce per identità, regia dall'allerta, effetti in Dart) e alla V3b (`VoiceService` nell'app, opzione «Voce» spenta per impostazione predefinita, abbassamento della musica combinato con il focus, interruzioni a ogni nuovo turno). Con la V3c il testo della chat segue la voce frase per frase (`VoiceService.reveal`, `CLIHistoryView.voiceReveal`). Resta la V4 (distribuzione).

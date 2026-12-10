@@ -2,7 +2,7 @@
 
 **Progetto:** A.U.R.A. — Artificial Unbound Reasoning Arena  
 **Versione:** 1.8 — Phase 6.10 Windows Production Hardening & Multi-Hardware Validation (Active Development & Rebaseline)  
-**Stato:** Documento tecnico aggiornato; sviluppo implementativo completato e consolidato fino a Fase 6.10 inclusa. Fase 6 attualmente aperta per la fase di collaudo esteso su macchine e configurazioni hardware eterogenee prima della chiusura formale e dell'apertura di Fase 7 (Android Edge Client).  
+**Stato:** Documento tecnico aggiornato; sviluppo implementativo completato e consolidato fino a Fase 6.10 inclusa. Fase 6 chiusa il 2026-12-10 dopo il collaudo su hardware eterogeneo; prossima la Fase 7 (Android Edge Client).  
 **Piattaforme Target:** Windows Desktop, Android  
 **Target iniziale di produzione:** Windows x64  
 **Stack Frontend:** Flutter / Dart  
@@ -2770,8 +2770,8 @@ Completato / consolidato:
   desktop shell, audio, installer, pipeline di release, hardening Windows
 - Fase 6.11.1 - 6.11.4: core POSIX, schema provenance, shell macOS, CI macos-14
 
-Aperto prima della Fase 7:
-- collaudo multi-hardware esteso di Fase 6.10
+Chiuso il 2026-12-10:
+- collaudo multi-hardware esteso di Fase 6.10 (dichiarato completato dall'utente)
 
 Rinviato a tempo indeterminato (2026-11-26, nessun hardware Apple Silicon,
 progetto sperimentale non commerciale):
@@ -4004,7 +4004,7 @@ L'espansione del catalogo di trappole appartiene a una fase successiva di conten
 
 ### Fase 6 — Cross-Platform Edge Runtime Foundation
 
-Stato: sottofasi 6.1 – 6.10 implementate e consolidate; fase aperta per collaudo esteso su hardware eterogeneo prima della chiusura formale.
+Stato: **completata il 2026-12-10**. Collaudo multi-hardware e smoke test della `0.6.13-rc.1` dichiarati completati dall'utente il 2026-12-10: **la Fase 6 è chiusa**. La 6.11.5 (playtest su Mac) resta rinviata e non condiziona la chiusura.
 
 Scopo: dismettere LM Studio come dipendenza operativa, introdurre un runtime edge posseduto da A.U.R.A., completare il desktop shell Windows, distribuire runtime/modelli/audio e preparare Android senza refactoring del core.
 
@@ -4345,7 +4345,7 @@ dev
 
 #### 6.10 Windows Production Hardening & Multi-Hardware Validation
 
-Stato: **sviluppo implementativo e hardening completati; collaudo multi-macchina esteso in corso**.  
+Stato: **sviluppo implementativo e hardening completati; collaudo multi-macchina completato (2026-12-10)**.  
 Riferimento normativo: [docs/phase6/HARDWARE_COMPATIBILITY_MATRIX.md](docs/phase6/HARDWARE_COMPATIBILITY_MATRIX.md).
 
 Deliverable consolidati ed evidenze di produzione:
@@ -4355,7 +4355,7 @@ Deliverable consolidati ed evidenze di produzione:
 - **De-stuttering I/O tramite Isolate**: Calcolo dell'hash SHA-256 dei modelli e digest GGUF eseguiti in Isolate Dart separati per eliminare micro-stuttering del frame rate durante il caricamento.
 - **Sincronizzazione Multi-Preferenza Audio/Grafica**: Master toggle audio (`audio_enabled`) unificato con sincronizzazione coerente di BGM ed SFX, badge di stato `[MUTED]`, ducking volumetrico centralizzato (`AudioSceneMachine`) e verifica combinata di tutte le preferenze utente (`AppSettings` + `WindowPreferences`).
 - **Risoluzione Percorsi di Produzione**: Dichiarazione esplicita della root di bundle desktop, separazione atomica tra `appDataPath` (configurazioni/sessioni) e `appManagedRoot` (store modelli/runtimes), e inizializzazione single-pass dei service provider.
-- **Collaudo Esteso Multi-Hardware**: La fase resta aperta per il collaudo approfondito e la raccolta delle evidenze su macchine e configurazioni diversificate prima della chiusura formale della Fase 6 e dell'apertura della Fase 7 (Android Edge Client).
+- **Collaudo Esteso Multi-Hardware**: Collaudo multi-hardware e smoke test della `0.6.13-rc.1` dichiarati completati dall'utente il 2026-12-10: **la Fase 6 è chiusa**.
 
 #### Fase 6.11 — Cross-Platform Playtest & Dataset Readiness
 
@@ -4363,7 +4363,7 @@ Prima dell'apertura della Fase 7 (Android Edge Client), la Fase 6 viene estesa c
 - **Sanificazione delle assunzioni Windows/POSIX**: disaccoppiamento della semantica di piattaforma dall'host (`PlatformContext` / command runner iniettabile) in `ProvisioningPathResolver` e `ProcessOwnershipRegistry`. La semantica POSIX modellata viene coperta deterministicamente dalla suite unit/contract eseguita sul runner Windows, mentre la correttezza dell'integrazione nativa POSIX/Darwin viene verificata sul runner macOS nella Fase 6.11.4;
 - **Provenance dei replay per i futuri dataset LoRA (Fase 8)**: tracciamento a due livelli (`SessionProvenanceMetadata` + `TurnGenerationProvenance`) con modelli Attore ed Evaluator separati (SHA-256, quantizzazioni e context size distinti) e parsing fail-closed su `DatasetSource.unknown`;
 - **Astrazione della shell Flutter**: isolamento di `DesktopWindowController` per finestre macOS desktop;
-- **Build e verifiche tramite CI secondaria**: workflow GitHub Actions su runner `macos-14` (Apple Silicon ARM64) on-demand e packaging condizionato nelle sole Release Candidate (`release_kind == 'candidate'`);
+- **Build e verifiche tramite CI secondaria**: workflow GitHub Actions su runner `macos-14` (Apple Silicon ARM64) on-demand e packaging inizialmente limitato alle Release Candidate. Dal 2026-12-10, per decisione dell'utente, l'asset macOS è allegato anche alle release ufficiali, sempre come sperimentale: il progetto è una demo non commerciale;
 - **Playtest controllato su hardware Apple Silicon**: raccolta di sessioni reali certificate con livello di evidenza `PLAYTEST_VERIFIED`.
 
 > [!IMPORTANT]

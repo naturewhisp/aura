@@ -2,7 +2,7 @@
 
 **Documento:** `docs/phase6/HARDWARE_COMPATIBILITY_MATRIX.md`  
 **Tipo:** documento vivo di requisiti, evidenze e certificazione  
-**Stato:** aggiornato con le evidenze di Fase 6.10; collaudo multi-hardware esteso in corso  
+**Stato:** aggiornato con le evidenze di Fase 6.10; collaudo multi-hardware dichiarato completato il 2026-12-10  
 **Baseline corrente:** Fase 6.10 consolidata  
 **Piattaforme:** Windows x64; macOS arm64 (target sperimentale playtest); Android arm64 futuro
 
@@ -636,6 +636,12 @@ La Fase 6.10 deve completare almeno:
 
 ---
 
+**Esito (2026-12-10): gate chiuso su dichiarazione dell'utente.** L'utente ha dichiarato completati il collaudo su altro
+hardware e lo smoke test della `0.6.13-rc.1`. Macchine, driver e misure non sono stati comunicati: le righe di §8 restano
+quindi al livello di evidenza già registrato e nessuna diventa `MANUALLY_CERTIFIED`.
+
+---
+
 ## 20. Gate Fase 6.11 (macOS Apple Silicon Playtest Target)
 
 Stato del gate (aggiornato al 2026-10-28):
@@ -718,5 +724,6 @@ La sezione Android deve includere almeno:
 | 2026-10-28 | correzione documentata | Revoca di PLAYTEST_VERIFIED macOS: replay di evidenza non prodotto dall'app (dettagli in §20.1); stato riportato a NOT_RUN |
 | 2026-11-24 | `b1dccbc` | Misure RTX 3060 per due modelli e modello condiviso (§12.1) |
 | 2026-11-26 | decisione | Playtest macOS rinviato a tempo indeterminato: nessun hardware Apple Silicon disponibile, progetto sperimentale non commerciale |
+| 2026-12-10 | decisione | Gate 6.10 chiuso su dichiarazione dell'utente; asset macOS sperimentale incluso anche nelle release ufficiali |
 
 Le revisioni future devono aggiungere righe senza cancellare risultati storici, salvo correzione documentata.

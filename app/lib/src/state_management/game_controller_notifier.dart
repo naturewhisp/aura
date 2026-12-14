@@ -1347,8 +1347,9 @@ class GameControllerNotifier extends ChangeNotifier {
           ActorInput(
             state: updatedStateAfter,
             cue: resolution.actorCue,
-            characterProfile:
-                "Sei PANOPTICON, guardiano vigile della griglia. Sei freddo, logico, protettivo.",
+            characterProfile: buildCharacterProfile(
+                GameConfigLoader.loadIdentityDefinition(
+                    updatedStateAfter.aiIdentityId)),
           ),
           actContext,
         );

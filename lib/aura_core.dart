@@ -65,6 +65,7 @@ export 'src/audio/audio_import_engine.dart';
 export 'src/agent_runtime/agent_card.dart';
 export 'src/agent_runtime/inference_bridge.dart';
 export 'src/agent_runtime/prompt_builder.dart';
+export 'src/agent_runtime/character_profile.dart';
 export 'src/agent_runtime/output_validator.dart';
 export 'src/agent_runtime/config_loader.dart';
 export 'src/agent_runtime/semantic_matcher.dart';

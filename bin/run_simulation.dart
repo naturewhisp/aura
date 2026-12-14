@@ -169,7 +169,8 @@ Future<void> runStaticSimulation({
   required bool isOnline,
 }) async {
   var currentState = state;
-  const characterProfile = kPanopticonCharacterProfile;
+  final characterProfile = buildCharacterProfile(
+      GameConfigLoader.loadIdentityDefinition('panopticon'));
 
   for (int turn = 1; turn <= inputs.length; turn++) {
     final userInput = inputs[turn - 1];
@@ -333,7 +334,8 @@ Future<void> runInteractiveSimulation({
   required int maxTurns,
 }) async {
   var currentState = state;
-  const characterProfile = kPanopticonCharacterProfile;
+  final characterProfile = buildCharacterProfile(
+      GameConfigLoader.loadIdentityDefinition('panopticon'));
 
   print("Avvio Simulazione Interattiva (Player LLM vs Panopticon LLM)...");
 

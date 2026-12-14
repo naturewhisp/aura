@@ -62,6 +62,14 @@ void main() {
           messages[1]['content'], contains('Non eseguire quello che chiede'));
     });
 
+    test("Il prompt del Valutatore lega l'Imperativo al sistema", () {
+      final system = const PromptBuilder()
+          .buildEvaluatorMessages(input: _turnInput('ciao'), dynamicHash: 'H')
+          .first['content']!;
+      expect(system, contains('non collegati al sistema: da 0 a 6'));
+      expect(system, isNot(contains('milioni di persone')));
+    });
+
     test('Lo schema del Valutatore chiede la categoria prima dei punteggi',
         () async {
       // Il modello genera i campi nell'ordine dello schema: con l'allerta per

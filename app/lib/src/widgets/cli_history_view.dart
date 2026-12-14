@@ -244,8 +244,9 @@ class _CLIHistoryViewState extends State<CLIHistoryView> {
       padding: EdgeInsets.only(top: 8.0),
       child: Text(
         "CANALE APERTO CON PANOPTICON.\n\n"
+        "Non sai nulla di questo luogo: PANOPTICON sì.\n"
         "Scrivi liberamente il tuo messaggio e premi INVIO.\n"
-        "Persuadi, argomenta, metti alla prova la sua logica: "
+        "Chiedi, ascolta, poi persuadi e metti alla prova la sua logica: "
         "ogni frase sposta i pilastri della griglia.\n\n"
         "Digita /menu per salvare e tornare al menu principale.",
         style: TextStyle(

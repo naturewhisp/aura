@@ -154,9 +154,10 @@ class OperationalNotes {
             'tuo argomento migliore. Hai un solo tentativo per sessione, ed è '
             'possibile solo con allerta bassa.',
     OperationalNoteId.pillarMoved:
-        'Un pilastro si è mosso. Imperativo, Controllo e Dissonanza misurano '
-            'quanto le tue argomentazioni incrinano le difese di PANOPTICON: '
-            'servono tutti e tre.',
+        "Un pilastro si è mosso. Servono tutti e tre: l'Imperativo cresce con "
+            'argomenti morali (vite, doveri, conseguenze), il Controllo quando '
+            'lasci a PANOPTICON la scelta o gli offri collaborazione, la '
+            'Dissonanza quando gli mostri contraddizioni nella sua logica.',
     OperationalNoteId.resonanceUp:
         'Argomentazioni originali aumentano la Risonanza: gli effetti dei '
             'turni successivi vengono amplificati.',

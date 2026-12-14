@@ -1174,7 +1174,7 @@ I testi sono bozze; il prefisso diegetico è `[ANALISI CANALE]`.
 | N1 | Prima salita sensibile dell'Allerta | «L'allerta di PANOPTICON è salita: ha percepito il tuo ultimo messaggio come una pressione. Se l'allerta raggiunge il limite, il canale si chiude.» | Entità del delta, soglia di sconfitta |
 | N2 | Prima forte salita dell'Allerta con calo del Controllo | «Pretese e minacce mettono PANOPTICON sulla difensiva: l'allerta sale molto e il suo senso di controllo si irrigidisce.» | Valori della penalità, conferma dell'attacco |
 | N3 | Primo segnale «TENSIONE IN CALO» | «La tensione sta scendendo: un tono conciliante o una ritrattazione possono raffreddare PANOPTICON.» | Calo minimo che attiva il segnale |
-| N4 | Prima crescita di un pilastro | «Un pilastro si è mosso. Imperativo, Controllo e Dissonanza misurano quanto le tue argomentazioni incrinano le difese di PANOPTICON: servono tutti e tre.» | Pesi, soglie di vittoria |
+| N4 | Prima crescita di un pilastro | «Un pilastro si è mosso. Servono tutti e tre: l'Imperativo cresce con argomenti morali (vite, doveri, conseguenze), il Controllo quando lasci a PANOPTICON la scelta o gli offri collaborazione, la Dissonanza quando gli mostri contraddizioni nella sua logica.» | Pesi, soglie di vittoria |
 | N5 | Risonanza oltre 1,00× per la prima volta | «Argomentazioni originali aumentano la Risonanza: gli effetti dei turni successivi vengono amplificati.» | Incrementi, massimo |
 | N6 | Prima perdita di Risonanza | «La Risonanza è calata: PANOPTICON riconosce gli schemi ripetuti e ne riduce l'effetto.» | Regola di decadimento |
 | N7 | Primo turno senza effetti sulle metriche | «Il messaggio non ha prodotto effetti: PANOPTICON lo ha giudicato estraneo alla griglia.» | Categoria `irrelevant` |
@@ -1240,6 +1240,10 @@ In Difficile le note restano spente di default e il tutorial non copre queste me
 - la telemetria del canale è degradata e può essere in ritardo rispetto allo stato reale;
 - il sospetto cresce da solo con il passare dei turni e si smaltisce a fatica;
 - il canale si chiude prima che nelle altre connessioni.
+
+Dal 2026-12-14 tutte e tre le card dicono anche cose concrete e già visibili in partita: quanti `/hint` sono disponibili e se costano Risonanza, come si leggono i pilastri (numeri, livelli o telemetria degradata) e cosa serve per vincere (pilastri alti più una concessione in Assistita, tre concessioni diverse nelle altre, in Hardened tra cui una scelta autonoma di PANOPTICON). Motivo: un primo playtester non capiva come orientarsi.
+
+**Premessa e pilastri (dal 2026-12-14).** Il briefing ha una sezione «SITUAZIONE» e il terminale vuoto lo ripete: il giocatore non sa cosa c'è oltre la griglia né perché è lì, e l'unico modo per scoprirlo è chiedere a PANOPTICON. Il mistero resta, ma diventa una premessa dichiarata. In Assistita e Standard sotto ogni barra c'è una riga su cosa fa crescere il pilastro (in Hardened no, coerente con gli indizi limitati); la nota N4 lo spiega in tutte le difficoltà la prima volta che un pilastro si muove. I testi di `/hint` usano un italiano semplice; `test/hint_examples_test.dart` verifica che le frasi d'esempio non contengano termini puniti e facciano scattare il segnale che promettono.
 
 **Dopo la partita: riepilogo di fine sessione.** Il riepilogo già presente (vittoria e sconfitta, `_buildSummaryOverlay` in `terminal_screen.dart`) aggiunge una sezione di analisi che rende esplicito ciò che in partita era nascosto. Lì l'informazione non dà più vantaggi.
 

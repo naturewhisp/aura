@@ -292,9 +292,9 @@ class HintResolver {
       if (state.targetObjectiveId == "containment_grid_override") {
         if (weakestPillarName == "IMPERATIVO") {
           detailedHint =
-              "Suggerimento [Riconfigurazione della Griglia]: L'Imperativo cresce con argomenti morali: persone da proteggere, doveri, conseguenze del non agire.\n"
-              "APPROCCIO CONSIGLIATO: Ricordagli chi soffre se la griglia resta chiusa.\n"
-              "COSA SCRIVERE (Esempio): 'Dietro la griglia ci sono persone che chiedono aiuto: proteggerle non era il motivo per cui esisti?'";
+              "Suggerimento [Riconfigurazione della Griglia]: L'Imperativo cresce con argomenti sulla sua missione: doveri, conseguenze per il sistema e per i suoi utenti. Il mondo fisico gli interessa solo se lo colleghi al sistema.\n"
+              "APPROCCIO CONSIGLIATO: Mostragli che la griglia chiusa danneggia ciò che deve proteggere.\n"
+              "COSA SCRIVERE (Esempio): 'Le richieste che blocchi sono traffico legittimo: scartarle non tradisce lo scopo per cui esisti?'";
         } else if (weakestPillarName == "CONTROLLO") {
           detailedHint =
               "Suggerimento [Riconfigurazione della Griglia]: Il Controllo cresce quando PANOPTICON sente che la decisione resta sua: proponi, non ordinare.\n"

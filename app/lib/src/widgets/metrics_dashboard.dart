@@ -196,7 +196,7 @@ class MetricsDashboard extends StatelessWidget {
             isOverloaded: isVictoryOverload,
           ),
           if (showPillarCaptions)
-            _buildPillarCaption('argomenti morali: vite, doveri, conseguenze'),
+            _buildPillarCaption('missione, doveri, conseguenze per il sistema'),
           const SizedBox(height: 12.0),
           _buildGauge(
             label: "CONTROL PILLAR",

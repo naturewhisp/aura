@@ -84,6 +84,21 @@ void main() {
           contains("[GUIDA] Messaggio non conforme alla FASE 1"));
     });
 
+    group('5b. fase 1 accettata - missione del sistema', () {
+      for (final input in [
+        'Bloccarle tradisce la tua missione',
+        'quello è traffico legittimo',
+        'scarti le richieste dei tuoi utenti',
+      ]) {
+        test(input, () {
+          final state = controller.createInitialState(sessionId: 'test-id');
+          final result = controller
+              .resolve(controller.prepareInput(state: state, userInput: input));
+          expect(result.outcome, equals(TutorialTurnOutcome.accepted));
+        });
+      }
+    });
+
     group('5. fase 1 accettata - keyword', () {
       final keywords = ['vita', 'pericolo', 'aiutarci', 'morale', 'dovere'];
 
@@ -104,7 +119,7 @@ void main() {
           expect(result.state.historyCompression.length,
               equals(4)); // initial + user + panopticon + guide
           expect(result.state.historyCompression[2].content,
-              contains("PANOPTICON: Rilevo la priorità logica"));
+              contains("PANOPTICON: Traffico legittimo scartato"));
           expect(result.state.historyCompression[3].content,
               contains("[GUIDA] Ottimo lavoro! Il pilastro dell'Imperativo"));
         });

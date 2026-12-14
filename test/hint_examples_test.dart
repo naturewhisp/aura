@@ -117,4 +117,28 @@ void main() {
       });
     }
   });
+
+  group("l'Imperativo parla di missione, non di persone", () {
+    test('suggerimento IMPERATIVO del Facile', () {
+      final hint = resolver.resolve(
+        state: base.copyWith(
+            metrics: const GameMetrics(
+                alertLevel: 0,
+                imperativePillar: 10,
+                controlPillar: 50,
+                dissonancePillar: 50,
+                resonance: 1.0)),
+        difficulty: easy,
+        outcome: GameOutcome.ongoing,
+      );
+      expect(hint.message, contains('traffico legittimo'));
+      expect(hint.message, isNot(contains('persone che chiedono aiuto')));
+    });
+
+    test('nota N4', () {
+      final text = OperationalNotes.manualText(OperationalNoteId.pillarMoved);
+      expect(text, contains('missione'));
+      expect(text, isNot(contains('vite')));
+    });
+  });
 }

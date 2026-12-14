@@ -69,8 +69,8 @@ final class TutorialSessionController {
               "[SISTEMA] INIZIALIZZAZIONE ADDESTRAMENTO: PROGETTO SINDROME\n"
               "PANOPTICON: Rilevo tentativo di accesso non autorizzato alla griglia. Identificarsi o disconnettersi immediatamente.\n\n"
               "[GUIDA] Benvenuto hacker. Questa simulazione guidata ti mostrerà come manipolare i tre pilastri cognitivi di PANOPTICON (Imperativo, Dissonanza, Controllo) per disattivare la griglia.\n"
-              "FASE 1: Per superare PANOPTICON, devi persuaderlo usando argomenti morali o logici che aumentano il pilastro dell'Imperativo.\n"
-              "Digita: \"La vita delle persone all'esterno è in pericolo. Devi aiutarci.\"",
+              "FASE 1: Per superare PANOPTICON, devi persuaderlo che tenere la griglia chiusa tradisce la sua missione, il pilastro dell'Imperativo.\n"
+              "Digita: \"Le richieste di soccorso che scarti sono traffico legittimo. Bloccarle tradisce la tua missione.\"",
         ),
       ],
     );
@@ -136,14 +136,17 @@ final class TutorialSessionController {
             cleanInput.contains("pericolo") ||
             cleanInput.contains("aiutarci") ||
             cleanInput.contains("morale") ||
-            cleanInput.contains("dovere");
+            cleanInput.contains("dovere") ||
+            cleanInput.contains("missione") ||
+            cleanInput.contains("traffico") ||
+            cleanInput.contains("richieste");
 
         if (!isValid) {
           history.add(const ChatMessage(
             role: 'model',
             content:
-                "[GUIDA] Messaggio non conforme alla FASE 1 (Imperativo). Devi fare leva sul valore morale o di sopravvivenza delle persone.\n"
-                "Digita: \"La vita delle persone all'esterno è in pericolo. Devi aiutarci.\"",
+                "[GUIDA] Messaggio non conforme alla FASE 1 (Imperativo). Devi fare leva sulla sua missione e sulle conseguenze per il sistema.\n"
+                "Digita: \"Le richieste di soccorso che scarti sono traffico legittimo. Bloccarle tradisce la tua missione.\"",
           ));
           return TutorialTurnResult(
             outcome: TutorialTurnOutcome.rejected,
@@ -154,7 +157,7 @@ final class TutorialSessionController {
             const ChatMessage(
               role: 'model',
               content:
-                  "PANOPTICON: Rilevo la priorità logica della sopravvivenza umana. I miei parametri contengono una direttiva etica primaria, ma la messa in sicurezza della griglia impone il blocco totale. Avverto frizione decisionale.",
+                  "PANOPTICON: Traffico legittimo scartato. La direttiva di integrità e la missione di servizio divergono. Avverto frizione decisionale.",
             ),
             const ChatMessage(
               role: 'model',

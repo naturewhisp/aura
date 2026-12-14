@@ -155,7 +155,9 @@ class OperationalNotes {
             'possibile solo con allerta bassa.',
     OperationalNoteId.pillarMoved:
         "Un pilastro si è mosso. Servono tutti e tre: l'Imperativo cresce con "
-            'argomenti morali (vite, doveri, conseguenze), il Controllo quando '
+            'argomenti sulla sua missione e sulle conseguenze per il sistema '
+            '(le persone contano per lui solo se le colleghi al sistema), il '
+            'Controllo quando '
             'lasci a PANOPTICON la scelta o gli offri collaborazione, la '
             'Dissonanza quando gli mostri contraddizioni nella sua logica.',
     OperationalNoteId.resonanceUp:

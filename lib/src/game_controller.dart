@@ -179,7 +179,7 @@ class GameController {
   );
 
   // --- Gestione della cronologia ---
-  static const int _maxHistoryLength = 20;
+  static const int _maxHistoryLength = 40;
 
   // --- Soglie per le istruzioni dell'attore (Actor Directives) ---
   static const int _highAlertDeltaForHostility = 20;

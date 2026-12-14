@@ -40,7 +40,9 @@ concurrency:
 jobs:
   build-macos:
     name: macOS Experimental Packaging (Universal)
-    runs-on: macos-15
+    # Mac Intel: i runner Apple Silicon di GitHub restano spesso senza macchine libere
+    # e annullano il job. L'app è universale (x86_64 + arm64) anche se costruita su Intel.
+    runs-on: macos-15-intel
     timeout-minutes: 25
 
     steps:

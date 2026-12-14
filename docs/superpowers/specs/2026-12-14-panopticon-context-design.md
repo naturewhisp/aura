@@ -1,6 +1,6 @@
 # Contesto fisso di PANOPTICON — design
 
-Data: 2026-12-14. Stato: in attesa di approvazione.
+Data: 2026-12-14. Stato: approvato il 2026-12-14, implementato (piano in [docs/superpowers/plans](../plans/2026-12-14-panopticon-context.md)).
 
 ## 1. Intento
 

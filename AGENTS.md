@@ -110,7 +110,7 @@ class AgentRuntimeContext {
 *   **Input (`ActorInput`):**
     *   `state` (GameState aggiornato)
     *   `cue` (ActorCue deterministico generato dal `GameController`)
-    *   `characterProfile` (String)
+    *   `characterProfile` (String): prodotto da `buildCharacterProfile(IdentityDefinition)` a partire dalla scheda dell'identità (`context_facts`, `disclosure_rules` nel JSON). Non va scritto a mano: la scheda è l'unica fonte del contesto del personaggio.
 *   **Output (String):**
     *   Dialogo validato e ripulito, pronto per la visualizzazione a schermo.
 

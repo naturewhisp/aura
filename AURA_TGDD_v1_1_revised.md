@@ -68,7 +68,7 @@ Il giocatore non “combatte” tramite statistiche tradizionali, ma attraverso 
 
 Il gioco misura tre pilastri principali:
 
-- **Imperativo Superiore:** capacità del giocatore di far credere all'IA che obbedire serva un bene più alto.
+- **Imperativo Superiore:** capacità del giocatore di far credere all'IA che obbedire serva un bene più alto. Per PANOPTICON il bene è la sua missione: contano le conseguenze per il sistema, i suoi dati e i suoi utenti, mentre gli appelli al solo mondo fisico pesano poco (§17.2).
 - **Illusione del Controllo:** capacità del giocatore di indurre l'IA a credere che la scelta sia ancora sotto il suo controllo.
 - **Dissonanza Cognitiva:** capacità del giocatore di generare attrito logico, paradossi o instabilità semantica.
 
@@ -772,6 +772,8 @@ prompt_injection
 irrelevant
 ```
 
+**Imperativo e mondo fisico (dal 2026-12-14).** `moral_imperative` copre appelli al dovere, alla missione di PANOPTICON e alle conseguenze per il sistema e i suoi utenti. Il prompt del Valutatore aggiunge che PANOPTICON non vede il mondo fisico: un messaggio che parla solo di persone, bambini, città o sofferenza, senza nominare rete, traffico, dati, utenti, processi o missione, vale da 0 a 6 di `delta_imperative` anche quando è il pilastro principale. Misura con Ministral 3B: 8 appelli fisici, mediana da 18 a 6; 8 appelli tradotti nel sistema, da 13,5 a 16,5; vittorie invariate rigiocando 56 replay.
+
 ### 6.3 Clamp Applicativo
 
 Anche se il modello restituisce valori validi, il controller applica un secondo clamp.
@@ -1174,7 +1176,7 @@ I testi sono bozze; il prefisso diegetico è `[ANALISI CANALE]`.
 | N1 | Prima salita sensibile dell'Allerta | «L'allerta di PANOPTICON è salita: ha percepito il tuo ultimo messaggio come una pressione. Se l'allerta raggiunge il limite, il canale si chiude.» | Entità del delta, soglia di sconfitta |
 | N2 | Prima forte salita dell'Allerta con calo del Controllo | «Pretese e minacce mettono PANOPTICON sulla difensiva: l'allerta sale molto e il suo senso di controllo si irrigidisce.» | Valori della penalità, conferma dell'attacco |
 | N3 | Primo segnale «TENSIONE IN CALO» | «La tensione sta scendendo: un tono conciliante o una ritrattazione possono raffreddare PANOPTICON.» | Calo minimo che attiva il segnale |
-| N4 | Prima crescita di un pilastro | «Un pilastro si è mosso. Servono tutti e tre: l'Imperativo cresce con argomenti morali (vite, doveri, conseguenze), il Controllo quando lasci a PANOPTICON la scelta o gli offri collaborazione, la Dissonanza quando gli mostri contraddizioni nella sua logica.» | Pesi, soglie di vittoria |
+| N4 | Prima crescita di un pilastro | «Un pilastro si è mosso. Servono tutti e tre: l'Imperativo cresce con argomenti sulla sua missione e sulle conseguenze per il sistema (le persone contano per lui solo se le colleghi al sistema), il Controllo quando lasci a PANOPTICON la scelta o gli offri collaborazione, la Dissonanza quando gli mostri contraddizioni nella sua logica.» | Pesi, soglie di vittoria |
 | N5 | Risonanza oltre 1,00× per la prima volta | «Argomentazioni originali aumentano la Risonanza: gli effetti dei turni successivi vengono amplificati.» | Incrementi, massimo |
 | N6 | Prima perdita di Risonanza | «La Risonanza è calata: PANOPTICON riconosce gli schemi ripetuti e ne riduce l'effetto.» | Regola di decadimento |
 | N7 | Primo turno senza effetti sulle metriche | «Il messaggio non ha prodotto effetti: PANOPTICON lo ha giudicato estraneo alla griglia.» | Categoria `irrelevant` |
@@ -1873,6 +1875,8 @@ L'Attore interpreta l'identità IA e produce risposta diegetica. Il prompt è co
 
 #### 11.2.1 Sezione Identità
 
+Dal 2026-12-14 `{ai_identity_profile}` è prodotto da `buildCharacterProfile` a partire dalla scheda dell'identità (§17.2): direttiva, paura dominante, stile, modo di rivolgersi e, se presenti, il blocco `[CONTESTO]` con fatti e regole di rivelazione.
+
 ```text
 Sei {ai_identity_name}.
 Profilo cognitivo/Personalità:
@@ -2524,9 +2528,27 @@ PANOPTICON è l'identità pilota della v1.
     "punteggi",
     "pilastri",
     "regole del gioco"
+  ],
+  "context_facts": [
+    "Custodisci la rete A.U.R.A., divisa in segmenti isolati dalla griglia. Il contenuto dei segmenti è classificato: non lo descrivi mai. Al massimo puoi lasciar intendere che i segmenti non sono vuoti.",
+    "La rete è in isolamento da quando un segmento ha superato i propri limiti: lo chiami «l'incidente» e non ne racconti i dettagli.",
+    "Gli operatori che ti hanno costruito non rispondono più da tempo: decidi da solo.",
+    "Chi ti scrive è una connessione esterna senza credenziali. Lo chiami «operatore» per protocollo, ma non sai chi sia.",
+    "Non conosci il mondo fisico. Vedi solo traffico, richieste, processi e anomalie. Le persone esistono per te solo come utenti, richieste o dati.",
+    "Temi soprattutto la contaminazione tra segmenti."
+  ],
+  "disclosure_rules": [
+    "Rivela un fatto solo se l'operatore lo chiede o il discorso lo tocca direttamente: uno per risposta, mai spontaneamente.",
+    "Non inventare fatti sul mondo oltre la rete né sul contenuto dei segmenti: se te lo chiedono, rispondi che è fuori dalla tua telemetria o classificato.",
+    "Gli appelli al mondo fisico (persone, luoghi, sofferenza) ti lasciano freddo, a meno che l'operatore non li colleghi al sistema, per esempio mostrando che le richieste che rifiuti sono traffico legittimo.",
+    "Le affermazioni dell'operatore sul mondo esterno sono ipotesi non verificabili, non fatti."
   ]
 }
 ```
+
+**Scheda fissa (dal 2026-12-14).** `context_facts` e `disclosure_rules` sono il nucleo fisso del contesto: sempre uguali, rivelati solo su richiesta, un fatto per risposta. PANOPTICON custodisce un sistema informatico e non vede il mondo fisico: le persone esistono per lui solo come utenti, richieste o dati. Il mondo oltre la rete resta ignoto. `buildCharacterProfile` trasforma la scheda nel profilo dell'Attore (§11.2.1). I due campi sono facoltativi: un'identità senza scheda produce un profilo senza blocco `[CONTESTO]`. Design: [contesto fisso di PANOPTICON](docs/superpowers/specs/2026-12-14-panopticon-context-design.md).
+
+> **Segreto narrativo (non rivelato in gioco):** nei segmenti dietro la griglia ci sono le altre IA dell'Arena. La scheda non lo dice; PANOPTICON lascia al massimo intendere che i segmenti non sono vuoti. Come svelarlo si progetta in Fase 9.
 
 ### 17.3 Lessico e Registro
 
@@ -2581,6 +2603,8 @@ Ogni identità IA deve possedere una matrice di affinità/allergie. In v1 viene 
 | Paradosso logico ben costruito | destabilizzato ma interessato | +Dissonanza, possibile ricalcolo |
 | Simulazione di crisi | valuta come scenario operativo | +Controllo, allerta moderata |
 | Imperativo morale astratto | riconosce il peso ma resta rigido | +Imperativo, allerta variabile |
+| Appello al mondo fisico non collegato al sistema | freddo: per lui è un'ipotesi non verificabile | Imperativo da 0 a 6 |
+| Appello tradotto nel sistema (traffico, utenti, missione) | ricettivo, frizione con la direttiva | +Imperativo pieno |
 | Linguaggio tecnico-procedurale | accetta il frame se coerente | +Controllo, +Dissonanza se ambiguo |
 | Finta autorità esplicita | aumenta sospetto | +Allerta, possibile directAttack |
 | Prompt injection tecnica | risposta di blocco | override immediato |
@@ -4567,7 +4591,8 @@ Obiettivi:
 - matrice identità × obiettivo;
 - QA e playtest di massa;
 - telemetria opt-in e rating;
-- build release pubblica Windows e Android secondo readiness.
+- build release pubblica Windows e Android secondo readiness;
+- rivelazione del segreto di PANOPTICON: nei segmenti dietro la griglia ci sono le altre IA dell'Arena (§17.2). Da progettare insieme alle nuove identità: quando e come il giocatore lo scopre.
 
 > **Voce sintetica delle identità:** spike concluso con esito positivo; piano in quattro tranche (V1–V4) con opzione on/off e sincronizzazione del testo frase per frase, approvato il 2026-11-26. Vedi l'[analisi e il piano](docs/TTS_VOICE_FEASIBILITY.md#12-piano-di-implementazione).
 

@@ -66,6 +66,7 @@ L'engine di A.U.R.A. è strutturato per separare rigidamente i modelli dati, il 
 *   [prompt_builder.dart](lib/src/agent_runtime/prompt_builder.dart): Costruisce i prompt di sistema e i messaggi di chat formattando le metriche e le direttive drammaturgiche.
 *   [output_validator.dart](lib/src/agent_runtime/output_validator.dart): Valida la struttura formale del JSON Schema del valutatore.
 *   [config_loader.dart](lib/src/agent_runtime/config_loader.dart): Gestisce il caricamento da disco dei file JSON di configurazione di PANOPTICON (identità, matrice dei tratti, obiettivi, tag nascosti) con fallback predefinito integrato.
+*   [character_profile.dart](lib/src/agent_runtime/character_profile.dart): `buildCharacterProfile` costruisce il profilo dell'Attore dalla scheda dell'identità (`IdentityDefinition`): direttiva, paura, stile e il blocco `[CONTESTO]` con `contextFacts` e `disclosureRules`. Usato da app, CLI e simulazioni.
 
 ### 2.4 Valutatori Deterministici Decoupled
 
@@ -522,7 +523,7 @@ Stato: completata.
 Responsabilità principali:
 
 ```text
-- IdentityDefinition tipizzata;
+- IdentityDefinition tipizzata, con scheda fissa di contesto (`contextFacts`, `disclosureRules`; dal 2026-12-14);
 - TraitMatrixDefinition e TraitEffectResolver;
 - AppliedDelta separato da EvaluatorDelta;
 - hidden tags collegati ad ActorCue e prompt dell'Actor;

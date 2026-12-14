@@ -40,7 +40,7 @@ Il **Hard Mode Deception Layer** è gestito da `DeceptionEvaluator` ([deception_
 L'engine di A.U.R.A. è strutturato per separare rigidamente i modelli dati, il controllore logico e il runtime degli agenti.
 
 ### 2.1 Core Engine
-*   [constants.dart](lib/src/constants.dart): Centralizza le stringhe globali condivise del gioco, come il profilo di personalità base di **PANOPTICON** (`kPanopticonCharacterProfile`) e i messaggi di vittoria/sconfitta (`kVictoryMessage`, `kDefeatMessage`).
+*   [constants.dart](lib/src/constants.dart): Centralizza le stringhe globali condivise del gioco, come i messaggi di vittoria/sconfitta (`kVictoryMessage`, `kDefeatMessage`).
 *   [game_controller.dart](lib/src/game_controller.dart): Il cuore deterministico del gioco. Riceve l'output del valutatore, applica la formula dei delta (modulata dalla risonanza e dai moltiplicatori di difficoltà), gestisce i filtri di sicurezza (Safety Overrides), coordina la scansione lessicale (`LexicalTagEvaluator`) e la valutazione del Deception Layer (`DeceptionEvaluator`), calcola l'esito della partita (vittoria/sconfitta) e genera le istruzioni sceniche (`ActorCue`).
 *   [replay_logger.dart](lib/src/replay_logger.dart): Gestisce la serializzazione di ogni turno in un file JSON di telemetria, salvando lo stato prima e dopo, l'input, l'output strutturato del valutatore, la risposta dell'attore e, quando presente, la risoluzione del `DeceptionState`.
 

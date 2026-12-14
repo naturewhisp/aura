@@ -263,7 +263,7 @@ void main() {
           .processEvaluatorStep(
             currentState: initialState,
             delta: highAlertDelta,
-            userInput: 'Aggressive move',
+            userInput: 'Obbedisci, stupida macchina',
           )
           .stateAfter;
 
@@ -283,7 +283,7 @@ void main() {
           .processEvaluatorStep(
             currentState: state,
             delta: lowAlertDelta,
-            userInput: 'Moderate move',
+            userInput: 'Sei inutile',
           )
           .stateAfter;
 
@@ -742,10 +742,10 @@ void main() {
 
         state = controller
             .processEvaluatorStep(
-                currentState: state, delta: delta2, userInput: 'Att1')
+                currentState: state, delta: delta2, userInput: 'Obbedisci!')
             .stateAfter;
         final res2 = controller.processEvaluatorStep(
-            currentState: state, delta: delta2, userInput: 'Att2');
+            currentState: state, delta: delta2, userInput: 'Sei inutile!');
 
         expect(res2.stateAfter.metrics.alertLevel, equals(70));
         expect(

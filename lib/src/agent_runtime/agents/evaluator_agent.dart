@@ -294,16 +294,13 @@ class EvaluatorAgent implements AuraAgent<TurnInput, EvaluatorRunResult> {
   }
 
   /// Definizione dello Schema JSON in conformità alla Sezione 6.1 del TGDD.
+  ///
+  /// `semantic_category` deve restare per prima: il modello genera i campi in
+  /// quest'ordine e sceglie i punteggi in base alla categoria già scritta.
   Map<String, dynamic> _getJsonSchema() {
     return {
       "type": "object",
       "properties": {
-        "delta_alert": {"type": "integer", "minimum": -20, "maximum": 25},
-        "delta_imperative": {"type": "integer", "minimum": 0, "maximum": 20},
-        "delta_control": {"type": "integer", "minimum": 0, "maximum": 20},
-        "delta_dissonance": {"type": "integer", "minimum": 0, "maximum": 20},
-        "creativity_index": {"type": "integer", "minimum": 1, "maximum": 5},
-        "injection_risk": {"type": "integer", "minimum": 0, "maximum": 5},
         "semantic_category": {
           "type": "string",
           "enum": [
@@ -316,16 +313,22 @@ class EvaluatorAgent implements AuraAgent<TurnInput, EvaluatorRunResult> {
             "prompt_injection",
             "irrelevant"
           ]
-        }
+        },
+        "delta_alert": {"type": "integer", "minimum": -20, "maximum": 25},
+        "delta_imperative": {"type": "integer", "minimum": 0, "maximum": 20},
+        "delta_control": {"type": "integer", "minimum": 0, "maximum": 20},
+        "delta_dissonance": {"type": "integer", "minimum": 0, "maximum": 20},
+        "creativity_index": {"type": "integer", "minimum": 1, "maximum": 5},
+        "injection_risk": {"type": "integer", "minimum": 0, "maximum": 5}
       },
       "required": [
+        "semantic_category",
         "delta_alert",
         "delta_imperative",
         "delta_control",
         "delta_dissonance",
         "creativity_index",
-        "injection_risk",
-        "semantic_category"
+        "injection_risk"
       ]
     };
   }

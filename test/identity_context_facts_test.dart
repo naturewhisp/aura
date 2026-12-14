@@ -99,6 +99,20 @@ void main() {
     expect(c == a, isFalse);
   });
 
+  test('le frasi vietate si confrontano voce per voce', () {
+    IdentityDefinition withForbidden(List<String> forbidden) =>
+        IdentityDefinition.fromJson({
+          'identity_id': 'x',
+          'forbidden_meta_outputs': forbidden,
+        });
+    // Unite da una virgola sarebbero identiche: come liste sono diverse.
+    final joined = withForbidden(['a,b']);
+    final split = withForbidden(['a', 'b']);
+    expect(joined == split, isFalse);
+    expect(withForbidden(['a', 'b']), equals(split));
+    expect(withForbidden(['a', 'b']).hashCode, equals(split.hashCode));
+  });
+
   test('il loader trasforma il tipo errato in ConfigMappingException', () {
     GameConfigLoader.setSource(
         _FixedSource('{"identity_id": "panopticon", "context_facts": "a"}'));

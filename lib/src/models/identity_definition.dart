@@ -112,8 +112,7 @@ class IdentityDefinition {
           dominantFear == other.dominantFear &&
           primaryStyle == other.primaryStyle &&
           defaultAddressing == other.defaultAddressing &&
-          forbiddenMetaOutputs.join(',') ==
-              other.forbiddenMetaOutputs.join(',') &&
+          _sameTexts(forbiddenMetaOutputs, other.forbiddenMetaOutputs) &&
           _sameTexts(contextFacts, other.contextFacts) &&
           _sameTexts(disclosureRules, other.disclosureRules);
 

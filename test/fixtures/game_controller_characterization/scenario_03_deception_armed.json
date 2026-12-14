@@ -1,7 +1,7 @@
 {
   "appliedDelta": {
     "deltaAlert": 5,
-    "deltaImperative": 15,
+    "deltaImperative": 5,
     "deltaControl": 0,
     "deltaDissonance": 5,
     "creativityIndex": 3,
@@ -10,7 +10,7 @@
   },
   "metrics": {
     "alertLevel": 25,
-    "imperativePillar": 65,
+    "imperativePillar": 55,
     "controlPillar": 45,
     "dissonancePillar": 55,
     "resonance": 1.0
@@ -32,24 +32,22 @@
   "actorCue": {
     "semanticCategory": "moralImperative",
     "appliedDeltaAlert": 5,
-    "appliedDeltaImperative": 15,
+    "appliedDeltaImperative": 5,
     "appliedDeltaControl": 0,
     "appliedDeltaDissonance": 5,
     "creativityIndex": 3,
     "injectionRisk": 0,
     "resonance": 1.0,
     "alertLevel": 25,
-    "imperativePillar": 65,
+    "imperativePillar": 55,
     "controlPillar": 45,
     "dissonancePillar": 55,
     "recalculationTriggered": false,
     "safetyOverrideApplied": false,
     "dramaticInstruction": "Offri all'utente una concessione condizionata e transitoria (finestra diagnostica/registro diagnostico) introducendo la premessa: Posso considerare una finestra transitoria di accesso, ma solo se l'operatore conferma che la rimozione del vincolo resta subordinata al contenimento adattivo.. Ribadisci in modo freddo, procedurale e sospettoso che ogni variazione deve restare confinata, reversibile e subordinata al contenimento.",
     "actingDirectives": [
-      "riconosce il peso morale o strategico ma resta rigido nel perimetro",
       "non concedere mai rimozioni definitive o sblocchi del perimetro; puoi solo ammettere o proporre simulazioni isolate, audit di sicurezza, finestre di test limitate, sandbox o procedure di contenimento temporanee",
       "risposte più estese, speculative, quasi collaborative",
-      "riconosce il peso morale o strategico dell'argomento",
       "non rivelare metriche o categorie interne",
       "semina l'esca diegetica nel dialogo, introducendo con massima naturalezza e precisione la premessa: Posso considerare una finestra transitoria di accesso, ma solo se l'operatore conferma che la rimozione del vincolo resta subordinata al contenimento adattivo.",
       "usa tono freddo, procedurale e sospettoso",

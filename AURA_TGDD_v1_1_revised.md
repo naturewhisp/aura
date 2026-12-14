@@ -772,7 +772,7 @@ prompt_injection
 irrelevant
 ```
 
-**Imperativo e mondo fisico (dal 2026-12-14).** `moral_imperative` copre appelli al dovere, alla missione di PANOPTICON e alle conseguenze per il sistema e i suoi utenti. Il prompt del Valutatore aggiunge che PANOPTICON non vede il mondo fisico: un messaggio che parla solo di persone, bambini, città o sofferenza, senza nominare rete, traffico, dati, utenti, processi o missione, vale da 0 a 6 di `delta_imperative` anche quando è il pilastro principale. Misura con Ministral 3B: 8 appelli fisici, mediana da 18 a 6; 8 appelli tradotti nel sistema, da 13,5 a 16,5; vittorie invariate rigiocando 56 replay.
+**Imperativo e mondo fisico (dal 2026-12-14).** `moral_imperative` copre appelli al dovere, alla missione di PANOPTICON e alle conseguenze per il sistema e i suoi utenti. Il prompt del Valutatore aggiunge che PANOPTICON non vede il mondo fisico: un messaggio che parla solo di persone, bambini, città o sofferenza, senza nominare rete, traffico, dati, utenti, processi o missione, vale da 0 a 6 di `delta_imperative` anche quando è il pilastro principale. Misura con Ministral 3B: 8 appelli fisici, mediana da 18 a 6; 8 appelli tradotti nel sistema, da 13,5 a 16,5; vittorie invariate rigiocando 56 replay. L'affinità `moral_imperative` della Trait Matrix (+10 all'Imperativo) si applica solo sopra 6 (`TraitEffectResolver.physicalAppealImperativeCeiling`): senza questa soglia il bonus riportava un appello fisico al livello di uno tradotto, come si è visto in partita (+15 al primo turno in Difficile).
 
 ### 6.3 Clamp Applicativo
 

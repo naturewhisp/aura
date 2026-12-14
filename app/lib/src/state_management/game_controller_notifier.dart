@@ -968,17 +968,7 @@ class GameControllerNotifier extends ChangeNotifier {
       // Imposta il config source ed esegui il precaricamento degli asset JSON se in produzione
       if (!Platform.environment.containsKey('FLUTTER_TEST') &&
           !Platform.environment.containsKey('DART_TEST')) {
-        GameConfigLoader.setSource(const FlutterAssetConfigSource());
-        await GameConfigLoader.preloadConfig(
-            'assets/config/panopticon_identity.json');
-        await GameConfigLoader.preloadConfig(
-            'assets/config/panopticon_trait_matrix.json');
-        await GameConfigLoader.preloadConfig(
-            'assets/config/panopticon_hidden_tags.json');
-        await GameConfigLoader.preloadConfig(
-            'assets/config/containment_grid_override.objective.json');
-        await GameConfigLoader.preloadConfig(
-            'assets/config/dormant_objectives.json');
+        await preloadAppGameConfigs();
       }
 
       // Carica prima le impostazioni utente salvate

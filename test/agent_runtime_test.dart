@@ -67,6 +67,9 @@ void main() {
           .buildEvaluatorMessages(input: _turnInput('ciao'), dynamicHash: 'H')
           .first['content']!;
       expect(system, contains('non collegati al sistema: da 0 a 6'));
+      // La soglia del prompt e quella del bonus dei tratti sono la stessa.
+      const ceiling = TraitEffectResolver.physicalAppealImperativeCeiling;
+      expect('da 0 a $ceiling'.allMatches(system).length, equals(2));
       expect(system, isNot(contains('milioni di persone')));
     });
 

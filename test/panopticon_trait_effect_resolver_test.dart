@@ -129,6 +129,12 @@ void main() {
       expect(res.deltaImperativeModifier, equals(0));
     });
 
+    test("il bonus all'Imperativo parte appena sopra la soglia", () {
+      const ceiling = TraitEffectResolver.physicalAppealImperativeCeiling;
+      expect(resolveMoral(ceiling, 'appello').deltaImperativeModifier, 0);
+      expect(resolveMoral(ceiling + 1, 'appello').deltaImperativeModifier, 10);
+    });
+
     test("appello collegato al sistema: bonus all'Imperativo", () {
       final res = resolveMoral(15,
           'Le richieste che scarti sono traffico legittimo dei tuoi utenti');

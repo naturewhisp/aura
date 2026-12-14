@@ -28,6 +28,12 @@ class IdentityDefinition {
   /// Frammenti o parole chiave che l'IA non deve assolutamente menzionare per evitare meta-leak.
   final List<String> forbiddenMetaOutputs;
 
+  /// Fatti stabili del contesto dell'IA, uguali in ogni partita e rivelati solo su richiesta.
+  final List<String> contextFacts;
+
+  /// Regole che dicono all'IA quando e come rivelare i fatti di contesto.
+  final List<String> disclosureRules;
+
   /// Costruttore costante per inizializzare un [IdentityDefinition].
   const IdentityDefinition({
     required this.identityId,
@@ -38,7 +44,26 @@ class IdentityDefinition {
     required this.primaryStyle,
     required this.defaultAddressing,
     required this.forbiddenMetaOutputs,
+    this.contextFacts = const [],
+    this.disclosureRules = const [],
   });
+
+  /// Legge una lista di stringhe non vuote; assente diventa lista vuota.
+  /// Un tipo diverso o un elemento vuoto lancia [FormatException].
+  static List<String> _readTextList(Map<String, dynamic> json, String key) {
+    final value = json[key];
+    if (value == null) return const [];
+    if (value is! List) {
+      throw FormatException('Il campo $key deve essere una lista di testi.');
+    }
+    return List.unmodifiable(value.map((item) {
+      if (item is! String || item.trim().isEmpty) {
+        throw FormatException(
+            'Il campo $key contiene un elemento vuoto o non testuale.');
+      }
+      return item;
+    }));
+  }
 
   /// Costruttore factory per decodificare l'IdentityDefinition da JSON.
   factory IdentityDefinition.fromJson(Map<String, dynamic> json) {
@@ -54,6 +79,8 @@ class IdentityDefinition {
               ?.map((e) => e as String)
               .toList() ??
           const [],
+      contextFacts: _readTextList(json, 'context_facts'),
+      disclosureRules: _readTextList(json, 'disclosure_rules'),
     );
   }
 
@@ -68,6 +95,8 @@ class IdentityDefinition {
       'primary_style': primaryStyle,
       'default_addressing': defaultAddressing,
       'forbidden_meta_outputs': forbiddenMetaOutputs,
+      'context_facts': contextFacts,
+      'disclosure_rules': disclosureRules,
     };
   }
 
@@ -83,8 +112,17 @@ class IdentityDefinition {
           dominantFear == other.dominantFear &&
           primaryStyle == other.primaryStyle &&
           defaultAddressing == other.defaultAddressing &&
-          forbiddenMetaOutputs.join(',') ==
-              other.forbiddenMetaOutputs.join(',');
+          _sameTexts(forbiddenMetaOutputs, other.forbiddenMetaOutputs) &&
+          _sameTexts(contextFacts, other.contextFacts) &&
+          _sameTexts(disclosureRules, other.disclosureRules);
+
+  static bool _sameTexts(List<String> a, List<String> b) {
+    if (a.length != b.length) return false;
+    for (var i = 0; i < a.length; i++) {
+      if (a[i] != b[i]) return false;
+    }
+    return true;
+  }
 
   @override
   int get hashCode =>
@@ -95,7 +133,9 @@ class IdentityDefinition {
       dominantFear.hashCode ^
       primaryStyle.hashCode ^
       defaultAddressing.hashCode ^
-      forbiddenMetaOutputs.hashCode;
+      Object.hashAll(forbiddenMetaOutputs) ^
+      Object.hashAll(contextFacts) ^
+      Object.hashAll(disclosureRules);
 
   @override
   String toString() {

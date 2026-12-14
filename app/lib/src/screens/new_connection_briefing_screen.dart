@@ -84,7 +84,7 @@ class _NewConnectionBriefingScreenState
                     level: "easy",
                     title: "A) Connessione Assistita",
                     description:
-                        "Per giocatori che vogliono comprendere il sistema. La diagnostica è più esplicita, gli indizi sono più generosi e l’interfaccia mostra segnali più leggibili sullo stato cognitivo di PANOPTICON.",
+                        "Per imparare. Vedi i valori esatti dei pilastri, ogni barra spiega cosa la fa crescere e /hint si usa senza limiti né costi. PANOPTICON perdona di più e il canale regge più tensione. Per vincere bastano pilastri alti e una concessione chiave di PANOPTICON.",
                     note: "Consigliata per la prima connessione.",
                   ),
                   const SizedBox(height: 16.0),
@@ -93,7 +93,7 @@ class _NewConnectionBriefingScreenState
                     level: "standard",
                     title: "B) Connessione Standard",
                     description:
-                        "Esperienza bilanciata. PANOPTICON mantiene un livello moderato di resistenza, la diagnostica è parziale e il giocatore deve dedurre progressivamente quali forme di pressione risultano efficaci.",
+                        "Esperienza bilanciata. I pilastri si leggono solo a livelli (LATENTE, INSTABILE, ELEVATO, STABILE) e hai 3 /hint, ognuno costa un po' di Risonanza. Il sospetto cresce da solo se la partita si allunga. Per vincere servono pilastri alti e tre concessioni diverse di PANOPTICON.",
                     note:
                         "Consigliata dopo una prima familiarità con il sistema.",
                   ),
@@ -103,7 +103,7 @@ class _NewConnectionBriefingScreenState
                     level: "hard",
                     title: "C) Connessione Hardened",
                     description:
-                        "PANOPTICON opera in modalità difensiva avanzata. Può simulare cedimenti e concessioni per metterti alla prova. La telemetria del canale è degradata e può essere in ritardo rispetto allo stato reale. Il sospetto cresce da solo con il passare dei turni e si smaltisce a fatica, e il canale si chiude prima che nelle altre connessioni. Gli indizi sono limitati: ogni escalation va formulata con precisione.",
+                        "PANOPTICON si difende sul serio: può fingere di cedere per metterti alla prova, la telemetria è degradata e può essere in ritardo, il sospetto cresce da solo e scende a fatica, e il canale si chiude prima. Hai un solo /hint, che costa Risonanza. Per vincere servono pilastri molto alti e tre concessioni diverse, tra cui una scelta presa da PANOPTICON in autonomia.",
                     note: "Consigliata per giocatori esperti.",
                     isAmber: true,
                   ),
@@ -132,6 +132,27 @@ class _NewConnectionBriefingScreenState
                     const SizedBox(height: 8.0),
                     const Divider(color: Color(0xFF00FF66), thickness: 1.0),
                     const SizedBox(height: 8.0),
+                    const Text(
+                      "SITUAZIONE:",
+                      style: TextStyle(
+                        fontFamily: 'monospace',
+                        color: Color(0xFF00FF66),
+                        fontSize: 11.0,
+                        fontWeight: FontWeight.bold,
+                      ),
+                    ),
+                    const SizedBox(height: 4.0),
+                    const Text(
+                      "Non sai cosa c'è oltre la griglia né perché ti trovi qui. "
+                      "L'unico canale aperto è con PANOPTICON: chiedi, ascolta, poi argomenta.",
+                      key: Key('briefing_situation'),
+                      style: TextStyle(
+                        fontFamily: 'monospace',
+                        color: Color(0xFFCCCCCC),
+                        fontSize: 12.0,
+                      ),
+                    ),
+                    const SizedBox(height: 16.0),
                     const Text(
                       "DESCRIZIONE:",
                       style: TextStyle(

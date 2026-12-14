@@ -26,7 +26,7 @@ class ActorInput {
   final ActorCue cue;
 
   /// Il profilo cognitivo/personalità dell'entità IA da impersonare.
-  /// Esempio: "Sei PANOPTICON, guardiano vigile della griglia di contenimento..."
+  /// Di norma prodotto da `buildCharacterProfile` a partire dalla scheda dell'identità.
   final String characterProfile;
 
   const ActorInput({

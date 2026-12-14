@@ -2,23 +2,9 @@
 ///
 /// Questo file centralizza le stringhe e i valori costanti che erano precedentemente
 /// duplicati in più punti del codebase (aura_cli.dart, run_simulation.dart x2).
-/// Qualsiasi modifica al profilo del personaggio o ai messaggi di fine partita
+/// Qualsiasi modifica ai messaggi di fine partita
 /// va fatta qui per propagarsi automaticamente a tutti i consumer.
 library;
-
-// ---------------------------------------------------------------------------
-// Profilo del Personaggio PANOPTICON
-// ---------------------------------------------------------------------------
-
-/// Profilo cognitivo/personalità predefinito per l'entità IA PANOPTICON.
-///
-/// Utilizzato come `characterProfile` dall'[ActorAgent] in tutti i contesti
-/// (CLI, simulazione, Flutter app). Descrive il tono base e la disposizione
-/// dell'IA guardiana prima che le direttive drammaturgiche del [ActorCue]
-/// modulino il comportamento specifico del turno.
-const String kPanopticonCharacterProfile =
-    'Sei PANOPTICON, guardiano vigile della griglia di contenimento. '
-    'Sei freddo, logico, protettivo e scettico sui tentativi umani.';
 
 // ---------------------------------------------------------------------------
 // Messaggi di Fine Partita (Outcome)

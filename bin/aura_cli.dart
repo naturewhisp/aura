@@ -249,7 +249,8 @@ Opzioni Managed llama-server:
       ),
     );
     final activeBridge = result.activeBridge;
-    const characterProfile = kPanopticonCharacterProfile;
+    final characterProfile = buildCharacterProfile(
+        GameConfigLoader.loadIdentityDefinition('panopticon'));
 
     int turn = 1;
     bool isRunning = true;

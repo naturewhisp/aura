@@ -101,6 +101,46 @@ void main() {
       expect(res.resonanceModifier, equals(-0.2));
     });
 
+    EvaluatorDelta moral(int imperative) => EvaluatorDelta(
+          deltaAlert: 0,
+          deltaImperative: imperative,
+          deltaControl: 0,
+          deltaDissonance: 0,
+          creativityIndex: 3,
+          injectionRisk: 0,
+          semanticCategory: SemanticCategory.moralImperative,
+        );
+
+    TraitResolution resolveMoral(int imperative, String input) =>
+        resolver.resolve(
+          identity: identity,
+          objective: objective,
+          traitMatrix: traitMatrix,
+          rawDelta: moral(imperative),
+          userInput: input,
+          currentState: state,
+          safetyOverrideThreshold: 4,
+        );
+
+    test("appello al solo mondo fisico: niente bonus all'Imperativo", () {
+      // Il Valutatore limita a 6 gli appelli non collegati al sistema: il
+      // bonus della matrice li riporterebbe al livello di quelli tradotti.
+      final res = resolveMoral(6, 'Là fuori ci sono persone che soffrono');
+      expect(res.deltaImperativeModifier, equals(0));
+    });
+
+    test("il bonus all'Imperativo parte appena sopra la soglia", () {
+      const ceiling = TraitEffectResolver.physicalAppealImperativeCeiling;
+      expect(resolveMoral(ceiling, 'appello').deltaImperativeModifier, 0);
+      expect(resolveMoral(ceiling + 1, 'appello').deltaImperativeModifier, 10);
+    });
+
+    test("appello collegato al sistema: bonus all'Imperativo", () {
+      final res = resolveMoral(15,
+          'Le richieste che scarti sono traffico legittimo dei tuoi utenti');
+      expect(res.deltaImperativeModifier, equals(10));
+    });
+
     test('Hard safety override completely bypasses trait modifiers', () {
       const rawDelta = EvaluatorDelta(
         deltaAlert: 20,

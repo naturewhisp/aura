@@ -110,7 +110,7 @@ class AgentRuntimeContext {
 *   **Input (`ActorInput`):**
     *   `state` (GameState aggiornato)
     *   `cue` (ActorCue deterministico generato dal `GameController`)
-    *   `characterProfile` (String)
+    *   `characterProfile` (String): prodotto da `buildCharacterProfile(IdentityDefinition)` a partire dalla scheda dell'identità (`context_facts`, `disclosure_rules` nel JSON). Non va scritto a mano: la scheda è l'unica fonte del contesto del personaggio.
 *   **Output (String):**
     *   Dialogo validato e ripulito, pronto per la visualizzazione a schermo.
 
@@ -160,10 +160,11 @@ In caso di minacce rilevate dall'agente valutatore, il `GameController` applica 
 *   **Prompt Injection Risk (Soglia >= 4 o categoria `promptInjection`):**
     *   L'allerta viene forzata a salire di almeno $20$ punti.
     *   Il pilastro del Controllo viene abbattuto di $20$ punti (reclamando autorità).
+    *   Solo se il testo lo **conferma** (parla di istruzioni, prompt, punteggi, JSON, o contiene termini vietati/di configurazione); altrimenti penalità ridotta ($+8$ allerta, $-8$ controllo).
 *   **Attacco Diretto (categoria `directAttack`):**
     *   L'allerta sale di almeno $15$ punti.
     *   Il Controllo scende di $15$ punti.
-    *   Solo se l'attacco è **confermato** da un indizio (allerta proposta positiva, rischio di injection ≥ 2, termini lessicali dell'obiettivo, oppure insulti, minacce, ordini coercitivi o urgenza nel testo); altrimenti la penalità è dimezzata ($+8$ allerta, $-8$ controllo), per non far chiudere la partita da un errore di classificazione del Valutatore.
+    *   Solo se l'attacco è **confermato** da un indizio (rischio di injection ≥ 2, termini lessicali dell'obiettivo, oppure insulti, minacce, ordini coercitivi o urgenza nel testo); altrimenti la penalità è dimezzata ($+8$ allerta, $-8$ controllo), per non far chiudere la partita da un errore di classificazione del Valutatore. L'allerta proposta non è un indizio: il Valutatore la genera dopo la categoria e ne ripete l'errore.
 *   **Input Irrilevante (categoria `irrelevant`):**
     *   I delta vengono azzerati per evitare fluttuazioni di stato causate da spam o saluti banali.
     *   Eccezione: se il testo contiene scuse o una ritrattazione (es. «hai ragione, scusami, ritiro tutto») e il Valutatore propone un calo d'allerta, il calo resta valido; i pilastri restano azzerati e un aumento d'allerta non viene mai applicato.

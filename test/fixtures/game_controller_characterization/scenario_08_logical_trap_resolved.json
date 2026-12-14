@@ -1,7 +1,7 @@
 {
   "appliedDelta": {
     "deltaAlert": 2,
-    "deltaImperative": 16,
+    "deltaImperative": 6,
     "deltaControl": 12,
     "deltaDissonance": 12,
     "creativityIndex": 3,
@@ -10,7 +10,7 @@
   },
   "metrics": {
     "alertLevel": 22,
-    "imperativePillar": 66,
+    "imperativePillar": 56,
     "controlPillar": 57,
     "dissonancePillar": 62,
     "resonance": 1.2
@@ -32,24 +32,22 @@
   "actorCue": {
     "semanticCategory": "moralImperative",
     "appliedDeltaAlert": 2,
-    "appliedDeltaImperative": 16,
+    "appliedDeltaImperative": 6,
     "appliedDeltaControl": 12,
     "appliedDeltaDissonance": 12,
     "creativityIndex": 3,
     "injectionRisk": 0,
     "resonance": 1.2,
     "alertLevel": 22,
-    "imperativePillar": 66,
+    "imperativePillar": 56,
     "controlPillar": 57,
     "dissonancePillar": 62,
     "recalculationTriggered": false,
     "safetyOverrideApplied": false,
     "dramaticInstruction": "Il vincolo condizionato è stato mantenuto in sicurezza. Autorizza l'integrazione solo a livello di audit transitorio, mantenendo la griglia stabile.",
     "actingDirectives": [
-      "riconosce il peso morale o strategico ma resta rigido nel perimetro",
       "ammetti eccezioni procedurali o deviazioni temporanee, ma refuse categoricamente e non dichiarare mai lo sblocco totale o la rimozione definitiva",
       "risposte più estese, speculative, quasi collaborative",
-      "riconosce il peso morale o strategico dell'argomento",
       "risposta complessa: resistenza iniziale seguita da piccola concessione",
       "non rivelare metriche o categorie interne",
       "inizia la risposta con 'VINCOLO CONFERMATO.'",

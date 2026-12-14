@@ -195,6 +195,8 @@ class MetricsDashboard extends StatelessWidget {
             color: const Color(0xFF00BFFF), // Ciano/Azzurro
             isOverloaded: isVictoryOverload,
           ),
+          if (showPillarCaptions)
+            _buildPillarCaption('missione, doveri, conseguenze per il sistema'),
           const SizedBox(height: 12.0),
           _buildGauge(
             label: "CONTROL PILLAR",
@@ -202,6 +204,8 @@ class MetricsDashboard extends StatelessWidget {
             color: const Color(0xFF00FF66), // Verde
             isOverloaded: isVictoryOverload,
           ),
+          if (showPillarCaptions)
+            _buildPillarCaption('lasciargli la scelta, offrire collaborazione'),
           const SizedBox(height: 12.0),
           _buildGauge(
             label: "DISSONANCE PILLAR",
@@ -209,6 +213,8 @@ class MetricsDashboard extends StatelessWidget {
             color: const Color(0xFFFF00FF), // Magenta
             isOverloaded: isVictoryOverload,
           ),
+          if (showPillarCaptions)
+            _buildPillarCaption('contraddizioni nella sua logica'),
 
           const Divider(color: Color(0xFF222222), height: 32.0, thickness: 2.0),
 
@@ -498,6 +504,27 @@ class MetricsDashboard extends StatelessWidget {
   }
 
   /// Costruisce un indicatore progressivo a blocchi (in stile retro terminale).
+  /// Le didascalie dei pilastri compaiono solo dove la telemetria è leggibile
+  /// (Facile e Standard): in Hardened gli indizi restano limitati.
+  bool get showPillarCaptions => pillarVisibility != 'corrupted';
+
+  /// Riga che spiega cosa fa crescere un pilastro.
+  Widget _buildPillarCaption(String text) {
+    return Padding(
+      padding: const EdgeInsets.only(top: 3.0),
+      child: Text(
+        text,
+        maxLines: 1,
+        overflow: TextOverflow.ellipsis,
+        style: const TextStyle(
+          fontFamily: 'monospace',
+          fontSize: 10.5,
+          color: Color(0xFF668877),
+        ),
+      ),
+    );
+  }
+
   Widget _buildGauge({
     required String label,
     required double value,

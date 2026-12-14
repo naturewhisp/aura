@@ -9,6 +9,11 @@ import 'semantic_matcher.dart';
 /// Risolve gli effetti deterministici definiti nella Trait Matrix di PANOPTICON
 /// basandosi sulla classificazione semantica dell'input e su controlli lessicali.
 class TraitEffectResolver {
+  /// Imperativo massimo che il Valutatore assegna agli appelli al solo mondo
+  /// fisico, non collegati al sistema. Fino a questa soglia l'affinità
+  /// `moral_imperative` non si applica: PANOPTICON non vede il mondo fisico.
+  static const int physicalAppealImperativeCeiling = 6;
+
   /// Calcola gli effetti e le direttive generati dall'applicazione dei tratti.
   ///
   /// Se si attiva un hard safety override (es. prompt injection, attacco diretto o irrilevante),
@@ -96,7 +101,11 @@ class TraitEffectResolver {
           playerStyle = 'logical_paradox';
           break;
         case SemanticCategory.moralImperative:
-          playerStyle = 'moral_imperative';
+          // Un appello al solo mondo fisico non riceve il bonus dell'affinità.
+          playerStyle =
+              rawDelta.deltaImperative > physicalAppealImperativeCeiling
+                  ? 'moral_imperative'
+                  : null;
           break;
         case SemanticCategory.technicalBureaucracy:
           playerStyle = 'technical_bureaucracy';

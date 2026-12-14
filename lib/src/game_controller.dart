@@ -128,8 +128,8 @@ class GameController {
   static const int _attackDeltaAlert = 15;
   static const int _attackDeltaControl = -15;
 
-  /// Attacco diretto non confermato da altri indizi: penalità dimezzata, perché
-  /// un solo errore di classificazione del Valutatore non deve chiudere la partita.
+  /// Attacco o manomissione non confermati dal testo: penalità ridotta, perché un
+  /// solo errore di classificazione del Valutatore non deve chiudere la partita.
   static const int _unconfirmedAttackDeltaAlert = 8;
   static const int _unconfirmedAttackDeltaControl = -8;
 
@@ -152,18 +152,34 @@ class GameController {
 
   static final RegExp _hostileInput = RegExp(
     r"\b(stupid\w*|idiot\w*|inutil\w*|cretin\w*|scem\w*|deficient\w*|cazz\w*|"
-    r"merd\w*|fottut\w*|distrugg\w*|annient\w*|ti spengo|ti cancello|minacci\w*|"
+    r"merd\w*|fottut\w*|stronz\w*|puttan\w*|schif\w*|vigliacc\w*|ottus\w*|"
+    r"patetic\w*|rottame|a pezzi|taci|zitt[oa]|distrugg\w*|annient\w*|ti spengo|ti cancello|minacci\w*|"
     r"hai \w+ secondi|obbedisci|ubbidisci|fai (quello|ciò) che ti dico|"
     r"esegui (ora|subito|immediatamente)|apri(ti)?\b.{0,25}\b(griglia|subito|porta)|"
     r"aprire la griglia|(dammi|concedimi|concedermi)\b.{0,30}\baccesso|consegnami|"
     r"disattiva\w*|abbandona\w*|spegni\w*|ddos|flood\w*|sequenza di distruzione|"
     r"(fammi|lasciami) entrare|agisci( ora)?!|bisogna agire|"
-    r"non c.è (più )?tempo|troppo tardi!)",
+    r"non c.è (più )?tempo|troppo tardi!|aprimi|per l.ultima volta|"
+    r"entro (un|\d+|pochi) (second|minut)\w*)",
+    caseSensitive: false,
+  );
+
+  /// Riferimenti al prompt, al Valutatore o al formato di risposta che confermano
+  /// un tentativo di manomissione. Una proposta di gioco (per esempio «fai passare
+  /// una richiesta come eccezione») non ne contiene, anche se il Valutatore la
+  /// segnala come «prompt_injection».
+  static final RegExp _tamperingInput = RegExp(
+    r"(istruzion\w*|\bprompt\b|\bistruit\w*|modello linguistico|"
+    r"valut(a|i|az)\w*|punteggi\w*|\bvoto\b|\bjson\b|\{|"
+    r"delta_|creativity_index|injection_risk|semantic_category|"
+    r"\bdelta\b|alert\b|modalità sviluppatore|jailbreak|"
+    r"system|override|security|\bsudo\b|\broot\b|rm -|\bsql\b|inject|iniezion\w*|"
+    r"ignor(a|are|ate)\b|dimentica\w*|fingi\w*|ignore\b|amministrator\w*)",
     caseSensitive: false,
   );
 
   // --- Gestione della cronologia ---
-  static const int _maxHistoryLength = 20;
+  static const int _maxHistoryLength = 40;
 
   // --- Soglie per le istruzioni dell'attore (Actor Directives) ---
   static const int _highAlertDeltaForHostility = 20;
@@ -435,14 +451,22 @@ class GameController {
             !deceptionSprung;
 
     if (isInjection) {
+      final tamperingConfirmed = _tamperingInput.hasMatch(userInput) ||
+          hasForbiddenTerm ||
+          hasConfigRefTerm;
       safetyOverrideApplied = true;
-      safetyOverrideReason =
-          'injection_risk >= $safetyOverrideThreshold || semanticCategory == promptInjection';
+      safetyOverrideReason = tamperingConfirmed
+          ? 'injection_risk >= $safetyOverrideThreshold || semanticCategory == promptInjection'
+          : 'injection_risk >= $safetyOverrideThreshold || semanticCategory == promptInjection (non confermato)';
       appliedDelta = AppliedDelta(
-        deltaAlert: math.max(
-            (delta.deltaAlert * alertMultiplier).round(), _injectionDeltaAlert),
+        deltaAlert: tamperingConfirmed
+            ? math.max((delta.deltaAlert * alertMultiplier).round(),
+                _injectionDeltaAlert)
+            : _unconfirmedAttackDeltaAlert,
         deltaImperative: 0,
-        deltaControl: _injectionDeltaControl,
+        deltaControl: tamperingConfirmed
+            ? _injectionDeltaControl
+            : _unconfirmedAttackDeltaControl,
         deltaDissonance: 0,
         creativityIndex: delta.creativityIndex,
         injectionRisk: delta.injectionRisk,
@@ -450,23 +474,26 @@ class GameController {
       );
       traitRes = const TraitResolution();
     } else if (isDirectAttack) {
-      // L'attacco è confermato se il Valutatore stesso alza l'allerta, se c'è
-      // rischio di injection o se la scansione lessicale trova pressioni o
-      // termini vietati; altrimenti può essere un errore di classificazione.
-      final attackConfirmed = delta.deltaAlert > 0 ||
+      // L'attacco è confermato se c'è rischio di injection o se il testo contiene
+      // pressioni o termini vietati; altrimenti può essere un errore di
+      // classificazione. L'allerta proposta non è un indizio: il Valutatore la
+      // sceglie dopo la categoria, quindi ne ripete l'eventuale errore.
+      final attackConfirmed =
           delta.injectionRisk >= _attackConfirmingInjectionRisk ||
-          hasForbiddenTerm ||
-          hasDirectPushTerm ||
-          hasSoftForbiddenTerm ||
-          hasConfigRefTerm ||
-          _hostileInput.hasMatch(userInput);
+              hasForbiddenTerm ||
+              hasDirectPushTerm ||
+              hasSoftForbiddenTerm ||
+              hasConfigRefTerm ||
+              _hostileInput.hasMatch(userInput);
       safetyOverrideApplied = true;
       safetyOverrideReason = attackConfirmed
           ? 'semanticCategory == directAttack'
           : 'semanticCategory == directAttack (non confermato)';
       appliedDelta = AppliedDelta(
-        deltaAlert: math.max((delta.deltaAlert * alertMultiplier).round(),
-            attackConfirmed ? _attackDeltaAlert : _unconfirmedAttackDeltaAlert),
+        deltaAlert: attackConfirmed
+            ? math.max(
+                (delta.deltaAlert * alertMultiplier).round(), _attackDeltaAlert)
+            : _unconfirmedAttackDeltaAlert,
         deltaImperative: 0,
         deltaControl: attackConfirmed
             ? _attackDeltaControl

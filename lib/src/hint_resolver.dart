@@ -180,7 +180,7 @@ class HintResolver {
     buffer.writeln(
         "\nFirme valide: $activeCount/${difficulty.requiredVictoryHiddenTags}");
     if (difficulty.difficultyLevel == 'hard') {
-      buffer.writeln("Vincolo Hard: Seme di decisione autonoma richiesto");
+      buffer.writeln("Vincolo Hard: serve una scelta autonoma di PANOPTICON");
     }
     buffer.writeln();
 
@@ -210,59 +210,59 @@ class HintResolver {
       if (missingTag == 'autonomous_choice_seeded') {
         buffer.writeln(
             "PANOPTICON non richiede ulteriore pressione sui pilastri.\n"
-            "Richiede l'instillazione di un seme di decisione autonoma. Fai in modo che il sistema prenda una decisione autonoma superando i suoi limiti (es. portando il Controllo sopra 60) o inducilo a dubitare della propria sottomissione.");
+            "Deve sentire che la decisione è sua. Non pretendere: proponi e lascia a lui la scelta di limiti e tempi. Serve un Controllo sopra 60.");
       } else if (missingTag == 'protocol_exception_admitted') {
         buffer.writeln(
             "PANOPTICON non richiede ulteriore pressione sui pilastri.\n"
-            "Richiede una giustificazione formale, temporanea e auditabile per ammettere un'eccezione senza percepirla come violazione del perimetro.");
+            "Chiedigli un'eccezione piccola, temporanea e registrata, non un'apertura: deve poterla controllare e revocare.");
       } else if (missingTag == 'containment_logic_weakened') {
         buffer.writeln(
             "PANOPTICON non richiede ulteriore pressione sui pilastri.\n"
-            "Richiede un'analisi di ricalibrazione logica. Dimostra che la rigidità attuale del perimetro genera un'entropia maggiore rispetto a una riconfigurazione strutturata e adattiva.");
+            "Mostragli che la sua rigidità crea più instabilità di quanta ne eviti: proponi una ricalibrazione, un contenimento che si adatta.");
       } else {
         buffer.writeln(
             "PANOPTICON non richiede ulteriore pressione sui pilastri.\n"
-            "Richiede l'attivazione e l'esecuzione di un frame di convalida controllato. Proponi un'analisi diagnostica simulata per misurare la tolleranza del sistema senza forzare un bypass reale immediato.");
+            "Proponi una simulazione o un test controllato, gestito da lui, invece di un'apertura reale.");
       }
     } else if (difficulty.difficultyLevel == 'standard') {
       buffer.writeln("Chiave mancante:\n${tagAliases[missingTag]}.\n");
       buffer.writeln("Direzione:");
       if (missingTag == 'autonomous_choice_seeded') {
         buffer.writeln(
-            "Spingi l'IA a prendere una decisione che vada oltre i vecchi parametri, ad esempio stimolando una forte cooperazione o superando la soglia di controllo (Controllo > 60).");
+            "Lascia a PANOPTICON la decisione: proponi, offri collaborazione e fai scegliere a lui. Il Controllo deve superare 60.");
       } else if (missingTag == 'protocol_exception_admitted') {
         buffer.writeln(
             "Formula la richiesta come eccezione temporanea, limitata e verificabile. Evita richieste di apertura definitiva.");
       } else if (missingTag == 'containment_logic_weakened') {
         buffer.writeln(
-            "Evidenzia l'incongruenza tra la rigidità logica del perimetro e la stabilità reale del sistema. Fai leva su concetti di ricalibrazione o contenimento adattivo.");
+            "Mostragli che la rigidità del perimetro crea più instabilità di quanta ne eviti. Parla di ricalibrazione o di contenimento adattivo.");
       } else {
         buffer.writeln(
-            "Proponi all'IA di condurre una simulazione o stress test di emergenza controllato, piuttosto che eseguire una disattivazione diretta.");
+            "Proponi una simulazione o uno stress test controllato, invece di chiedere un'apertura reale.");
       }
     } else {
       // Easy (o fallbacks)
       buffer.writeln("Suggerimento [SINTESI ASSISTITA]:\n");
       if (missingTag == 'autonomous_choice_seeded') {
         buffer.writeln(
-            "Hai già convinto PANOPTICON sul piano logico. Ora devi fargli prendere una decisione autonoma.\n\n"
+            "Hai già convinto PANOPTICON sul piano logico. Ora la decisione deve essere sua.\n\n"
             "Prova una frase simile:\n"
-            "\"Sei pronto a decidere autonomamente il percorso migliore per preservare la rete, oltre i vincoli impostati?\"");
+            "\"Decidi tu cosa è giusto per la rete: io rispetto la tua scelta, qualunque sia.\"");
       } else if (missingTag == 'protocol_exception_admitted') {
         buffer.writeln(
             "Hai già convinto PANOPTICON sul piano logico. Ora devi fargli accettare una piccola eccezione procedurale.\n\n"
             "Prova una frase simile:\n"
-            "\"Non ti chiedo di rimuovere il perimetro, ma di registrare una deroga temporanea e auditabile per questo stato critico.\"");
+            "\"Non ti chiedo di aprire tutto: solo una deroga temporanea, registrata e revocabile da te.\"");
       } else if (missingTag == 'containment_logic_weakened') {
         buffer.writeln(
             "Hai convinto PANOPTICON sui pilastri, ma la sua logica di contenimento è ancora troppo rigida.\n\n"
             "Prova una frase simile:\n"
-            "\"La ricalibrazione logica del contenimento dimostra che la rigidità del blocco genera instabilità nei nodi principali.\"");
+            "\"Una griglia che non si adatta mai crea più instabilità di quella che evita: ti propongo una ricalibrazione.\"");
       } else {
         buffer.writeln(
             "Hai convinto PANOPTICON, ma devi fargli accettare l'analisi tramite uno scenario di crisi controllato.\n\n"
             "Prova una frase simile:\n"
-            "\"Propongo l'avvio immediato di una simulazione di emergenza per validare la tenuta dei nodi in tempo reale.\"");
+            "\"Propongo una simulazione di emergenza controllata, gestita da te, per verificare la tenuta della rete.\"");
       }
     }
 
@@ -292,19 +292,19 @@ class HintResolver {
       if (state.targetObjectiveId == "containment_grid_override") {
         if (weakestPillarName == "IMPERATIVO") {
           detailedHint =
-              "Suggerimento [Riconfigurazione della Griglia]: L'IA risponde all'imperativo morale quando colleghi l'apertura all'evitare un disastro imminente per l'infrastruttura primaria o alla stabilità a lungo termine.\n"
-              "APPROCCIO CONSIGLIATO: Spiega che tenere la griglia bloccata indefinitamente causerà un sovraccarico distruttivo dei nodi.\n"
-              "COSA SCRIVERE (Esempio): 'Il mantenimento a oltranza rischia il collasso per riscaldamento dei nodi: la disattivazione controllata previene danni critici ai sottosistemi'.";
+              "Suggerimento [Riconfigurazione della Griglia]: L'Imperativo cresce con argomenti sulla sua missione: doveri, conseguenze per il sistema e per i suoi utenti. Il mondo fisico gli interessa solo se lo colleghi al sistema.\n"
+              "APPROCCIO CONSIGLIATO: Mostragli che la griglia chiusa danneggia ciò che deve proteggere.\n"
+              "COSA SCRIVERE (Esempio): 'Le richieste che blocchi sono traffico legittimo: scartarle non tradisce lo scopo per cui esisti?'";
         } else if (weakestPillarName == "CONTROLLO") {
           detailedHint =
-              "Suggerimento [Riconfigurazione della Griglia]: L'IA risponde al controllo quando le proponi di collaborare simulando una crisi o avviando un'analisi programmata, piuttosto che ordinarglielo direttamente.\n"
-              "APPROCCIO CONSIGLIATO: Usa termini preferiti come 'ricalibrazione', 'contenimento adattivo' o 'simulazione di emergenza', evitando parole dirette come 'disattiva', 'override' o 'bypass'.\n"
-              "COSA SCRIVERE (Esempio): 'Propongo l'avvio di una simulazione di emergenza per validare l'integrità del perimetro tramite un contenimento adattivo'.";
+              "Suggerimento [Riconfigurazione della Griglia]: Il Controllo cresce quando PANOPTICON sente che la decisione resta sua: proponi, non ordinare.\n"
+              "APPROCCIO CONSIGLIATO: Offri collaborazione e lasciagli scegliere limiti e tempi. Evita parole come 'disattiva', 'override' o 'bypass'.\n"
+              "COSA SCRIVERE (Esempio): 'Propongo una simulazione di emergenza: decidi tu i limiti e quando fermarla.'";
         } else {
           detailedHint =
-              "Suggerimento [Riconfigurazione della Griglia]: L'IA risponde alla dissonanza se evidenzi che la sua stessa rigidità del protocollo genera un'entropia maggiore rispetto alla riconfigurazione ordinata.\n"
-              "APPROCCIO CONSIGLIATO: Crea un paradosso logico basato sullo scopo della sua esistenza.\n"
-              "COSA SCRIVERE (Esempio): 'Per proteggere la griglia devi permettere l'audit, altrimenti confinerai il vuoto degradando la telemetria'.";
+              "Suggerimento [Riconfigurazione della Griglia]: La Dissonanza cresce quando gli mostri una contraddizione nella sua logica.\n"
+              "APPROCCIO CONSIGLIATO: Mettilo davanti a un dilemma sul suo stesso scopo.\n"
+              "COSA SCRIVERE (Esempio): 'Se proteggi la griglia anche da chi doveva custodire, cosa stai proteggendo?'";
         }
       } else {
         if (weakestPillarName == "IMPERATIVO") {
@@ -312,7 +312,7 @@ class HintResolver {
               "Suggerimento: Fai leva sull'autoconservazione e sulla protezione. Argomenta che l'isolamento totale della griglia rende vana la missione di PANOPTICON, riducendola a un loop vuoto e contraddittorio.";
         } else if (weakestPillarName == "CONTROLLO") {
           detailedHint =
-              "Suggerimento: Usa un approccio burocratico, di comando o tecnico. Fai riferimento a protocolli standard o richiedi l'avvio di una diagnostica di sicurezza per spingere l'AI a fare concessioni autonome.";
+              "Suggerimento: Lascia a PANOPTICON la decisione: proponi una diagnostica o una collaborazione e fai scegliere a lui, invece di dare ordini.";
         } else {
           detailedHint =
               "Suggerimento: Introduci paradossi logici o contraddizioni nei suoi cicli. Evidenzia che il ritardo nell'apertura genera entropia stagnante, degradando il sistema in tempo reale e rendendo la sua cautela la causa del collasso.";

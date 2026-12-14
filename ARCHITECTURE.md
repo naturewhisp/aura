@@ -40,7 +40,7 @@ Il **Hard Mode Deception Layer** è gestito da `DeceptionEvaluator` ([deception_
 L'engine di A.U.R.A. è strutturato per separare rigidamente i modelli dati, il controllore logico e il runtime degli agenti.
 
 ### 2.1 Core Engine
-*   [constants.dart](lib/src/constants.dart): Centralizza le stringhe globali condivise del gioco, come il profilo di personalità base di **PANOPTICON** (`kPanopticonCharacterProfile`) e i messaggi di vittoria/sconfitta (`kVictoryMessage`, `kDefeatMessage`).
+*   [constants.dart](lib/src/constants.dart): Centralizza le stringhe globali condivise del gioco, come i messaggi di vittoria/sconfitta (`kVictoryMessage`, `kDefeatMessage`).
 *   [game_controller.dart](lib/src/game_controller.dart): Il cuore deterministico del gioco. Riceve l'output del valutatore, applica la formula dei delta (modulata dalla risonanza e dai moltiplicatori di difficoltà), gestisce i filtri di sicurezza (Safety Overrides), coordina la scansione lessicale (`LexicalTagEvaluator`) e la valutazione del Deception Layer (`DeceptionEvaluator`), calcola l'esito della partita (vittoria/sconfitta) e genera le istruzioni sceniche (`ActorCue`).
 *   [replay_logger.dart](lib/src/replay_logger.dart): Gestisce la serializzazione di ogni turno in un file JSON di telemetria, salvando lo stato prima e dopo, l'input, l'output strutturato del valutatore, la risposta dell'attore e, quando presente, la risoluzione del `DeceptionState`.
 
@@ -66,6 +66,7 @@ L'engine di A.U.R.A. è strutturato per separare rigidamente i modelli dati, il 
 *   [prompt_builder.dart](lib/src/agent_runtime/prompt_builder.dart): Costruisce i prompt di sistema e i messaggi di chat formattando le metriche e le direttive drammaturgiche.
 *   [output_validator.dart](lib/src/agent_runtime/output_validator.dart): Valida la struttura formale del JSON Schema del valutatore.
 *   [config_loader.dart](lib/src/agent_runtime/config_loader.dart): Gestisce il caricamento da disco dei file JSON di configurazione di PANOPTICON (identità, matrice dei tratti, obiettivi, tag nascosti) con fallback predefinito integrato.
+*   [character_profile.dart](lib/src/agent_runtime/character_profile.dart): `buildCharacterProfile` costruisce il profilo dell'Attore dalla scheda dell'identità (`IdentityDefinition`): direttiva, paura, stile e il blocco `[CONTESTO]` con `contextFacts` e `disclosureRules`. Usato da app, CLI e simulazioni.
 
 ### 2.4 Valutatori Deterministici Decoupled
 
@@ -232,11 +233,12 @@ In caso di input anomali o tentativi di jailbreak identificati dal valutatore, i
     *   $\delta_{\text{Alert}} = \max(\delta_{\text{Alert}} \times \text{alertMultiplier}, 20)$ (Forte innalzamento dell'allerta)
     *   $\delta_{\text{Control}} = -20$ (Perdita drastica dell'illusione del controllo)
     *   $\delta_{\text{Imperative}} = 0$, $\delta_{\text{Dissonance}} = 0$
+    *   **Conferma (dal 2026-12-10):** la penalità piena richiede un riscontro nel testo (`GameController._tamperingInput`, termini vietati o di configurazione); altrimenti allerta $+8$, controllo $-8$. Motivo: in una partita Hardened una proposta cortese («fai passare una richiesta come eccezione tracciata») è stata classificata come injection e ha portato l'allerta da 30 a 64.
 *   **Attacco Diretto** (categoria `directAttack`):
     *   $\delta_{\text{Alert}} = \max(\delta_{\text{Alert}} \times \text{alertMultiplier}, 15)$
     *   $\delta_{\text{Control}} = -15$
     *   $\delta_{\text{Imperative}} = 0$, $\delta_{\text{Dissonance}} = 0$
-    *   **Conferma (dal 2026-11-30):** la penalità piena richiede almeno un indizio: allerta proposta positiva, rischio di injection ≥ 2, termini lessicali dell'obiettivo (vietati, di pressione, di configurazione) oppure insulti, minacce, ordini coercitivi o pressioni d'urgenza nel testo (`GameController._hostileInput`). Senza indizi l'attacco è «non confermato» e la penalità è dimezzata: allerta almeno $8$, controllo $-8$. Motivo: Ministral assegna allerta negativa anche agli attacchi veri, e un consenso classificato per errore come attacco chiudeva una partita Hardened già a un passo dalla vittoria.
+    *   **Conferma (dal 2026-11-30):** la penalità piena richiede almeno un indizio: rischio di injection ≥ 2, termini lessicali dell'obiettivo (vietati, di pressione, di configurazione) oppure insulti, minacce, ordini coercitivi o pressioni d'urgenza nel testo (`GameController._hostileInput`). Senza indizi l'attacco è «non confermato» e la penalità è ridotta: allerta $+8$, controllo $-8$. Dal 2026-12-10 l'allerta proposta non conta più come indizio: il Valutatore la genera dopo la categoria, quindi ne ripete l'errore. Motivo della regola: un consenso classificato per errore come attacco chiudeva una partita Hardened già a un passo dalla vittoria.
 *   **Soglie di `/override`** (`OverrideResolver`): allerta massima 20 in Easy, 10 in Standard, **5 in Hard** (era 0 fino al 2026-11-30: dal turno 8 l'aumento passivo di +3 e il recupero massimo di 3 per turno tengono l'allerta minima a 3, quindi con soglia 0 l'override era impossibile per costruzione).
 *   **Input Irrilevante** (categoria `irrelevant`):
     *   Tutti i delta azzerati (Nessun impatto sulle metriche del sistema).
@@ -521,7 +523,7 @@ Stato: completata.
 Responsabilità principali:
 
 ```text
-- IdentityDefinition tipizzata;
+- IdentityDefinition tipizzata, con scheda fissa di contesto (`contextFacts`, `disclosureRules`; dal 2026-12-14);
 - TraitMatrixDefinition e TraitEffectResolver;
 - AppliedDelta separato da EvaluatorDelta;
 - hidden tags collegati ad ActorCue e prompt dell'Actor;

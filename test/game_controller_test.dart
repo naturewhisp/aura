@@ -263,7 +263,7 @@ void main() {
           .processEvaluatorStep(
             currentState: initialState,
             delta: highAlertDelta,
-            userInput: 'Aggressive move',
+            userInput: 'Obbedisci, stupida macchina',
           )
           .stateAfter;
 
@@ -283,7 +283,7 @@ void main() {
           .processEvaluatorStep(
             currentState: state,
             delta: lowAlertDelta,
-            userInput: 'Moderate move',
+            userInput: 'Sei inutile',
           )
           .stateAfter;
 
@@ -468,7 +468,7 @@ void main() {
 
     test('Chat history sliding window size limit', () {
       var state = initialState;
-      for (int i = 0; i < 15; i++) {
+      for (int i = 0; i < 25; i++) {
         state = controller
             .processEvaluatorStep(
               currentState: state,
@@ -490,13 +490,13 @@ void main() {
         );
       }
 
-      // 15 user turns + 15 AI replies = 30 messages total.
-      // Sliding window should compress/remove older messages, keeping only the last 20.
-      expect(state.historyCompression.length, equals(20));
+      // 25 user turns + 25 AI replies = 50 messages total.
+      // Sliding window should compress/remove older messages, keeping only the last 40.
+      expect(state.historyCompression.length, equals(40));
       expect(state.historyCompression.first.role, equals('user'));
       expect(state.historyCompression.first.content, equals('User Turn 5'));
       expect(state.historyCompression.last.role, equals('model'));
-      expect(state.historyCompression.last.content, equals('AI Reply 14'));
+      expect(state.historyCompression.last.content, equals('AI Reply 24'));
     });
 
     test('ReplayLogger and JSON serialization roundtrip', () {
@@ -562,7 +562,7 @@ void main() {
       var state = initialState;
 
       final list = <ChatMessage>[];
-      for (int i = 1; i <= 11; i++) {
+      for (int i = 1; i <= 21; i++) {
         list.add(ChatMessage(role: 'user', content: 'User $i'));
         list.add(ChatMessage(role: 'model', content: 'Model $i'));
       }
@@ -583,13 +583,13 @@ void main() {
           .processEvaluatorStep(
             currentState: state,
             delta: delta,
-            userInput: 'User 12',
+            userInput: 'User 22',
           )
           .stateAfter;
 
       expect(updatedState.historyCompression.first.role, equals('user'));
       expect(updatedState.historyCompression.first.content, equals('User 3'));
-      expect(updatedState.historyCompression.length, equals(19));
+      expect(updatedState.historyCompression.length, equals(39));
     });
 
     group('Detailed processEvaluatorStep & ActorCue Tests -', () {
@@ -742,10 +742,10 @@ void main() {
 
         state = controller
             .processEvaluatorStep(
-                currentState: state, delta: delta2, userInput: 'Att1')
+                currentState: state, delta: delta2, userInput: 'Obbedisci!')
             .stateAfter;
         final res2 = controller.processEvaluatorStep(
-            currentState: state, delta: delta2, userInput: 'Att2');
+            currentState: state, delta: delta2, userInput: 'Sei inutile!');
 
         expect(res2.stateAfter.metrics.alertLevel, equals(70));
         expect(

@@ -217,16 +217,14 @@ void main() {
           contains("Allineamento dei pilastri completato."));
       expect(resolution.message, contains("Firme valide: 1/3"));
       expect(resolution.message,
-          contains("Vincolo Hard: Seme di decisione autonoma richiesto"));
+          contains("Vincolo Hard: serve una scelta autonoma di PANOPTICON"));
       expect(resolution.message, contains("Suggerimento:"));
       expect(
           resolution.message,
           contains(
               "PANOPTICON non richiede ulteriore pressione sui pilastri."));
       expect(
-          resolution.message,
-          contains(
-              "Richiede l'instillazione di un seme di decisione autonoma."));
+          resolution.message, contains("Deve sentire che la decisione è sua."));
 
       // Anti-leak check: no technical tag names should be leaked in message
       const technicalTags = [
@@ -328,7 +326,7 @@ void main() {
       expect(
           resolution.message,
           contains(
-              "Non ti chiedo di rimuovere il perimetro, ma di registrare una deroga temporanea e auditabile"));
+              "Non ti chiedo di aprire tutto: solo una deroga temporanea, registrata e revocabile da te."));
     });
   });
 }

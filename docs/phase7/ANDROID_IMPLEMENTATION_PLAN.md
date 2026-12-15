@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| Stato | Approvato dall'utente il 2026-12-15; A1 e A2 completate |
+| Stato | Approvato dall'utente il 2026-12-15; A1, A2 e A3 completate |
 | Data | 2026-12-15 |
 | Ramo | `fase7` |
 | Basato su | [Prove tecniche P1-P5](ANDROID_SPIKE_PLAN.md): da lì vengono tutti i numeri |
@@ -271,7 +271,26 @@ Pixel 10 Pro, 2026-12-15, copia separata dell'app e server locale via cavo con i
 Riprendendo una partita con un motore diverso, l'intestazione del replay resta quella iniziale (regola già in uso su Windows);
 il motore effettivo è registrato turno per turno.
 
-## 6. Rischi
+## 6. Tappa A3 in dettaglio
+
+Le differenze da telefono dipendono da `isMobileLayout` (`app/lib/src/platform/mobile.dart`), non dalla larghezza: una finestra stretta
+su Windows resta com'era.
+
+- [x] Partita: la tastiera si apre solo toccando il campo e si chiude all'invio; pulsante di invio; campo fino a 4 righe. Telemetria
+  sotto la barra di stato con etichette intere: un tocco apre quella completa.
+- [x] Tasto indietro: chiude la schermata aperta; in partita chiede conferma; da avvio e menu l'app va in secondo piano, senza chiudersi.
+- [x] Menu, replay, manuale, briefing e impostazioni: freccia in alto, una colonna, niente testi da tastiera né voci da PC (finestra,
+  schermo intero, voce). Le descrizioni del menu compaiono solo se c'è spazio per tutte le voci.
+- [x] Logo, barra di avvio e finali adattati alla larghezza. Testo di sistema seguito fino al 130%.
+- [x] Note «Analisi canale» riducibili a una riga con un tocco, anche su Windows; ogni nota nuova compare intera.
+- [x] Freccia sui pilastri; nel tutorial un pulsante mette nel campo la frase suggerita, senza inviarla.
+- [x] Orientamento fissato in verticale: in orizzontale la tastiera coprirebbe quasi tutta la conversazione.
+- [x] Clic dei tasti con il lettore a bassa latenza di Android. Provato dall'utente.
+- [x] Test: `app/test/mobile_layout_test.dart`, 360 x 640 e 411 x 914 dp con testo al 100% e al 130%.
+- [x] Pixel 10 Pro, 2026-12-15, copia separata con solo Nano e testo di sistema al 115%: viste tutte le schermate. La vittoria è stata
+  aperta da un salvataggio preparato. L'errore di avvio e il testo al 130% sono coperti solo dai test.
+
+## 7. Rischi
 
 | Rischio | Cosa facciamo |
 |---|---|
@@ -281,6 +300,6 @@ il motore effettivo è registrato turno per turno.
 | Il gioco risulta più facile o difficile che su PC | Si vede nelle tue partite di A5; le soglie non si toccano prima |
 | Testo E4B peggiore su Windows con llama.cpp | Non riguarda Android: con LiteRT-LM nelle prove il difetto non c'è |
 
-## 7. Dopo questo piano
+## 8. Dopo questo piano
 
 Voce su Android, testo mostrato mentre viene scritto, schermo orizzontale e tablet.

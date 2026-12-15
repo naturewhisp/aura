@@ -565,7 +565,8 @@ void main() {
       const router = ModelRouter();
 
       test('Default catalog registers models correctly', () {
-        expect(catalog.models.length, equals(5));
+        // Cinque modelli desktop e due Android.
+        expect(catalog.models.length, equals(7));
 
         final mistral = catalog.findModel("mistralai/ministral-3-3b");
         expect(mistral, isNotNull);

@@ -18,6 +18,11 @@ class SpeechTextNormalizer {
   static final _decimal = RegExp(r'\b(\d+)[.,](\d+)\b');
   static final _integer = RegExp(r'\d+');
   static final _acronym = RegExp(r'\b[A-Z]{2,5}\b');
+  static final _dottedAcronym = RegExp(
+    r'(?<![\p{L}\p{N}])((?:\p{Lu}\.)+\p{Lu})(?![\p{L}\p{N}])(\.?)(?=(\s*)(.?))',
+    unicode: true,
+  );
+  static final _sentenceStart = RegExp(r'\p{Lu}', unicode: true);
 
   /// Lettura delle sigle ricorrenti; le altre parole in maiuscolo restano parole.
   static const Map<String, String> acronyms = {
@@ -43,6 +48,14 @@ class SpeechTextNormalizer {
         .replaceAll(_quotes, '');
     t = t.replaceAll('’', "'").replaceAll('‘', "'");
     t = t.replaceAll('–', ',').replaceAll('—', ',');
+    // «A.U.R.A.» si legge «aura»: i punti interni sarebbero pause. Il punto
+    // finale resta solo se chiude la frase.
+    t = t.replaceAllMapped(_dottedAcronym, (m) {
+      final endsSentence = m[2]!.isNotEmpty &&
+          (m[4]!.isEmpty ||
+              (m[3]!.isNotEmpty && _sentenceStart.hasMatch(m[4]!)));
+      return '${m[1]!.replaceAll('.', '')}${endsSentence ? '.' : ''}';
+    });
     t = t.replaceAllMapped(_acronym, (m) => acronyms[m[0]!] ?? m[0]!);
     t = t.replaceAllMapped(_time, (m) {
       final h = int.parse(m[1]!);

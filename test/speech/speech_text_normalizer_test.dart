@@ -55,6 +55,20 @@ void main() {
           'La ci pi u è satura. ESCALATION RILEVATA.');
     });
 
+    test('legge le sigle puntate come parole, senza pause interne', () {
+      const casi = {
+        'La rete A.U.R.A. è isolata.': 'La rete AURA è isolata.',
+        'La rete A.U.R.A è isolata.': 'La rete AURA è isolata.',
+        'Io proteggo A.U.R.A.': 'Io proteggo AURA.',
+        'Io proteggo A.U.R.A. Tu no.': 'Io proteggo AURA. Tu no.',
+        'A.U.R.A., la rete, resta.': 'AURA, la rete, resta.',
+        "L'I.A. osserva.": "L'i a osserva.",
+        'Accesso negato. Fine.': 'Accesso negato. Fine.',
+      };
+      casi.forEach((testo, atteso) =>
+          expect(normalizer.normalize(testo), atteso, reason: testo));
+    });
+
     test('uniforma puntini, apostrofi, trattini e spazi', () {
       expect(normalizer.normalize('è… quasi  perturbante — l’ultima'),
           "è... quasi perturbante , l'ultima");

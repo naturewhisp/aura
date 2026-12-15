@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| Stato | Approvato dall'utente il 2026-12-15; A1 fatta sul PC e sul telefono, manca la CI |
+| Stato | Approvato dall'utente il 2026-12-15; A1 e A2 completate |
 | Data | 2026-12-15 |
 | Ramo | `fase7` |
 | Basato su | [Prove tecniche P1-P5](ANDROID_SPIKE_PLAN.md): da lì vengono tutti i numeri |
@@ -22,6 +22,7 @@ disposizione dello schermo.
 | Telefoni | Android 14 o successivo, arm64, GPU adatta | Il download che riprende da metà richiede Android 14; solo CPU è escluso |
 | RAM | Consigliati 16 GB; con meno, avviso ma nessun blocco | Provato solo su 16 GB |
 | Valutatore | Gemini Nano; se manca, E4B fa entrambi i ruoli | Circa 10 s a turno con Nano, circa 15 senza |
+| Modalità veloce | A scelta del giocatore, Nano per entrambi i ruoli: nessun download, risposte meno curate. Mai attivata di nascosto | Circa 3,5 s a turno; decisa dall'utente il 2026-12-15 |
 | Distribuzione | APK da installare a mano, niente Play Store | Progetto sperimentale e non commerciale |
 | Orientamento | Solo verticale | L'orizzontale non è provato e con la tastiera resta poco spazio |
 | Voce | Fuori da questo piano | Serve una prova tecnica a parte su memoria e velocità |
@@ -121,7 +122,7 @@ formattazione pulite, commit.
 - [x] Dipendenze `com.google.ai.edge.litertlm:litertlm-android:0.20.1` e `com.google.mlkit:genai-prompt:1.0.0`; nel manifesto
   `uses-native-library` non obbligatorie per `libOpenCL.so` e `libvndksupport.so`.
 - [x] Backup di Android disattivato per modello e cache.
-- [ ] CI (scritto, non ancora eseguito: serve un push): nuovo job Linux `android-build` con `flutter build apk --debug --target-platform android-arm64`.
+- [x] CI: nuovo job Linux `android-build` con `flutter build apk --debug --target-platform android-arm64`.
 
 **Verifica:** APK creato sul PC e nella CI; build e test Windows invariati.
 
@@ -227,7 +228,50 @@ Difetti trovati e corretti provando:
 Rimandato ad A3: scritta «ROUTER PROFILO» fuori dal bordo, intestazione della partita sotto la barra di stato, clic dei tasti che si
 perdono scrivendo in fretta.
 
-## 5. Rischi
+## 5. Tappa A2 in dettaglio
+
+### A2.1 - Scelta del motore
+
+- [x] `AndroidEngineMode { standard, nanoOnly }`, salvata in un file nella cartella dell'app. Nessuna scelta salvata: si apre la
+  configurazione.
+- [x] `nanoOnly` non carica E4B e lo toglie dalla memoria se era attivo. Nano riceve la temperatura richiesta (0 come Valutatore).
+- [x] Replay: `runtimeBackend` `android_aicore`, nessuna impronta, accelerazione e contesto non dichiarati. Mai adatti ai dataset.
+- [x] Nell'app comune, un solo punto di aggancio: `EmbeddedEngine` (etichetta, avvio, configurazione). Su Windows resta assente.
+
+### A2.2 - Il modello sul telefono
+
+- [x] Download con lavoro avviato dall'utente: `Range` dall'indirizzo originale, parte conservata, notifica, pausa. Senza consenso ai
+  dati mobili aspetta il Wi-Fi.
+- [x] Niente `If-Range`: un rifiuto farebbe ripartire da zero. La versione è fissata dal commit e la SHA-256 finale decide.
+- [x] Servono 6 GB liberi, meno la parte già scaricata. Errori distinti: spazio, file alterato, server.
+- [x] Importazione: copia e controllo insieme, poi proposta di eliminare l'originale. Eliminazione: modello, parte e cache della GPU.
+
+Test JVM con un server locale: ripresa da metà, connessione caduta, server che ignora `Range`, file alterato, arresto, errore 404.
+
+### A2.3 - Configurazione guidata
+
+- [x] Una schermata sola che scorre: telefono, scelta del motore, modello, avvio. La stessa si apre dalle impostazioni.
+- [x] Prima del download: nome del file, fonte, dimensione e, se serve, avviso sui dati mobili.
+- [x] Modello mancante, alterato o GPU non adatta: dall'errore di avvio si torna qui.
+
+### A2.4 - Prova sul telefono
+
+Pixel 10 Pro, 2026-12-15, copia separata dell'app e server locale via cavo con il file vero da 3,5 GB.
+
+- [x] Server spento e riacceso, pausa, app chiusa di forza: ogni ripresa riparte dal byte giusto.
+- [x] Ultimo byte alterato: file scartato, non installato.
+- [x] File completo con app in secondo piano e schermo spento; verifica in 5 s.
+- [x] Partita con solo Nano: 8 turni su 8 senza ripieghi, mediana 4,5 s.
+- [x] Primo caricamento di E4B 58 s, poi 5,4 s. Durante il caricamento lo sfondo animato si ferma e la barra avanza.
+- [x] Importazione dalla cartella Download: pochi secondi, impronta corretta; eliminati solo l'originale e poi il modello.
+- [x] Download intero da Hugging Face su Wi-Fi: circa 7 minuti, impronta corretta, poi un turno con Nano + E4B (13,6 s).
+- [x] Wi-Fi spento al 25% con i dati mobili attivi: download fermo, nessun byte sui dati; riacceso, riparte dallo stesso byte.
+- [ ] Non provati sul telefono: spazio insufficiente (coperto dai test) e download sui dati mobili con «USA I DATI MOBILI».
+
+Riprendendo una partita con un motore diverso, l'intestazione del replay resta quella iniziale (regola già in uso su Windows);
+il motore effettivo è registrato turno per turno.
+
+## 6. Rischi
 
 | Rischio | Cosa facciamo |
 |---|---|
@@ -237,6 +281,6 @@ perdono scrivendo in fretta.
 | Il gioco risulta più facile o difficile che su PC | Si vede nelle tue partite di A5; le soglie non si toccano prima |
 | Testo E4B peggiore su Windows con llama.cpp | Non riguarda Android: con LiteRT-LM nelle prove il difetto non c'è |
 
-## 6. Dopo questo piano
+## 7. Dopo questo piano
 
-Voce su Android, testo mostrato mentre viene scritto, modalità veloce con solo Nano (nessun download), schermo orizzontale e tablet.
+Voce su Android, testo mostrato mentre viene scritto, schermo orizzontale e tablet.

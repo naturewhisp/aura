@@ -2,10 +2,10 @@
 
 | | |
 |---|---|
-| Stato | Approvato dall'utente il 2026-12-15; A1, A2, A3 e A4 completate |
+| Stato | Approvato dall'utente il 2026-12-15; A1, A2, A3 e A4 completate; voce (A4-bis) da approvare in partita |
 | Data | 2026-12-15 |
 | Ramo | `fase7` |
-| Basato su | [Prove tecniche P1-P5](ANDROID_SPIKE_PLAN.md): da lì vengono tutti i numeri |
+| Basato su | [Prove tecniche P1-P6](ANDROID_SPIKE_PLAN.md): da lì vengono tutti i numeri |
 
 > **Per chi lo esegue:** la tappa A1 è pronta da svolgere, con `superpowers:executing-plans`. Le altre si dettagliano quando
 > comincia ciascuna, con quello che si è imparato prima.
@@ -59,6 +59,7 @@ disposizione dello schermo.
 | **A2 - Modello** | Primo avvio da telefono: scarica o importa il modello da sola | A1 |
 | **A3 - Schermo** | Tutte le schermate comode da usare con le dita | A1 |
 | **A4 - Robustezza** | Regge interruzioni, poca memoria, calore e telefoni non adatti | A1, A2 |
+| **A4-bis - Voce** | PANOPTICON parla anche sul telefono, se lo vuoi | A2, A4 |
 | **A5 - Collaudo e APK** | APK firmato, provato da te in partite intere | tutte |
 
 A2 e A3 toccano in parte le stesse schermate, quindi si fanno una dopo l'altra. Alla fine di ogni tappa la provi sul telefono.
@@ -99,8 +100,18 @@ Wi-Fi/dati, app chiusa a metà, spazio insufficiente (meno di 6 GB), file altera
 **Fatta quando:** 30 turni di fila senza chiusure, anche senza carica, con rallentamento sotto il 30%; superate a mano chiamata in
 arrivo, schermo spento, app pesante aperta e chiusura forzata a metà turno.
 
+### A4-bis - Voce
+
+- Stessa voce di Windows (Kokoro, `im_nicola`), facoltativa e spenta all'inizio. Il modello (326 MB) si scarica dalle impostazioni.
+- Uscendo dall'app la voce tace e libera la sua memoria.
+
+**Fatta quando:** scarichi la voce dall'app, giochi una partita con la voce accesa e la approvi.
+
 ### A5 - Collaudo e APK
 
+- La build di rilascio rinomina le classi e senza `proguard-rules.pro` Gemma chiude l'app. La regola c'è; Nano in una build di rilascio
+  è ancora da provare.
+- Licenze nell'APK: ONNX Runtime (MIT), Kokoro e il timbro `im_nicola` (Apache 2.0), oltre a LiteRT-LM.
 - Build di rilascio firmata. La chiave la crei e la custodisci tu: non entra mai nel repository.
 - APK nella procedura di rilascio esistente, bozza compresa; versioni `0.7.x`.
 - Almeno 3 partite intere giocate da te, più una lettura alla cieca se qualcosa non convince.
@@ -322,6 +333,28 @@ su Windows resta com'era.
   musica si ferma e riparte a chiamata finita. La chiamata è stata aperta circa 6 s dopo la fine della risposta, non durante.
 - [ ] Coperti solo dai test: quota di Nano esaurita, limite di tempo.
 
+## 7-bis. Voce in dettaglio
+
+- [x] Motore: lo stesso di Windows, con la libreria `onnxruntime-android` 1.32.0. Solo su Android i thread in attesa dormono.
+- [x] File: il modello si scarica con lo stesso meccanismo di E4B (consenso, Wi-Fi, ripresa, SHA-256); il timbro (0,5 MB) è nell'APK.
+  Un solo download alla volta: quello della voce non prende il posto di quello di E4B.
+- [x] Memoria: il modello si carica mentre PANOPTICON pensa e si libera quando l'app non è più visibile.
+- [x] Audio: la voce segue la regola comune e non chiede l'esclusiva; senza, fermerebbe la musica di altre app.
+- [x] Attesa: il testo della prima frase compare subito a ritmo di lettura, poi testo e voce procedono insieme.
+- Scartato: dividere la prima frase tra le parole per partire prima. All'ascolto il taglio suona come un punto.
+
+### Risultati (2026-12-15, Pixel 10 Pro, build di sviluppo, in carica, Nano + E4B)
+
+| Prova | Esito |
+|---|---|
+| Primo suono dopo la risposta, 7 turni | da 2,3 a 4,5 s; 7,0 s con una prima frase di 132 caratteri senza virgole |
+| Silenzio tra due frasi | in due casi 0,8 e 1,4 s: la frase seguente non era ancora pronta |
+| Uscita dall'app mentre parla | voce ferma, circa 600 MB liberati; al rientro riparte dal turno dopo |
+| Memoria libera con E4B e voce | 3,3 GB |
+| Temperatura della batteria | 40 gradi dopo pochi turni |
+
+- [ ] Da provare: download vero dall'app, partita intera, 30 turni, senza carica, chiamata mentre parla, altri telefoni.
+
 ## 8. Rischi
 
 | Rischio | Cosa facciamo |
@@ -334,4 +367,4 @@ su Windows resta com'era.
 
 ## 9. Dopo questo piano
 
-Voce su Android, testo mostrato mentre viene scritto, schermo orizzontale e tablet.
+Testo mostrato mentre viene scritto, schermo orizzontale e tablet.

@@ -749,6 +749,29 @@ class GameControllerNotifier extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// Collega un motore che gira dentro l'app, già caricato dal composition root (Android).
+  ///
+  /// Prevale sui modelli salvati nelle impostazioni: sul telefono la coppia è fissa.
+  void attachEmbeddedRuntime({
+    required String actorModelId,
+    required String evaluatorModelId,
+    required String profile,
+    required SessionProvenanceMetadata provenance,
+  }) {
+    this.actorModelId = actorModelId;
+    this.evaluatorModelId = evaluatorModelId;
+    activeProfile = profile;
+    _observedRuntimeProvenance = provenance;
+    _observedRuntimeBackend = provenance.runtimeBackend;
+    logger.sessionProvenance = _buildSessionProvenance(
+      logger.sessionId,
+      logger.sessionProvenance?.datasetSource ??
+          SessionProvenanceFactory.defaultDatasetSource,
+    );
+    _isBootstrapped = true;
+    notifyListeners();
+  }
+
   /// Avviso mostrato se il controllo d'integrità in background trova il runtime alterato.
   String? runtimeIntegrityWarning;
 

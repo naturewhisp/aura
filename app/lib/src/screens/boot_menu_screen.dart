@@ -32,7 +32,7 @@ class BootMenuScreen extends StatefulWidget {
   /// Servizio audio per l'avvio.
   final BootAudioService audioService;
 
-  /// Callback opzionale per l'inizializzazione dei modelli nei test.
+  /// Avvio dei modelli fornito dal composition root (Android) o dai test.
   final Future<ModelInitializationResult> Function()? initializeModels;
 
   final LlamaServerDependencyService dependencyService;
@@ -57,6 +57,9 @@ class BootMenuScreen extends StatefulWidget {
   /// rilevamento del runtime (probe di processo e verifica d'integrità).
   final FirstRunSetupState? startupSetupState;
 
+  /// Motore dichiarato dal composition root; se presente non si rileva `llama-server`.
+  final String? engineLabel;
+
   /// Costruisce una schermata [BootMenuScreen] a partire dal notifier.
   const BootMenuScreen({
     super.key,
@@ -70,6 +73,7 @@ class BootMenuScreen extends StatefulWidget {
     this.initialSubScreen = "boot",
     this.onDisconnect,
     this.startupSetupState,
+    this.engineLabel,
   });
 
   @override
@@ -134,6 +138,7 @@ class _BootMenuScreenState extends State<BootMenuScreen>
   }
 
   Future<void> _refreshRuntimeStatus() async {
+    if (widget.engineLabel != null) return;
     try {
       final detection = widget.startupSetupState?.runtimeDetectionResult ??
           await widget.dependencyService.detect();
@@ -196,12 +201,17 @@ class _BootMenuScreenState extends State<BootMenuScreen>
         }
       }
 
-      final depService = widget.dependencyService;
+      final RuntimeAcceleration? acceleration;
+      if (widget.engineLabel != null) {
+        acceleration = null;
+      } else {
+        final detection = widget.startupSetupState?.runtimeDetectionResult ??
+            await widget.dependencyService.detect();
+        acceleration = detection.acceleration;
+      }
 
-      final detection = widget.startupSetupState?.runtimeDetectionResult ??
-          await depService.detect();
-
-      final accelLabel = switch (detection.acceleration) {
+      final accelLabel = switch (acceleration) {
+        null => widget.engineLabel!,
         RuntimeAcceleration.cuda => 'CUDA (NVIDIA GPU ACCELERATED)',
         RuntimeAcceleration.vulkan => 'VULKAN (GPU ACCELERATED)',
         RuntimeAcceleration.metal => 'METAL (APPLE SILICON GPU ACCELERATED)',
@@ -210,7 +220,7 @@ class _BootMenuScreenState extends State<BootMenuScreen>
 
       _appendBootLog(
           "AURA_INIT> SCANNING HARDWARE ENGINES... DETECTED: $accelLabel");
-      if (detection.acceleration == RuntimeAcceleration.cpu) {
+      if (acceleration == RuntimeAcceleration.cpu) {
         _appendBootLog(
             "AURA_INIT> [WARN] RUNTIME ACTIVE WITHOUT GPU ACCELERATION (CPU FALLBACK)");
       }
@@ -804,7 +814,9 @@ class _BootMenuScreenState extends State<BootMenuScreen>
         "╚═╝  ╚═╝   ╚═════╝   ╚═╝  ╚═╝  ╚═╝  ╚═╝";
 
     return GestureDetector(
-      onTap: _pressEnterVisible ? _proceedToMainMenu : null,
+      onTap: !_pressEnterVisible
+          ? null
+          : (_hasBootError ? _retryBootSequence : _proceedToMainMenu),
       behavior: HitTestBehavior.opaque,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -880,7 +892,7 @@ class _BootMenuScreenState extends State<BootMenuScreen>
               child: _pressEnterVisible
                   ? _FlashText(
                       text: _hasBootError
-                          ? "[ ERRORE: INVIO PER RIPROVARE ]"
+                          ? "[ ERRORE: TOCCA O PREMI INVIO PER RIPROVARE ]"
                           : "[ PREMI ENTER PER ACCEDERE AL TERMINALE ]",
                       style: const TextStyle(
                         fontFamily: 'monospace',

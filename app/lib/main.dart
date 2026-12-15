@@ -7,6 +7,7 @@ import 'package:aura_core/aura_offline.dart';
 import 'src/state_management/game_controller_notifier.dart';
 import 'src/state_management/desktop_shell_controller.dart';
 import 'src/state_management/application_shutdown_coordinator.dart';
+import 'src/platform/android/android_app.dart';
 import 'src/platform/desktop_shell_provider.dart';
 import 'src/platform/desktop_shortcuts.dart';
 import 'src/platform/desktop_window_controller_factory.dart';
@@ -17,8 +18,13 @@ import 'src/speech/voice_bootstrap.dart';
 import 'src/theme/terminal_typography.dart';
 
 /// Punto di ingresso principale dell'applicazione Flutter per A.U.R.A.
-void main() {
+Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
+
+  if (Platform.isAndroid) {
+    runApp(await createAndroidApp());
+    return;
+  }
 
   // Inizializza lo stato di gioco iniziale
   final initialState = GameState.initial(
@@ -54,7 +60,9 @@ class AuraApp extends StatefulWidget {
   /// Coordinatore dello spegnimento dell'applicazione (opzionale nei test).
   final ApplicationShutdownCoordinator? shutdownCoordinator;
 
-  /// Callback opzionale per l'inizializzazione dei modelli nei test.
+  /// Avvio dei modelli fornito dal composition root (Android) o dai test.
+  ///
+  /// Se presente, sostituisce il bootstrap gestito di `llama-server`.
   final Future<ModelInitializationResult> Function()? initializeModels;
 
   /// Facade per il primo avvio (opzionale nei test).
@@ -63,9 +71,11 @@ class AuraApp extends StatefulWidget {
   /// Servizi di inferenza locale (opzionali nei test).
   final LocalInferenceServices? services;
 
-  /// Destinazione iniziale forzata per lo startup gate (opzionale nei test).
-  @visibleForTesting
+  /// Destinazione iniziale che salta l'ispezione della configurazione desktop.
   final StartupDestination? initialStartupDestination;
+
+  /// Motore dichiarato dal composition root; se assente si rileva `llama-server`.
+  final String? engineLabel;
 
   /// Crea un'istanza di [AuraApp].
   const AuraApp({
@@ -79,6 +89,7 @@ class AuraApp extends StatefulWidget {
     this.firstRunFacade,
     this.services,
     this.initialStartupDestination,
+    this.engineLabel,
   });
 
   @override
@@ -192,6 +203,20 @@ class _AuraAppState extends State<AuraApp> with WidgetsBindingObserver {
   }
 
   @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    // Sul desktop la finestra senza focus si limita ad attenuare la musica.
+    if (!Platform.isAndroid) return;
+    switch (state) {
+      case AppLifecycleState.resumed:
+        unawaited(AudioManager().setBackgrounded(false));
+      case AppLifecycleState.hidden || AppLifecycleState.paused:
+        unawaited(AudioManager().setBackgrounded(true));
+      case AppLifecycleState.inactive || AppLifecycleState.detached:
+        break;
+    }
+  }
+
+  @override
   Future<AppExitResponse> didRequestAppExit() async {
     try {
       await _shutdownCoordinator.requestShutdown();
@@ -261,6 +286,7 @@ class _AuraAppState extends State<AuraApp> with WidgetsBindingObserver {
                           onDisconnect: _shutdownCoordinator.requestShutdown,
                           initialStartupDestination:
                               widget.initialStartupDestination,
+                          engineLabel: widget.engineLabel,
                         );
                       }
                     },

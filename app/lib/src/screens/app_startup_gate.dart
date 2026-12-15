@@ -27,9 +27,11 @@ class AppStartupGate extends StatefulWidget {
   /// Callback di disconnessione inoltrato al [BootMenuScreen] (spegnimento coordinato).
   final Future<void> Function()? onDisconnect;
 
-  /// Destinazione forzata per i test unit/widget (opzionale).
-  @visibleForTesting
+  /// Destinazione che salta l'ispezione della configurazione desktop (Android, test).
   final StartupDestination? initialStartupDestination;
+
+  /// Motore dichiarato dal composition root; se assente si rileva `llama-server`.
+  final String? engineLabel;
 
   const AppStartupGate({
     super.key,
@@ -40,6 +42,7 @@ class AppStartupGate extends StatefulWidget {
     this.initializeModels,
     this.onDisconnect,
     this.initialStartupDestination,
+    this.engineLabel,
   });
 
   @override
@@ -213,7 +216,10 @@ class _AppStartupGateState extends State<AppStartupGate> {
           notifier: widget.notifier,
           dependencyService: depService,
           initializeModels: widget.initializeModels,
-          firstRunFacade: widget.firstRunFacade ?? services.firstRunFacade,
+          // Con un motore dichiarato la procedura guidata desktop non si applica.
+          firstRunFacade: widget.firstRunFacade ??
+              (widget.engineLabel == null ? services.firstRunFacade : null),
+          engineLabel: widget.engineLabel,
           inferenceFacade: services.inferenceFacade,
           services: services,
           onDisconnect: widget.onDisconnect,

@@ -360,6 +360,17 @@ class AudioManager {
     _sfxChimePath =
         resolvedPaths['sfx_chime.wav'] ?? '${degradedDir.path}/sfx_chime.wav';
 
+    if (Platform.isAndroid) {
+      // Su Android ogni player chiederebbe l'audio in esclusiva: un effetto sonoro
+      // metterebbe in pausa la nostra stessa musica, senza farla ripartire.
+      await AudioPlayer.global.setAudioContext(AudioContext(
+        android: const AudioContextAndroid(
+          usageType: AndroidUsageType.game,
+          audioFocus: AndroidAudioFocus.none,
+        ),
+      ));
+    }
+
     // Crea i player di sottofondo nativi (sempre creati per prevenire stati incoerenti)
     final bgmMainPlayer = AudioPlayer();
     final bgmAmbientPlayer = AudioPlayer();
@@ -399,7 +410,7 @@ class AudioManager {
       trackPaths: trackPaths,
     );
 
-    if (!_audioEnabled || !_musicEnabled) {
+    if (!_shouldPlayMusic) {
       await _machine.suspendAudio();
     }
 
@@ -416,6 +427,25 @@ class AudioManager {
       await _machine.transitionTo(pending);
     }
   }
+
+  bool _backgrounded = false;
+
+  bool get _shouldPlayMusic => _audioEnabled && _musicEnabled && !_backgrounded;
+
+  Future<void> _applyMusicState() =>
+      _shouldPlayMusic ? _machine.resumeAudio() : _machine.suspendAudio();
+
+  /// Sospende la musica mentre l'app è in secondo piano (telefono), senza toccare le preferenze.
+  Future<void> setBackgrounded(bool backgrounded) async {
+    if (_disposed || _backgrounded == backgrounded) return;
+    _backgrounded = backgrounded;
+    if (!_playersCreated) return;
+    await _applyMusicState();
+  }
+
+  /// Vero se la musica può suonare con le preferenze e lo stato attuali.
+  @visibleForTesting
+  bool get shouldPlayMusic => _shouldPlayMusic;
 
   bool _focusDucked = false;
 
@@ -434,11 +464,7 @@ class AudioManager {
 
     if (!_playersCreated) return;
 
-    if (!_audioEnabled || !_musicEnabled) {
-      await _machine.suspendAudio();
-    } else {
-      await _machine.resumeAudio();
-    }
+    await _applyMusicState();
   }
 
   /// Abilita o disabilita separatamente la musica di sottofondo (BGM).
@@ -449,11 +475,7 @@ class AudioManager {
 
     if (!_playersCreated) return;
 
-    if (!_musicEnabled || !_audioEnabled) {
-      await _machine.suspendAudio();
-    } else {
-      await _machine.resumeAudio();
-    }
+    await _applyMusicState();
   }
 
   /// Abilita o disabilita separatamente gli effetti sonori (SFX).
@@ -519,6 +541,7 @@ class AudioManager {
         !_playersCreated ||
         !_audioEnabled ||
         !_sfxEnabled ||
+        _backgrounded ||
         path == null) {
       return;
     }
@@ -589,6 +612,7 @@ class AudioManager {
     _sfxEnabled = true;
     _focusDucked = false;
     _voiceDucked = false;
+    _backgrounded = false;
     _playersCreated = false;
     _sfxPlayersCreated = false;
     _disposed = false;

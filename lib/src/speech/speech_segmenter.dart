@@ -49,6 +49,12 @@ class SpeechSegmenter {
   final int firstChunkMaxChars;
 
   static final _sentenceEnd = RegExp(r'(?<=[.!?;:])\s+|\n+');
+
+  /// Sigla puntata («A.U.R.A.») seguita da minuscola: la frase continua.
+  static final _acronymInSentence = RegExp(
+    r'(?<=(?<![\p{L}\p{N}])(?:\p{Lu}\.){2,})[ \t]+(?=[\p{Ll}\p{N}])',
+    unicode: true,
+  );
   static final _comma = RegExp(r'(?<=,)\s+');
   static final _speakable = RegExp(r'[\p{L}\p{N}]', unicode: true);
 
@@ -57,6 +63,8 @@ class SpeechSegmenter {
     final out = <SpeechSpan>[];
     var from = 0;
     for (final m in [..._sentenceEnd.allMatches(text), null]) {
+      if (m != null && _acronymInSentence.matchAsPrefix(text, m.start) != null)
+        continue;
       final to = m?.start ?? text.length;
       _addTrimmed(text, from, to, out);
       from = m?.end ?? text.length;

@@ -15,6 +15,15 @@ void main() {
       }
     });
 
+    test('una sigla puntata non chiude la frase, se questa continua', () {
+      List<String> testi(String t) =>
+          segmenter.split(t).map((s) => s.text).toList();
+      expect(testi('La rete A.U.R.A. è isolata. Esci.'),
+          ['La rete A.U.R.A. è isolata.', 'Esci.']);
+      expect(testi('Io proteggo A.U.R.A. Tu no.'),
+          ['Io proteggo A.U.R.A.', 'Tu no.']);
+    });
+
     test('il primo blocco lungo si divide alla prima virgola utile', () {
       const text =
           'La tua proposta di ricalibrazione dinamica, pur interessante, è stata registrata. Fine.';

@@ -8,6 +8,7 @@ import 'package:aura_app/src/audio/audio_manager.dart';
 import 'package:aura_app/src/state_management/game_controller_notifier.dart';
 
 import 'package:aura_app/src/platform/desktop_shell_provider.dart';
+import 'package:aura_app/src/platform/mobile.dart';
 
 /// Uno sfondo animato tridimensionale a forma di elica DNA a 3 fili (stile Matrix),
 /// che pulsa a tempo di musica ed è reattivo al System Alert Level di A.U.R.A.
@@ -533,8 +534,11 @@ class DnaHelixPainter extends CustomPainter {
             drawFlash ? DnaGlyphPalette.whiteFlash : palette;
 
         final double glowRadius = beatPulse * 12.0;
-        final DnaGlowLevel glowLevel =
-            DnaHelixPainter.getGlowLevel(glowRadius, drawFlash);
+        // Su Android ogni alone sfocato è un passaggio grafico a sé: a ogni battuta
+        // l'app scendeva a 5 fotogrammi al secondo. Il lampo e l'opacità restano.
+        final DnaGlowLevel glowLevel = isMobileLayout
+            ? DnaGlowLevel.none
+            : DnaHelixPainter.getGlowLevel(glowRadius, drawFlash);
 
         final int glyphTick = DnaHelixPainter.calculateGlyphTick(
           motionSeconds: motionSeconds,

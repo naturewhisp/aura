@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| Stato | Prove concluse (P1-P5): Gemini Nano Valutatore ed E4B (GPU) Attore; modello scaricato dentro l'app; l'app Flutter gioca turni veri |
+| Stato | Prove concluse (P1-P6): Gemini Nano Valutatore ed E4B (GPU) Attore; modello scaricato dentro l'app; l'app Flutter gioca turni veri; la voce di PANOPTICON funziona |
 | Data | 2026-12-10 |
 | Ramo | `fase7`, creato da `main` al commit `b99903d` |
 | Dispositivo | Pixel 10 Pro: Tensor G5, 16 GB di RAM, Android 17 (API 37), collegato via USB |
@@ -432,3 +432,31 @@ Le tappe sono nel [piano di lavoro](ANDROID_IMPLEMENTATION_PLAN.md).
 
 **Non provato:** schermo orizzontale, tutorial, manuale, replay, finale di partita, versione di rilascio, telefono senza carica.
 Le partite dell'agente sono prove tecniche, non playtest umani.
+
+### P6 - Voce di PANOPTICON (2026-12-15)
+
+Motore di Windows (Kokoro `im_nicola`, pronuncia ed effetti in Dart) con ONNX Runtime 1.32.0 per Android
+(`onnxruntime-android-1.32.0.aar`, Maven Central, SHA-256
+`8e8dbb412ed4939675a157702f0c1e3621b436a645af7f7244536ac20bfad628`). App separata, compilata in versione di rilascio; sei battute, 65 s
+di audio; telefono in carica. Velocità = durata dell'audio diviso tempo di calcolo.
+
+| Modello | Dimensione | Velocità | Esito |
+|---|---|---|---|
+| `model.onnx`, come su Windows | 326 MB | 2,2 a freddo, 1,2-1,4 a telefono caldo (4 thread) | **scelto**; approvato dall'utente all'ascolto dal telefono |
+| `model_fp16.onnx` | 163 MB | 1,0-1,5 | più lento |
+| `model_q8f16.onnx` | 86 MB | - | scartato: produce valori non validi |
+
+- **Thread:** quattro; con 2, 3 o 6 è più lento (prove in sequenza, con il telefono via via più caldo).
+- **Attesa attiva dei thread** (`session.intra_op.allow_spinning`) disattivata: 1,39-1,40 stabile invece di 1,16-1,48 a telefono caldo.
+- **Memoria:** 0,6-0,8 GB in più. Con E4B e voce caricati restano liberi circa 3,1 GB.
+- **Con E4B al lavoro nello stesso momento:** E4B non rallenta in modo misurabile; la voce scende a 0,8-1,2 e può fare pause.
+- **Venti turni simulati** (E4B risponde, poi la voce parla, senza Nano): tutti completi; il tempo per carattere resta costante, senza pause
+  crescenti. Primo suono: mediana 2,8 s, massimo 5,0 s dopo la risposta. Batteria da 37 a 40 gradi.
+
+**Da fare per l'app:** percorso del modello in UTF-8 fuori da Windows; libreria nell'APK; download facoltativo di modello e voce;
+prima frase divisa meglio per ridurre l'attesa; voce liberata insieme a E4B quando manca memoria.
+
+**Per la versione di rilascio (A5):** R8 rinomina le classi di LiteRT-LM e l'app si chiude alla prima risposta di E4B. Serve la regola
+`-keep class com.google.ai.edge.litertlm.** { *; }`, verificata in questa prova. Gemini Nano in versione di rilascio non è stato provato.
+
+**Non provato:** partita vera con la voce, trenta turni, telefono senza carica, altri telefoni.

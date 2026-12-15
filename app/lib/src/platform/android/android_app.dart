@@ -1,6 +1,9 @@
 import 'dart:io';
 
 import 'package:aura_core/aura_core.dart';
+import 'package:aura_core/aura_offline.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter/widgets.dart';
 
 import '../../../main.dart';
 import '../../state_management/game_controller_notifier.dart';
@@ -16,6 +19,20 @@ Future<AuraApp> createAndroidApp({AndroidInferenceBridge? bridge}) async {
   final dataDirectory = await engine.dataDirectory();
   final choice = AndroidEngineChoice(dataDirectory)..load();
   const models = AndroidModelManager();
+  final conditions = DeviceConditions();
+  engine.onNanoQuota = (exhausted) => conditions.quotaNotice = !exhausted
+      ? null
+      : choice.mode == AndroidEngineMode.nanoOnly
+          ? 'Quota di Gemini Nano esaurita: PANOPTICON usa risposte di riserva. '
+              'Riprova più tardi o passa a Gemma 4 E4B dalle impostazioni.'
+          : 'Quota di Gemini Nano esaurita: lo sostituisce Gemma 4 E4B. '
+              'I turni sono più lenti.';
+  _listenForHeat(conditions);
+  final lifecycle = AppLifecycleListener(
+    onShow: () => engine.setForeground(true),
+    onResume: () => engine.setForeground(true),
+    onHide: () => engine.setForeground(false),
+  );
   final notifier = GameControllerNotifier(
     initialState: GameState.initial(
       sessionId: 'app-session-${DateTime.now().millisecondsSinceEpoch}',
@@ -24,7 +41,12 @@ Future<AuraApp> createAndroidApp({AndroidInferenceBridge? bridge}) async {
     ),
     bridge: engine,
     customStoragePath: dataDirectory,
-    onDispose: engine.unload,
+    onDispose: () {
+      lifecycle.dispose();
+      return engine.unload();
+    },
+    cancelInference: engine.cancelGeneration,
+    inferenceTimeouts: _noAgentTimeouts,
   );
   return AuraApp(
     notifier: notifier,
@@ -50,6 +72,7 @@ Future<AuraApp> createAndroidApp({AndroidInferenceBridge? bridge}) async {
             (throw StateError('Motore non scelto: aprire la configurazione.')),
         modelPath: '$dataDirectory/models/${AndroidModelSpec.fileName}',
       ),
+      conditions: conditions,
       buildSetup: ({required onComplete, onCancel}) => AndroidSetupScreen(
         models: models,
         initialMode: choice.mode,
@@ -61,6 +84,25 @@ Future<AuraApp> createAndroidApp({AndroidInferenceBridge? bridge}) async {
       ),
     ),
   );
+}
+
+/// Il limite di tempo lo applica il ponte, che non conta l'attesa in secondo piano:
+/// quello degli agenti scadrebbe durante una telefonata e il turno userebbe il ripiego.
+const InferenceTimeouts _noAgentTimeouts = InferenceTimeouts(
+  evaluator: Duration(days: 1),
+  actor: Duration(days: 1),
+);
+
+/// Secondo livello di Android (`THERMAL_STATUS_MODERATE`).
+const int _hotStatus = 2;
+
+/// Android comunica il livello di calore all'avvio e a ogni cambiamento.
+void _listenForHeat(DeviceConditions conditions) {
+  const MethodChannel('aura/app').setMethodCallHandler((call) async {
+    if (call.method == 'thermalStatus') {
+      conditions.overheated = (call.arguments as int) >= _hotStatus;
+    }
+  });
 }
 
 /// Motore scelto dal giocatore, conservato nella cartella dell'app.

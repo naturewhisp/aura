@@ -77,6 +77,88 @@ void main() {
     return app;
   }
 
+  Future<void> thermal(int status) => messenger.handlePlatformMessage(
+      'aura/app',
+      const StandardMethodCodec()
+          .encodeMethodCall(MethodCall('thermalStatus', status)),
+      (_) {});
+
+  test('il calore riduce gli effetti e poi li ripristina', () async {
+    final conditions = (await start()).embeddedEngine!.conditions!;
+    await thermal(1);
+    expect(conditions.overheated, isFalse);
+    await thermal(2);
+    expect(conditions.overheated, isTrue);
+    expect(conditions.notices.single, contains('Telefono caldo'));
+    await thermal(0);
+    expect(conditions.notices, isEmpty);
+  });
+
+  test('un turno con la quota esaurita registra chi ha valutato', () async {
+    final notifier = (await start()).notifier;
+    messenger.setMockMethodCallHandler(channel, (call) async {
+      if (call.method != 'generate') return null;
+      if (call.arguments['modelId'] == 'gemini-nano') {
+        throw PlatformException(code: 'quota');
+      }
+      return '{"semantic_category":"moral_imperative","delta_alert":0,'
+          '"delta_imperative":5,"delta_control":0,"delta_dissonance":0,'
+          '"creativity_index":2,"injection_risk":0}';
+    });
+    await notifier.submitTurn('Le persone là fuori contano su di te.');
+    final entry = notifier.logger.entries.single;
+    expect(entry.evaluatorModel, 'gemini-nano');
+    expect(entry.actualEvaluator, 'gemma-4-e4b-it');
+    expect(entry.usedRuleFallback, isFalse);
+    expect(
+        entry.generationProvenance!.actualEvaluatorModelId, 'gemma-4-e4b-it');
+    expect(notifier.logger.sessionProvenance!.evaluatorModelId, 'gemini-nano');
+  });
+
+  test('annullare il turno riporta all\'ultimo concluso', () async {
+    final notifier = (await start()).notifier;
+    final before = notifier.gameStateNotifier.value;
+    final pending = Completer<Object?>();
+    final asked = Completer<void>();
+    messenger.setMockMethodCallHandler(channel, (call) {
+      calls.add(call);
+      if (call.method != 'generate') return Future.value();
+      if (!asked.isCompleted) asked.complete();
+      return pending.future;
+    });
+    notifier.abandonTurn();
+    expect(calls.map((c) => c.method), isNot(contains('cancel')));
+    final turn = notifier.submitTurn('Le persone là fuori contano su di te.');
+    await asked.future;
+    notifier.abandonTurn();
+    expect(calls.last.method, 'cancel');
+    expect(notifier.isLoading, isFalse);
+    pending.completeError(PlatformException(code: 'cancelled'));
+    await turn;
+    expect(notifier.gameStateNotifier.value, same(before));
+    expect(notifier.logger.entries, isEmpty);
+  });
+
+  test('una nuova partita annulla la risposta rimasta in corso', () async {
+    final notifier = (await start()).notifier;
+    final pending = Completer<Object?>();
+    final asked = Completer<void>();
+    messenger.setMockMethodCallHandler(channel, (call) {
+      calls.add(call);
+      if (call.method != 'generate') return Future.value();
+      if (!asked.isCompleted) asked.complete();
+      return pending.future;
+    });
+    final turn = notifier.submitTurn('Le persone là fuori contano su di te.');
+    await asked.future;
+    await notifier.startNewGame();
+    expect(calls.last.method, 'cancel');
+    pending.completeError(PlatformException(code: 'cancelled'));
+    await turn;
+    expect(notifier.logger.entries, isEmpty);
+    expect(notifier.isLoading, isFalse);
+  });
+
   test('usa la cartella dell\'app e salta la configurazione desktop', () async {
     final app = await start();
     expect(app.notifier.appDataPath, dir.path);

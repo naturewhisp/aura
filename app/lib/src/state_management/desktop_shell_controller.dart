@@ -118,7 +118,29 @@ class DesktopShellController extends ChangeNotifier {
     WindowGeometryValidator geometryValidator = const WindowGeometryValidator(),
   }) : _geometryValidator = geometryValidator;
 
-  DesktopShellState get state => _state;
+  /// Stato in uso: con il dispositivo caldo gli effetti sono ridotti comunque.
+  DesktopShellState get state =>
+      _overheated ? _state.copyWith(reduceGraphicEffects: true) : _state;
+
+  /// Scelta dell'utente sugli effetti grafici, senza la riduzione temporanea per il calore.
+  bool get reduceGraphicEffectsPreference => _state.reduceGraphicEffects;
+
+  bool _overheated = false;
+  List<String> _deviceNotices = const [];
+
+  /// Avvisi sul dispositivo da mostrare in partita.
+  List<String> get deviceNotices => _deviceNotices;
+
+  /// Aggiorna le condizioni del dispositivo, senza toccare le preferenze salvate.
+  void setDeviceConditions({
+    required bool overheated,
+    required List<String> notices,
+  }) {
+    _overheated = overheated;
+    _deviceNotices = List.unmodifiable(notices);
+    notifyListeners();
+  }
+
   bool get isInitialized => _isInitialized;
 
   /// Inizializza il controller caricando le preferenze, applicando la geometria e impostando la modalità iniziale.

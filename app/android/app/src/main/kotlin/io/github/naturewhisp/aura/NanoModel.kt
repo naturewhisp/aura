@@ -10,12 +10,16 @@ import com.google.mlkit.genai.prompt.GenerativeModel
 import com.google.mlkit.genai.prompt.SystemInstruction
 import com.google.mlkit.genai.prompt.TextPart
 import com.google.mlkit.genai.prompt.content
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collect
 
 /** Gemini Nano tramite AICore: il modello è gestito da Android, fuori dalla memoria dell'app. */
 class NanoModel {
     private var model: GenerativeModel? = null
+
+    @Volatile private var running: Job? = null
 
     /** Prepara Nano. Restituisce false se il telefono non lo offre o non l'ha ancora scaricato. */
     suspend fun load(): Boolean {
@@ -58,7 +62,29 @@ class NanoModel {
         }
     }
 
-    suspend fun generate(messages: List<ChatMessage>, requested: Double, maxTokens: Int): String {
+    /** Interrompe la risposta in corso, da qualunque thread. */
+    fun cancel() {
+        running?.cancel()
+    }
+
+    suspend fun generate(
+        messages: List<ChatMessage>,
+        requested: Double,
+        maxTokens: Int,
+        isCancelled: () -> Boolean,
+    ): String = coroutineScope {
+        val job = coroutineContext[Job]
+        running = job
+        try {
+            // Un annullamento arrivato prima di registrare il lavoro vale lo stesso.
+            if (isCancelled()) job?.cancel()
+            answer(messages, requested, maxTokens)
+        } finally {
+            running = null
+        }
+    }
+
+    private suspend fun answer(messages: List<ChatMessage>, requested: Double, maxTokens: Int): String {
         val nano = model ?: throw EngineException(EngineException.ENGINE, "Gemini Nano non è caricato.")
         val system = messages.filter { it.role == "system" }.joinToString("\n\n") { it.content }
         val chat = messages.filter { it.role != "system" }.map { message ->
@@ -103,6 +129,8 @@ class NanoModel {
         const val MAX_ATTEMPTS = 4
         const val RETRY_STEP_MS = 3000L
         const val MAX_WAIT_MS = 10_000L
-        val TRANSIENT = setOf(ErrorCode.BUSY, ErrorCode.BACKGROUND_USE_BLOCKED)
+
+        /** In secondo piano non si insiste: il lato Dart aspetta il ritorno e ripete. */
+        val TRANSIENT = setOf(ErrorCode.BUSY)
     }
 }

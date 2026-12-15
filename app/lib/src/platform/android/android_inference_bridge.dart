@@ -1,6 +1,6 @@
+import 'dart:async';
 import 'dart:convert';
 
-import 'package:aura_core/aura_core.dart';
 import 'package:aura_core/aura_offline.dart';
 import 'package:flutter/services.dart';
 
@@ -42,7 +42,8 @@ final class AndroidEngineStatus {
 }
 
 /// Ponte verso i motori Android: Gemini Nano (AICore) e Gemma 4 E4B (LiteRT-LM su GPU).
-final class AndroidInferenceBridge implements InferenceBridge {
+final class AndroidInferenceBridge
+    implements InferenceBridge, StructuredInferenceMetadataBridge {
   static const String nanoModelId = 'gemini-nano';
   static const String e4bModelId = 'gemma-4-e4b-it';
 
@@ -51,8 +52,30 @@ final class AndroidInferenceBridge implements InferenceBridge {
       'Scrivi il JSON su una sola riga, senza spazi e senza ```.';
   static const int _structuredMaxTokens = 256;
 
+  /// Tempo massimo di una risposta con l'app in primo piano; di solito ne bastano 15 s.
+  static const Duration _answerLimit = Duration(seconds: 120);
+
+  /// Al rientro Android può considerare l'app in secondo piano ancora per qualche istante.
+  static const Duration _backgroundRetry = Duration(seconds: 1);
+  static const int _maxBackgroundRetries = 10;
+
   final MethodChannel _channel;
   AndroidEngineStatus? _status;
+
+  bool _foreground = true;
+
+  /// Cresce a ogni ritorno in primo piano.
+  int _resumes = 0;
+
+  /// Cresce a ogni annullamento: le richieste nate prima non vanno ripetute.
+  int _cancellations = 0;
+  int _running = 0;
+
+  /// Si completa quando l'app torna in primo piano o la richiesta viene annullata.
+  Completer<void> _wakeUp = Completer<void>();
+
+  /// Riceve `true` quando la quota di Gemini Nano è esaurita, `false` quando Nano risponde.
+  void Function(bool exhausted)? onNanoQuota;
 
   AndroidInferenceBridge({
     MethodChannel channel = const MethodChannel('aura/llm'),
@@ -84,6 +107,29 @@ final class AndroidInferenceBridge implements InferenceBridge {
     return _status = status;
   }
 
+  /// Comunica se l'app è in primo piano: Gemini Nano risponde solo in quel caso.
+  void setForeground(bool value) {
+    if (_foreground == value) return;
+    _foreground = value;
+    if (value) {
+      _resumes++;
+      _wake();
+    }
+  }
+
+  /// Annulla le risposte in corso o in attesa; i modelli restano caricati.
+  void cancelGeneration() {
+    if (_running == 0) return;
+    _cancellations++;
+    _wake();
+    unawaited(_invoke<void>('cancel').catchError((Object _) {}));
+  }
+
+  void _wake() {
+    _wakeUp.complete();
+    _wakeUp = Completer<void>();
+  }
+
   /// Libera la memoria occupata dai motori.
   Future<void> unload() async {
     _status = null;
@@ -108,15 +154,76 @@ final class AndroidInferenceBridge implements InferenceBridge {
     int maxTokens = 150,
     bool? thinking,
   }) async {
-    final text = await _invoke<String>('generate', {
-      'modelId': modelId,
-      'messages': messages,
-      'temperature': temperature,
-      'maxTokens': maxTokens,
-    });
-    if (text == null || text.trim().isEmpty) throw _failure('engine', null);
-    return text;
+    final isNano = modelId == nanoModelId;
+    _running++;
+    try {
+      final text = await _generate({
+        'modelId': modelId,
+        'messages': messages,
+        'temperature': temperature,
+        'maxTokens': maxTokens,
+      });
+      if (isNano) onNanoQuota?.call(false);
+      if (text == null || text.trim().isEmpty) throw _failure('engine', null);
+      return text;
+    } on RuntimeException catch (e) {
+      if (isNano && _isQuota(e)) onNanoQuota?.call(true);
+      rethrow;
+    } finally {
+      _running--;
+    }
   }
+
+  /// Chiede una risposta e, se Nano la rifiuta perché l'app è in secondo piano,
+  /// aspetta il ritorno e la ripete: il turno non si perde.
+  Future<String?> _generate(Map<String, Object> request) async {
+    final cancellations = _cancellations;
+    void checkCancelled() {
+      if (cancellations != _cancellations) throw _failure('cancelled', null);
+    }
+
+    var retries = 0;
+    while (true) {
+      try {
+        final text = await _withinLimit(_invoke<String>('generate', request));
+        checkCancelled();
+        return text;
+      } on RuntimeException catch (e) {
+        checkCancelled();
+        if (_nativeCode(e) != 'background') rethrow;
+        if (_foreground) {
+          if (++retries > _maxBackgroundRetries) rethrow;
+          await Future.any([
+            Future<void>.delayed(_backgroundRetry),
+            _wakeUp.future,
+          ]);
+        } else {
+          await _wakeUp.future;
+        }
+        checkCancelled();
+      }
+    }
+  }
+
+  /// Applica [_answerLimit] senza contare il tempo passato in secondo piano,
+  /// quando Android può sospendere l'app.
+  Future<T> _withinLimit<T>(Future<T> answer) async {
+    while (true) {
+      final resumes = _resumes;
+      try {
+        return await answer.timeout(_answerLimit);
+      } on TimeoutException catch (e) {
+        if (!_foreground || resumes != _resumes) continue;
+        unawaited(_invoke<void>('cancel').catchError((Object _) {}));
+        throw _failure('timeout', e);
+      }
+    }
+  }
+
+  static String? _nativeCode(RuntimeException e) =>
+      switch (e.cause) { PlatformException(:final code) => code, _ => null };
+
+  static bool _isQuota(RuntimeException e) => _nativeCode(e) == 'quota';
 
   @override
   Future<Map<String, dynamic>> generateStructured({
@@ -125,7 +232,62 @@ final class AndroidInferenceBridge implements InferenceBridge {
     required Map<String, dynamic> schema,
     double temperature = 0.0,
     bool? thinking,
+  }) async =>
+      (await generateStructuredWithMetadata(
+        modelId: modelId,
+        messages: messages,
+        schema: schema,
+        temperature: temperature,
+        thinking: thinking,
+      ))
+          .value;
+
+  @override
+  Future<StructuredInferenceResult> generateStructuredWithMetadata({
+    required String modelId,
+    required List<Map<String, String>> messages,
+    required Map<String, dynamic> schema,
+    double temperature = 0.0,
+    bool? thinking,
   }) async {
+    final watch = Stopwatch()..start();
+    EvaluatorAttemptTelemetry attempt(String status) {
+      final telemetry = EvaluatorAttemptTelemetry(
+        mode: EvaluatorExecutionMode.llmJsonSchema,
+        resultStatus: status,
+        durationMs: watch.elapsedMilliseconds,
+      );
+      watch.reset();
+      return telemetry;
+    }
+
+    try {
+      final value = await _structured(modelId, messages, temperature);
+      return StructuredInferenceResult(
+        value: value,
+        mode: EvaluatorExecutionMode.llmJsonSchema,
+        attempts: [attempt('success')],
+      );
+    } on RuntimeException catch (e) {
+      if (modelId != nanoModelId || !_isQuota(e) || _status?.e4bReady != true) {
+        rethrow;
+      }
+      final refused = attempt('quota');
+      final value = await _structured(e4bModelId, messages, temperature);
+      return StructuredInferenceResult(
+        value: value,
+        mode: EvaluatorExecutionMode.llmJsonSchema,
+        attempts: [refused, attempt('success')],
+        actualModelId: e4bModelId,
+      );
+    }
+  }
+
+  Future<Map<String, dynamic>> _structured(
+    String modelId,
+    List<Map<String, String>> messages,
+    double temperature,
+  ) async {
     final text = await generateText(
       modelId: modelId,
       messages: [
@@ -176,6 +338,16 @@ final class AndroidInferenceBridge implements InferenceBridge {
           message: 'Quota di Gemini Nano esaurita.',
           recoverable: true,
           suggestedAction: RuntimeRecoveryAction.selectFallbackModel,
+        ),
+      'cancelled' => const RuntimeFailure(
+          code: RuntimeFailureCode.cancelled,
+          message: 'Risposta annullata.',
+        ),
+      'timeout' => const RuntimeFailure(
+          code: RuntimeFailureCode.timeout,
+          message: 'Il motore del telefono non ha risposto in tempo.',
+          recoverable: true,
+          suggestedAction: RuntimeRecoveryAction.retryRequest,
         ),
       'gpu' => const RuntimeFailure(
           code: RuntimeFailureCode.modelLoadFailed,

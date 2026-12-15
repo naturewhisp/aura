@@ -2,6 +2,7 @@ package io.github.naturewhisp.aura
 
 import com.google.ai.edge.litertlm.Backend
 import com.google.ai.edge.litertlm.Contents
+import com.google.ai.edge.litertlm.Conversation
 import com.google.ai.edge.litertlm.ConversationConfig
 import com.google.ai.edge.litertlm.Engine
 import com.google.ai.edge.litertlm.EngineConfig
@@ -17,6 +18,10 @@ import kotlin.random.Random
 @OptIn(ExperimentalApi::class)
 class E4bActor(private val cacheDir: File) {
     private var engine: Engine? = null
+    private val lock = Any()
+    private var running: Conversation? = null
+
+    val isLoaded get() = engine != null
 
     fun load(modelPath: String) {
         if (engine != null) return
@@ -33,7 +38,15 @@ class E4bActor(private val cacheDir: File) {
         engine = candidate
     }
 
-    fun generate(messages: List<ChatMessage>, temperature: Double, maxTokens: Int): String {
+    /** Interrompe la risposta in corso, da qualunque thread. */
+    fun cancel() = synchronized(lock) { running?.cancelProcess() }
+
+    fun generate(
+        messages: List<ChatMessage>,
+        temperature: Double,
+        maxTokens: Int,
+        isCancelled: () -> Boolean,
+    ): String {
         val loaded = engine ?: throw EngineException(EngineException.ENGINE, "Gemma 4 E4B non è caricato.")
         val trimmed = HistoryTrimmer.trim(messages)
         val system = trimmed.filter { it.role == "system" }.joinToString("\n\n") { it.content }
@@ -53,7 +66,14 @@ class E4bActor(private val cacheDir: File) {
             thinkingConfig = ThinkingConfig(false, 0),
         )
         return try {
-            loaded.createConversation(config).use { it.sendMessage(last.content).toString() }
+            loaded.createConversation(config).use { conversation ->
+                synchronized(lock) { running = conversation }
+                try {
+                    if (isCancelled()) "" else conversation.sendMessage(last.content).toString()
+                } finally {
+                    synchronized(lock) { running = null }
+                }
+            }
         } catch (e: Exception) {
             throw EngineException(EngineException.ENGINE, "Gemma 4 E4B non ha completato la risposta.", e)
         }

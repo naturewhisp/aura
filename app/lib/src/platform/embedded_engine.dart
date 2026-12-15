@@ -2,6 +2,35 @@ import 'package:flutter/widgets.dart';
 
 import '../state_management/game_controller_notifier.dart';
 
+/// Condizioni del dispositivo che cambiano durante la partita.
+final class DeviceConditions extends ChangeNotifier {
+  bool _overheated = false;
+  String? _quotaNotice;
+
+  /// Il dispositivo è caldo: gli effetti grafici vanno ridotti.
+  bool get overheated => _overheated;
+
+  set overheated(bool value) {
+    if (_overheated == value) return;
+    _overheated = value;
+    notifyListeners();
+  }
+
+  /// Avviso sulla quota del motore esaurita, o null se risponde regolarmente.
+  set quotaNotice(String? value) {
+    if (_quotaNotice == value) return;
+    _quotaNotice = value;
+    notifyListeners();
+  }
+
+  /// Avvisi da mostrare in partita.
+  List<String> get notices => [
+        if (_overheated)
+          'Telefono caldo: effetti grafici ridotti finché non si raffredda.',
+        if (_quotaNotice case final notice?) notice,
+      ];
+}
+
 /// Motore che gira dentro l'app, con la propria configurazione guidata.
 ///
 /// È il solo punto in cui avvio, menu e impostazioni conoscono Android: se manca,
@@ -25,11 +54,15 @@ final class EmbeddedEngine {
     VoidCallback? onCancel,
   }) buildSetup;
 
+  /// Calore e quota del motore, se il dispositivo li segnala.
+  final DeviceConditions? conditions;
+
   const EmbeddedEngine({
     required this.label,
     required this.isConfigured,
     required this.initialize,
     required this.buildSetup,
     this.loadingNotice,
+    this.conditions,
   });
 }

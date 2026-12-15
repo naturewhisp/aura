@@ -8,6 +8,7 @@ package io.github.naturewhisp.aura
 class EngineException(val code: String, message: String, cause: Throwable? = null) : Exception(message, cause) {
     companion object {
         const val BACKGROUND = "background"
+        const val CANCELLED = "cancelled"
         const val QUOTA = "quota"
         const val GPU = "gpu"
         const val MODEL_MISSING = "modelMissing"

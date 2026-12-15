@@ -294,15 +294,7 @@ class _TerminalScreenState extends State<TerminalScreen>
       }
       return;
     }
-    if (widget.notifier.isLoading) {
-      ScaffoldMessenger.of(context)
-        ..clearSnackBars()
-        ..showSnackBar(const SnackBar(
-          content:
-              Text('PANOPTICON sta rispondendo: attendi la fine del turno.'),
-        ));
-      return;
-    }
+    final answering = widget.notifier.isLoading;
     final leave = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
@@ -320,9 +312,12 @@ class _TerminalScreenState extends State<TerminalScreen>
             fontSize: 16.0,
           ),
         ),
-        content: const Text(
-          'La partita resta salvata: puoi riprenderla dal menu.',
-          style: TextStyle(
+        content: Text(
+          answering
+              ? 'PANOPTICON sta rispondendo: se esci ora, il tuo ultimo '
+                  'messaggio viene annullato. La partita resta salvata.'
+              : 'La partita resta salvata: puoi riprenderla dal menu.',
+          style: const TextStyle(
             fontFamily: 'monospace',
             color: Color(0xFF88FFB0),
             fontSize: 13.0,
@@ -341,7 +336,16 @@ class _TerminalScreenState extends State<TerminalScreen>
         ],
       ),
     );
-    if (leave == true && mounted) _handleInput("/menu");
+    // La partita può essere finita mentre la domanda era aperta: resta il finale.
+    if (leave != true ||
+        !mounted ||
+        _victorySequenceActive ||
+        _defeatSequenceActive) {
+      return;
+    }
+    // Se nel frattempo la risposta è arrivata, il turno è salvo e non si annulla.
+    widget.notifier.abandonTurn();
+    _handleInput("/menu");
   }
 
   /// Telemetria in alto sugli schermi stretti; sul telefono un tocco apre quella completa.
@@ -674,6 +678,12 @@ class _TerminalScreenState extends State<TerminalScreen>
                                           ),
                                           child: _buildCompactMetrics(state),
                                         ),
+                                        for (final notice
+                                            in DesktopShellProvider.maybeOf(
+                                                        context)
+                                                    ?.deviceNotices ??
+                                                const <String>[])
+                                          _DeviceNotice(notice),
                                         // Terminal body
                                         Expanded(child: terminalBody),
                                         CLIInputBar(
@@ -1413,6 +1423,30 @@ class _TerminalScreenState extends State<TerminalScreen>
     return CustomPaint(
       foregroundPainter: _RGBShiftPainter(intensity: intensity, time: time),
       child: child,
+    );
+  }
+}
+
+/// Avviso sul dispositivo (calore, quota): resta finché dura la condizione.
+class _DeviceNotice extends StatelessWidget {
+  final String text;
+
+  const _DeviceNotice(this.text);
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      width: double.infinity,
+      color: const Color(0xFF1A1200),
+      padding: const EdgeInsets.symmetric(horizontal: 12.0, vertical: 6.0),
+      child: Text(
+        text,
+        style: const TextStyle(
+          fontFamily: 'monospace',
+          color: Color(0xFFFFB000),
+          fontSize: 12.0,
+        ),
+      ),
     );
   }
 }

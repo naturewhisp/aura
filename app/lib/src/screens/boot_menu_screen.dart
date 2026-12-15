@@ -2549,7 +2549,8 @@ class _BootMenuScreenState extends State<BootMenuScreen>
                         children: [
                           Checkbox(
                             key: const Key('checkbox_reduce_graphic_effects'),
-                            value: state.reduceGraphicEffects,
+                            value:
+                                shellController.reduceGraphicEffectsPreference,
                             activeColor: const Color(0xFF00FF66),
                             checkColor: Colors.black,
                             onChanged: (val) {

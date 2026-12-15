@@ -1,6 +1,7 @@
 package io.github.naturewhisp.aura
 
 import android.content.Intent
+import android.os.PowerManager
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodCall
@@ -9,12 +10,16 @@ import io.flutter.plugin.common.MethodChannel
 /** Collega Flutter ai modelli tramite il canale `aura/llm`. */
 class MainActivity : FlutterActivity() {
     private val models = ModelChannel(this)
+    private var app: MethodChannel? = null
+    private val thermalListener = PowerManager.OnThermalStatusChangedListener { app?.invokeMethod("thermalStatus", it) }
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "aura/model").setMethodCallHandler(models)
-        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "aura/app").setMethodCallHandler { call, result ->
-            if (call.method == "moveToBackground") result.success(moveTaskToBack(true)) else result.notImplemented()
+        app = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "aura/app").apply {
+            setMethodCallHandler { call, result ->
+                if (call.method == "moveToBackground") result.success(moveTaskToBack(true)) else result.notImplemented()
+            }
         }
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "aura/llm").setMethodCallHandler { call, result ->
             when (call.method) {
@@ -27,20 +32,46 @@ class MainActivity : FlutterActivity() {
                     )
                 }
                 "loadNanoOnly" -> run(call, result) { loadNanoOnly() }
-                "generate" -> run(call, result) {
-                    generate(
-                        call.argument<String>("modelId")!!,
-                        call.argument<List<Map<String, String>>>("messages")!!.map {
-                            ChatMessage(it.getValue("role"), it.getValue("content"))
-                        },
-                        call.argument<Double>("temperature")!!,
-                        call.argument<Int>("maxTokens")!!,
-                    )
+                "cancel" -> {
+                    InferenceEngine.get(this).cancel()
+                    result.success(null)
+                }
+                "generate" -> {
+                    // Preso subito, non quando la richiesta esce dalla coda.
+                    val ticket = InferenceEngine.get(this).ticket()
+                    run(call, result) {
+                        generate(
+                            ticket,
+                            call.argument<String>("modelId")!!,
+                            call.argument<List<Map<String, String>>>("messages")!!.map {
+                                ChatMessage(it.getValue("role"), it.getValue("content"))
+                            },
+                            call.argument<Double>("temperature")!!,
+                            call.argument<Int>("maxTokens")!!,
+                        )
+                    }
                 }
                 "unload" -> run(call, result) { unload() }
                 else -> result.notImplemented()
             }
         }
+    }
+
+    /** Qui e non solo all'avvio: il primo valore arriva subito dopo la registrazione. */
+    override fun onStart() {
+        super.onStart()
+        getSystemService(PowerManager::class.java).addThermalStatusListener(mainExecutor, thermalListener)
+        InferenceEngine.get(this).onForeground()
+    }
+
+    override fun onStop() {
+        getSystemService(PowerManager::class.java).removeThermalStatusListener(thermalListener)
+        super.onStop()
+    }
+
+    override fun onDestroy() {
+        if (isFinishing) InferenceEngine.get(this).cancel()
+        super.onDestroy()
     }
 
     @Deprecated("Serve a ricevere il file scelto: FlutterActivity non offre ancora l'alternativa.")

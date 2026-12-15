@@ -176,7 +176,20 @@ class _AuraAppState extends State<AuraApp> with WidgetsBindingObserver {
               '[SHELL] Errore durante l\'inizializzazione della shell desktop: $e');
         });
 
+    // Il calore può essere stato comunicato prima che la shell fosse pronta.
+    if (widget.embeddedEngine?.conditions case final conditions?) {
+      _onDeviceConditions();
+      conditions.addListener(_onDeviceConditions);
+    }
     _shellController.addListener(_onShellStateChanged);
+  }
+
+  void _onDeviceConditions() {
+    final conditions = widget.embeddedEngine!.conditions!;
+    _shellController.setDeviceConditions(
+      overheated: conditions.overheated,
+      notices: conditions.notices,
+    );
   }
 
   void _onShellStateChanged() {
@@ -197,6 +210,7 @@ class _AuraAppState extends State<AuraApp> with WidgetsBindingObserver {
     WidgetsBinding.instance.removeObserver(this);
     _windowCloseSubscription?.cancel();
     _windowCloseSubscription = null;
+    widget.embeddedEngine?.conditions?.removeListener(_onDeviceConditions);
     try {
       _shellController.removeListener(_onShellStateChanged);
     } catch (_) {}

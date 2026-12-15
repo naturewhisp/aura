@@ -383,6 +383,9 @@ class GameControllerNotifier extends ChangeNotifier {
   /// Callback di dismissione risorse del composition root.
   Future<void> Function()? onDispose;
 
+  /// Interrompe le risposte ancora in corso quando la partita che le aspettava non c'è più.
+  final void Function()? cancelInference;
+
   /// Crea un notifier di gestione dello stato a partire dallo stato iniziale e dal bridge.
   ///
   /// Accetta un [settingsRepository] e un [sessionRepository] opzionali per l'iniezione della dipendenza nei test.
@@ -401,6 +404,7 @@ class GameControllerNotifier extends ChangeNotifier {
     this.tutorialController = const TutorialSessionController(),
     this.inferenceTimeouts = InferenceTimeouts.defaults,
     this.onDispose,
+    this.cancelInference,
   })  : actorModelId = actorModelId ?? "gemma-4-12b-it-qat-q4-0",
         evaluatorModelId = evaluatorModelId ?? "mistralai/ministral-3-3b",
         _storagePath = customStoragePath ??
@@ -1078,6 +1082,7 @@ class GameControllerNotifier extends ChangeNotifier {
     currentNote.value = null;
     final shownBeforeTurn = telemetryMetrics(gameStateNotifier.value.metrics);
     _metricsBeforeLastTurn = gameStateNotifier.value.metrics;
+    _stateBeforeTurn = gameStateNotifier.value;
     final generation = ++_operationGeneration;
     _isLoading = true;
     _loadingLogs.clear();
@@ -1484,15 +1489,19 @@ class GameControllerNotifier extends ChangeNotifier {
         // della provenance di sessione (artefatto o file effettivamente caricato).
         actualActorModelId:
             _observedRuntimeProvenance?.actorModelId ?? actorModelId,
-        actualEvaluatorModelId: evaluatorRes.usedRuleFallback
-            ? evaluatorRes.actualEvaluator
-            : (_observedRuntimeProvenance?.evaluatorModelId ??
-                evaluatorRes.actualEvaluator),
+        actualEvaluatorModelId:
+            evaluatorRes.usedRuleFallback || _evaluatorWasReplaced(evaluatorRes)
+                ? evaluatorRes.actualEvaluator
+                : (_observedRuntimeProvenance?.evaluatorModelId ??
+                    evaluatorRes.actualEvaluator),
         evaluatorExecutionMode: evaluatorRes.executionMode.name,
         usedRuleFallback: evaluatorRes.usedRuleFallback,
         fallbackReason: evaluatorRes.primaryFailureReason,
         latencyTotalMs: duration.inMilliseconds,
       );
+
+      // Da qui il turno è registrato: non si può più annullare.
+      _stateBeforeTurn = null;
 
       // Log the turn to the ReplayLogger
       logger.logTurn(ReplayEntry(
@@ -1923,8 +1932,29 @@ Racchiudi il rapporto all'interno dei tag <rapporto>...</rapporto>. Non aggiunge
     }
   }
 
+  /// Vero se il bridge ha fatto rispondere un modello diverso da quello richiesto.
+  static bool _evaluatorWasReplaced(EvaluatorRunResult result) =>
+      result.executionMode != EvaluatorExecutionMode.deterministicPrecheck &&
+      result.actualEvaluator != result.requestedEvaluator;
+
+  /// Stato da ripristinare se il turno in corso viene annullato.
+  GameState? _stateBeforeTurn;
+
+  /// Annulla la risposta in corso e riporta la partita all'ultimo turno concluso.
+  ///
+  /// Senza un turno in corso, o se è già stato registrato, non fa nulla.
+  void abandonTurn() {
+    final before = _stateBeforeTurn;
+    if (!_isLoading || before == null) return;
+    _invalidatePendingOperations();
+    gameStateNotifier.value = before;
+    notifyListeners();
+  }
+
   void _invalidatePendingOperations() {
     _operationGeneration++;
+    _stateBeforeTurn = null;
+    cancelInference?.call();
     _stopVoice();
     _loadingTimer?.cancel();
     _loadingTimer = null;

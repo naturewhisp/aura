@@ -6,10 +6,13 @@ import 'package:aura_app/src/audio/boot_audio_service.dart';
 import 'package:aura_app/src/platform/android/android_inference_bridge.dart';
 import 'package:aura_app/src/platform/android/android_model_manager.dart';
 import 'package:aura_app/src/platform/android/android_setup_screen.dart';
+import 'package:aura_app/src/platform/desktop_shell_provider.dart';
 import 'package:aura_app/src/platform/embedded_engine.dart';
 import 'package:aura_app/src/platform/mobile.dart';
+import 'package:aura_app/src/platform/noop_desktop_window_controller.dart';
 import 'package:aura_app/src/screens/boot_menu_screen.dart';
 import 'package:aura_app/src/screens/terminal_screen.dart';
+import 'package:aura_app/src/state_management/desktop_shell_controller.dart';
 import 'package:aura_app/src/state_management/game_controller_notifier.dart';
 import 'package:aura_core/aura_testing.dart' hide BootstrapFallbackPolicy;
 import 'package:flutter/material.dart';
@@ -398,6 +401,43 @@ void main() {
     });
   }
 
+  testWidgets('gli avvisi sul telefono si leggono e la scelta resta',
+      (tester) async {
+    final shell = DesktopShellController(
+      windowController: const NoOpDesktopWindowController(),
+      persistenceCoordinator: WindowGeometryPersistenceCoordinator(
+        repository: WindowPreferencesRepository(
+            storeDirectoryPath: notifier.appDataPath),
+      ),
+    );
+    await show(
+      tester,
+      ListenableBuilder(
+        listenable: shell,
+        builder: (_, __) => DesktopShellProvider(
+          controller: shell,
+          child: TerminalScreen(notifier: notifier),
+        ),
+      ),
+      scale: 1.3,
+    );
+    shell.setDeviceConditions(overheated: true, notices: [
+      'Telefono caldo: effetti grafici ridotti finché non si raffredda.',
+      'Quota di Gemini Nano esaurita: PANOPTICON usa risposte di riserva. '
+          'Riprova più tardi o passa a Gemma 4 E4B dalle impostazioni.',
+    ]);
+    await settle(tester);
+    expect(find.textContaining('Telefono caldo'), findsOneWidget);
+    expect(find.textContaining('Quota di Gemini Nano'), findsOneWidget);
+    expect(shell.state.reduceGraphicEffects, isTrue);
+    expect(shell.reduceGraphicEffectsPreference, isFalse);
+    shell.setDeviceConditions(overheated: false, notices: const []);
+    await settle(tester);
+    expect(find.textContaining('Telefono caldo'), findsNothing);
+    expect(shell.state.reduceGraphicEffects, isFalse);
+    await close(tester);
+  });
+
   testWidgets('tutorial: un tocco mette la frase nel campo senza inviarla',
       (tester) async {
     await tester.runAsync(notifier.startTutorial);
@@ -423,6 +463,24 @@ void main() {
       await back(tester);
       expect(appCalls, ['moveToBackground']);
       expect(find.text('NUOVA CONNESSIONE'), findsOneWidget);
+      await close(tester);
+    });
+
+    testWidgets('a metà risposta avvisa che il messaggio viene annullato',
+        (tester) async {
+      notifier.switchScreen('terminal');
+      await show(tester, TerminalScreen(notifier: notifier), scale: 1.3);
+      final before = notifier.gameStateNotifier.value;
+      unawaited(notifier.submitTurn('Le persone contano su di te.'));
+      await tester.pump();
+      await back(tester);
+      expect(find.textContaining('viene annullato'), findsOneWidget);
+      notifier.abandonTurn();
+      await settle(tester);
+      expect(notifier.gameStateNotifier.value, same(before));
+      expect(notifier.isLoading, isFalse);
+      await tester.tap(find.text('RESTA'));
+      await settle(tester);
       await close(tester);
     });
 

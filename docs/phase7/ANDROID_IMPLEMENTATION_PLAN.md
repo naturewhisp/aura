@@ -340,7 +340,10 @@ su Windows resta com'era.
   Un solo download alla volta: quello della voce non prende il posto di quello di E4B.
 - [x] Memoria: il modello si carica mentre PANOPTICON pensa e si libera quando l'app non è più visibile.
 - [x] Audio: la voce segue la regola comune e non chiede l'esclusiva; senza, fermerebbe la musica di altre app.
-- [x] Attesa: il testo della prima frase compare subito a ritmo di lettura, poi testo e voce procedono insieme.
+- [x] Attesa: testo e voce partono insieme, come su Windows; nel frattempo compare «Sintesi vocale...». Scelta dell'utente dopo aver
+  provato il testo anticipato, che restava fermo finché la voce non lo raggiungeva.
+- [x] Fluidità: lo sfondo sfocava ogni carattere a ogni battuta della musica e l'app scendeva a 10-15 fotogrammi al secondo, anche nel
+  menu. Su Android l'alone sfocato non c'è più: 115-120 nella build ottimizzata, 80-97 in quella di sviluppo.
 - Scartato: dividere la prima frase tra le parole per partire prima. All'ascolto il taglio suona come un punto.
 
 ### Risultati (2026-12-15, Pixel 10 Pro, build di sviluppo, in carica, Nano + E4B)

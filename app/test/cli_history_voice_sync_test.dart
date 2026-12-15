@@ -1,4 +1,5 @@
 import 'package:aura_app/src/speech/voice_service.dart';
+import 'package:aura_app/src/platform/mobile.dart';
 import 'package:aura_app/src/widgets/cli_history_view.dart';
 import 'package:aura_core/aura_core.dart';
 import 'package:flutter/material.dart';
@@ -33,6 +34,27 @@ void main() {
           ),
         ),
       );
+
+  testWidgets('sul telefono un segnale copre l\'attesa della voce',
+      (tester) async {
+    for (final mobile in [true, false]) {
+      debugMobileLayoutOverride = mobile;
+      addTearDown(() => debugMobileLayoutOverride = null);
+      final reveal = ValueNotifier<VoiceReveal?>(
+          const VoiceReveal(line: line, revealed: 0, done: false));
+      await tester.pumpWidget(view(const [user], reveal));
+      await tester.pumpWidget(view(
+          const [user, ChatMessage(role: 'model', content: line)], reveal));
+      await tester.pump();
+      final wait = find.byKey(const Key('voice_wait'));
+      expect(wait, mobile ? findsOneWidget : findsNothing);
+
+      reveal.value = const VoiceReveal(line: line, revealed: 1, done: false);
+      await tester.pump();
+      expect(wait, findsNothing);
+      await tester.pumpWidget(const SizedBox());
+    }
+  });
 
   testWidgets('il testo segue la voce e compare tutto alla fine',
       (tester) async {

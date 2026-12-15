@@ -30,8 +30,6 @@ abstract final class VoiceEffectChain {
     return SpeechAudio(samples: out, sampleRate: sampleRate);
   }
 
-  /// Distorsione digitale: ripete ogni campione [hold] volte e riduce la
-  /// risoluzione a [bits] bit (0 = risoluzione invariata).
   /// Toglie il silenzio che il modello lascia prima della prima parola.
   ///
   /// [keepMs] di margine evitano di tagliare consonanti deboli.
@@ -44,6 +42,8 @@ abstract final class VoiceEffectChain {
         sampleRate: audio.sampleRate);
   }
 
+  /// Distorsione digitale: ripete ogni campione [hold] volte e riduce la
+  /// risoluzione a [bits] bit (0 = risoluzione invariata).
   static void _digitize(Float64List x, int hold, int bits) {
     final levels = bits > 0 ? math.pow(2, bits - 1).toDouble() : 0.0;
     var held = 0.0;

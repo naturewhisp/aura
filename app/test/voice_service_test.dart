@@ -150,34 +150,17 @@ void main() {
     expect(v.isAvailable, isTrue);
   });
 
-  testWidgets('durante una sintesi lenta il testo del primo blocco avanza',
+  testWidgets('durante una sintesi lenta il testo aspetta la voce',
       (tester) async {
     engine.hold = Completer<void>();
-    playback.holdPlayback = true;
-    final v = VoiceService(
-      engine: engine,
-      playback: playback,
-      profile: profile,
-      isAllowed: () => true,
-      setDucked: (_) async {},
-      loadsAhead: true,
-    );
-    const first = 'Accesso negato.';
-    unawaited(v.speak('$first La griglia resta chiusa.'));
-    await tester.pump();
-    expect(v.reveal.value!.revealed, 0);
-    await tester.pump(const Duration(milliseconds: 400));
-    expect(v.reveal.value!.revealed, 8);
-    // Si ferma alla fine del primo blocco e non torna indietro con la voce.
+    final v = service();
+    final speech = v.speak('Accesso negato.');
     await tester.pump(const Duration(seconds: 5));
-    expect(v.reveal.value!.revealed, first.length);
+    expect(v.reveal.value!.revealed, 0);
+    expect(v.reveal.value!.done, isFalse);
     engine.hold!.complete();
     await tester.pump();
-    await tester.pump(const Duration(milliseconds: 40));
-    expect(v.status.value, VoiceStatus.speaking);
-    expect(v.reveal.value!.revealed, first.length);
-    await v.stop();
-    await tester.pump();
+    await speech;
     expect(v.reveal.value!.done, isTrue);
   });
 

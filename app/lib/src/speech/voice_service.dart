@@ -179,11 +179,9 @@ class VoiceService {
   /// della chat riceva il nuovo messaggio, così la vista sa già che deve seguirla.
   final ValueNotifier<VoiceReveal?> reveal = ValueNotifier(null);
 
-  /// Intervallo di aggiornamento dell'avanzamento durante un blocco.
-  static const Duration revealTick = Duration(milliseconds: 40);
-
-  /// Caratteri al secondo mostrati mentre la prima sintesi è in corso.
-  static const int _readingSpeed = 20;
+  /// Intervallo di aggiornamento dell'avanzamento durante un blocco: circa un
+  /// fotogramma, così le lettere compaiono a distanza regolare.
+  static const Duration revealTick = Duration(milliseconds: 16);
 
   int _generation = 0;
   bool _ducked = false;
@@ -305,24 +303,9 @@ class VoiceService {
 
     Timer? ticker;
     try {
-      if (loadsAhead) {
-        // La prima sintesi può durare secondi: il testo del primo blocco compare
-        // intanto a ritmo di lettura, e la voce poi lo raggiunge.
-        final first = chunks.first.span;
-        ticker = Timer.periodic(revealTick, (timer) {
-          if (generation != _generation) return timer.cancel();
-          final at = first.start +
-              timer.tick * revealTick.inMilliseconds * _readingSpeed ~/ 1000;
-          reveal.value = VoiceReveal(
-              line: displayText,
-              revealed: at < first.end ? at : first.end,
-              done: false);
-        });
-      }
       var next = render(0);
       for (var i = 0; i < chunks.length; i++) {
         final rendered = await next;
-        ticker?.cancel();
         if (rendered == null || generation != _generation || !_isAllowed()) {
           break;
         }
@@ -342,12 +325,8 @@ class VoiceService {
                   .clamp(0.0, 1.0)
                   .toDouble();
           final at = span.start + ((span.end - span.start) * f).floor();
-          // Il testo già mostrato durante l'attesa non torna indietro.
-          final shown = reveal.value?.revealed ?? 0;
-          reveal.value = VoiceReveal(
-              line: displayText,
-              revealed: at > shown ? at : shown,
-              done: false);
+          reveal.value =
+              VoiceReveal(line: displayText, revealed: at, done: false);
         }
 
         update();

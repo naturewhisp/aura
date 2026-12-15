@@ -326,7 +326,8 @@ class _CLIHistoryViewState extends State<CLIHistoryView> {
                 return Padding(
                   padding: const EdgeInsets.symmetric(vertical: 6.0),
                   child: AnimatedCrossFade(
-                    firstChild: _buildMessageRow(msg, displayText),
+                    firstChild: _buildMessageRow(msg, displayText,
+                        waitingForVoice: isLastModelMsg && _isWaitingForVoice),
                     secondChild: _buildMessageRow(msg, msg.content),
                     crossFadeState: isLastModelMsg
                         ? CrossFadeState.showFirst
@@ -411,7 +412,8 @@ class _CLIHistoryViewState extends State<CLIHistoryView> {
   }
 
   /// Crea la riga del singolo messaggio formattato con i colori del terminale retro.
-  Widget _buildMessageRow(ChatMessage msg, String text) {
+  Widget _buildMessageRow(ChatMessage msg, String text,
+      {bool waitingForVoice = false}) {
     final isUser = msg.role == 'user';
     final label =
         isUser ? UserProfile.resolve(msg.displayNameSnapshot) : "PANOPTICON";
@@ -431,17 +433,50 @@ class _CLIHistoryViewState extends State<CLIHistoryView> {
           ),
         ),
         const SizedBox(height: 2.0),
-        Text(
-          text,
-          style: TextStyle(
-            fontFamily: 'monospace',
-            fontSize: 15.0,
-            color: isUser
-                ? Colors.white
-                : const Color(0xFF00FF66), // Verde fosforo
+        if (text.isNotEmpty || !waitingForVoice)
+          Text(
+            text,
+            style: TextStyle(
+              fontFamily: 'monospace',
+              fontSize: 15.0,
+              color: isUser
+                  ? Colors.white
+                  : const Color(0xFF00FF66), // Verde fosforo
+            ),
           ),
-        ),
+        if (waitingForVoice) _voiceWaitIndicator,
       ],
     );
   }
+
+  /// Sul telefono la prima sintesi dura secondi: senza un segnale sembra bloccato.
+  bool get _isWaitingForVoice =>
+      isMobileLayout &&
+      _voiceContent != null &&
+      widget.voiceReveal?.value?.revealed == 0;
+
+  static const Widget _voiceWaitIndicator = Row(
+    key: Key('voice_wait'),
+    children: [
+      SizedBox(
+        width: 12.0,
+        height: 12.0,
+        child: CircularProgressIndicator(
+          strokeWidth: 2.0,
+          valueColor: AlwaysStoppedAnimation<Color>(Colors.orange),
+        ),
+      ),
+      SizedBox(width: 8.0),
+      Expanded(
+        child: Text(
+          'Sintesi vocale...',
+          style: TextStyle(
+            fontFamily: 'monospace',
+            fontSize: 14.0,
+            color: Colors.orange,
+          ),
+        ),
+      ),
+    ],
+  );
 }

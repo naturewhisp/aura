@@ -5,7 +5,7 @@ Questo set di script e strumenti è destinato esclusivamente alla preparazione, 
 ## Struttura del Tooling
 
 - `requirements.txt`: Dipendenze Python pinnate (`huggingface_hub==1.25.1`).
-- `catalog_sources.json`: Dichiarazione editoriale iniziale dei 3 modelli ufficiali (Actor, Evaluator, Technical Test).
+- `catalog_sources.json`: Dichiarazione editoriale iniziale dei 4 modelli ufficiali (Actor, Evaluator, modello leggero per GPU da 6-8 GB, Technical Test), con nome, versione e capacità pubblicati. Aumentare `catalogRevision` a ogni modifica: l'app rifiuta un catalogo diverso con la stessa revisione.
 - `keygen_development.dart`: Generatore della coppia di chiavi Ed25519 di sviluppo (`aura-catalog-development-2026-01`).
 - `resolve_huggingface_metadata.py`: Risolutore metadata Hugging Face con pin dei commit SHA completi e verifica hash LFS.
 - `download_verify_artifact.py`: Downloader/verificatore locale per l'artifact di test leggero.

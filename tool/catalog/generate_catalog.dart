@@ -89,33 +89,13 @@ Future<void> main(List<String> args) async {
     final isEvaluator = role == 'evaluator';
     final isTechTest = role == 'technical-test';
 
-    final displayName = isActor
-        ? 'Gemma 4 12B IT QAT (Q4_0)'
-        : isEvaluator
-            ? 'Ministral 3B Instruct 2512 (Q4_K_M)'
-            : 'Qwen 2.5 0.5B Instruct Download Test (Q4_0)';
-
-    final version = isActor
-        ? '4.0.0'
-        : isEvaluator
-            ? '3.0.0'
-            : '2.5.0';
-
-    final buildId = isActor
-        ? 'qat-q4_0-v1'
-        : isEvaluator
-            ? 'q4_k_m-v1'
-            : 'q4_0-test-v1';
-
-    final capabilities = isActor
-        ? const ['generate_character_response', 'instruction_following']
-        : isEvaluator
-            ? const [
-                'score_user_input',
-                'produce_json_delta',
-                'detect_injection_attempt'
-              ]
-            : const ['technical_download_test'];
+    // Dati editoriali dichiarati in catalog_sources.json: dedurli dal ruolo
+    // darebbe nome e versione sbagliati a ogni modello aggiunto.
+    final displayName = s['displayName'] as String;
+    final version = s['version'] as String;
+    final buildId = s['buildId'] as String;
+    final capabilities = (s['capabilities'] as List).cast<String>();
+    final sharedVramMiB = s['sharedVramMiB'] as int?;
 
     final catalogArtifact = CatalogArtifact(
       artifactId: logicalId,
@@ -142,6 +122,7 @@ Future<void> main(List<String> args) async {
         'defaultActor': isActor,
         'defaultEvaluator': isEvaluator,
         if (appModelId != null) 'applicationModelId': appModelId,
+        if (sharedVramMiB != null) 'sharedVramMiB': sharedVramMiB,
         'repository': repo,
         'revision': revision,
         'verificationStatus': verificationStatus,
@@ -179,7 +160,7 @@ Future<void> main(List<String> args) async {
     keyId: 'aura-catalog-development-2026-01',
     catalogId: 'aura-official-development',
     catalogVersion: '1.0.0',
-    catalogRevision: 1,
+    catalogRevision: sourcesJson['catalogRevision'] as int,
     issuedAt: issuedAtStr,
     expiresAt: expiresAtStr,
     manifest: manifest,

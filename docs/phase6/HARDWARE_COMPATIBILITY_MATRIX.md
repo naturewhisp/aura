@@ -501,6 +501,10 @@ Valutatore su 80 di riferimento + 159 reali, con etichette date da sessioni Clau
 
 - Lettura alla cieca di un utente, 24 turni: 12B migliore 18, E4B Q6_K 6; non accettabili 2 e 3.
 - E4B QAT Q4_0 **scartato**: tag `<dialog>` in 41 risposte su 72 e parole inventate; con Q6_K 0 su 72.
+- Partita completa nell'app di sviluppo (stessa RTX 3060, E4B in entrambi i ruoli, modalità Standard, giocata da
+  un agente): vittoria in 10 turni, un solo `llama-server`, nessun ripiego sul Valutatore a regole, 6,0 s mediani
+  per turno misurati dall'app. In 8 risposte su 9 l'Attore non ha scritto i tag `<dialogo>`: l'app ha accettato
+  il testo e a schermo non si vede nulla.
 - Schede reali da 4, 6 e 8 GB, Vulkan e macOS: `NOT_RUN`. A 4 GB il consigliere avvisa che la VRAM non basta.
 
 ---

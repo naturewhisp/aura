@@ -898,4 +898,6 @@ Tutte le sottofasi della Fase 6 (da 6.0 a 6.10) sono interamente implementate, t
 
 **Chiusura (2026-12-10):** Collaudo multi-hardware e smoke test della `0.6.13-rc.1` dichiarati completati dall'utente il 2026-12-10: **la Fase 6 è chiusa**.
 
+**Fase 7 (2026-12-15):** prove tecniche Android concluse. Motore scelto: Gemini Nano Valutatore e Gemma 4 E4B Attore con LiteRT-LM su GPU. Tappe nel [piano di lavoro](docs/phase7/ANDROID_IMPLEMENTATION_PLAN.md), approvato; tappa A1 in corso.
+
 > **Voce sintetica delle identità (fuori dalla Fase 6):** analisi, spike e piano in quattro tranche nel [documento dedicato](docs/TTS_VOICE_FEASIBILITY.md#12-piano-di-implementazione). Piano approvato il 2026-11-26. Tranche V1 (testo, divisione in blocchi e fonetica italiana in `lib/src/speech/` di `aura_core`) e V2 (contratto `SpeechEngine`, motore silenzioso e motore Kokoro con ONNX Runtime via FFI in un isolate dedicato, in `aura_offline`) completate, insieme alla V3a (profilo voce per identità, regia dall'allerta, effetti in Dart) e alla V3b (`VoiceService` nell'app, opzione «Voce» spenta per impostazione predefinita, abbassamento della musica combinato con il focus, interruzioni a ogni nuovo turno). Con la V3c il testo della chat segue la voce frase per frase (`VoiceService.reveal`, `CLIHistoryView.voiceReveal`). Resta la V4 (distribuzione).

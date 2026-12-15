@@ -7,7 +7,7 @@
 **Target iniziale di produzione:** Windows x64  
 **Stack Frontend:** Flutter / Dart  
 **Stack Desktop Edge AI:** llama.cpp/GGUF tramite `llama-server` esterno rilevato, configurato e supervisionato dall'applicazione; FFI valutata solo dopo profiling  
-**Stack Android Edge AI:** plugin nativo llama.cpp via Kotlin/JNI o FFI; AICore mantenuto come backend alternativo e capability-dependent  
+**Stack Android Edge AI:** ponte Kotlin verso Gemini Nano (AICore) come Valutatore e Gemma 4 E4B su LiteRT-LM (GPU) come Attore; senza Nano, E4B copre entrambi i ruoli  
 
 ---
 
@@ -4440,7 +4440,7 @@ Prima dell'apertura della Fase 7 (Android Edge Client), la Fase 6 viene estesa c
 
 ### Fase 7 — Android Edge Client
 
-> **Stato (2026-12-10): prove tecniche preliminari.** La base prevista per Android diventa LiteRT-LM con Gemma 4 e un modello unico per Valutatore e Attore, al posto di llama.cpp. Le sottofasi qui sotto si confermano o si rivedono dopo le prove: [piano](docs/phase7/ANDROID_SPIKE_PLAN.md).
+> **Stato (2026-12-15): prove tecniche concluse, piano di lavoro approvato.** Su Android valuta Gemini Nano e recita Gemma 4 E4B con LiteRT-LM su GPU, al posto di llama.cpp. Dettagli: [prove](docs/phase7/ANDROID_SPIKE_PLAN.md) e [piano di lavoro](docs/phase7/ANDROID_IMPLEMENTATION_PLAN.md), che in caso di differenze prevale sulle sottofasi qui sotto.
 
 Scopo: implementare Android come secondo adapter produttivo sulla fondazione della Fase 6, senza duplicare logica di gioco o model management.
 

@@ -1,0 +1,242 @@
+# Fase 7 - Android: piano di lavoro
+
+| | |
+|---|---|
+| Stato | Approvato dall'utente il 2026-12-15; A1 fatta sul PC e sul telefono, manca la CI |
+| Data | 2026-12-15 |
+| Ramo | `fase7` |
+| Basato su | [Prove tecniche P1-P5](ANDROID_SPIKE_PLAN.md): da lì vengono tutti i numeri |
+
+> **Per chi lo esegue:** la tappa A1 è pronta da svolgere, con `superpowers:executing-plans`. Le altre si dettagliano quando
+> comincia ciascuna, con quello che si è imparato prima.
+
+**Obiettivo:** un APK di A.U.R.A. che si installa sul telefono, scarica da solo il modello e si gioca dall'inizio alla fine.
+
+**Come:** stessa app Flutter e stesse regole di gioco. Cambiano il motore (Gemini Nano valuta, Gemma 4 E4B recita), l'avvio e la
+disposizione dello schermo.
+
+## 1. Scelte proposte
+
+| Tema | Scelta | Perché |
+|---|---|---|
+| Telefoni | Android 14 o successivo, arm64, GPU adatta | Il download che riprende da metà richiede Android 14; solo CPU è escluso |
+| RAM | Consigliati 16 GB; con meno, avviso ma nessun blocco | Provato solo su 16 GB |
+| Valutatore | Gemini Nano; se manca, E4B fa entrambi i ruoli | Circa 10 s a turno con Nano, circa 15 senza |
+| Distribuzione | APK da installare a mano, niente Play Store | Progetto sperimentale e non commerciale |
+| Orientamento | Solo verticale | L'orizzontale non è provato e con la tastiera resta poco spazio |
+| Voce | Fuori da questo piano | Serve una prova tecnica a parte su memoria e velocità |
+| Testo mentre viene scritto | Rinviato | L'app controlla la risposta intera prima di mostrarla (lingua, ripetizioni, tag): mostrarla prima farebbe vedere testi poi scartati |
+
+## 2. Vincoli comuni
+
+- Windows non cambia comportamento: CI verde a ogni tappa. Il codice comune passa da piccole PR verso `main`.
+- Nessuna modifica a `GameController`, prompt e soglie.
+- Codice Android in `app/android/` e `app/lib/src/platform/android/`. Non serve un pacchetto separato: il ponte è piccolo.
+- Dalle prove si copiano le soluzioni, non i file: `spike/` resta fuori da Git.
+- Le regole di `AGENTS.md` §8 valgono per intero, tranne il provisioning desktop: catalogo firmato, registro delle installazioni e
+  aggiornamenti affiancati non si usano su Android, perché il modello è uno solo e con impronta fissata nel codice.
+- Nessun dato inventato nei replay: motore e modello registrati sono quelli usati davvero. Build di sviluppo e partite degli agenti
+  non risultano mai playtest umani.
+- Download solo dopo un sì esplicito, con nome del file, fonte e dimensione. SHA-256 sempre controllata.
+
+**Versioni:** LiteRT-LM 0.20.1, ML Kit GenAI Prompt 1.0.0, AGP 8.13.0, `minSdk` 34.
+
+**Modello** (verificato su Hugging Face il 2026-12-15, accesso libero, Apache 2.0):
+
+| | |
+|---|---|
+| Repository | `litert-community/gemma-4-E4B-it-litert-lm` |
+| Commit | `80a37bb066c198b9464c839124b8541c33d5463f` |
+| File | `gemma-4-E4B-it.litertlm`, 3.486.040.064 byte |
+| SHA-256 | `5fe10535721076d52470ace26f54952b1648fbbaf5e56f707e5432a74dc5bd1d` |
+
+## 3. Tappe
+
+| Tappa | Cosa ottieni | Dipende da |
+|---|---|---|
+| **A1 - Motore** | L'app vera gioca turni sul Pixel, con il modello copiato via cavo | - |
+| **A2 - Modello** | Primo avvio da telefono: scarica o importa il modello da sola | A1 |
+| **A3 - Schermo** | Tutte le schermate comode da usare con le dita | A1 |
+| **A4 - Robustezza** | Regge interruzioni, poca memoria, calore e telefoni non adatti | A1, A2 |
+| **A5 - Collaudo e APK** | APK firmato, provato da te in partite intere | tutte |
+
+A2 e A3 toccano in parte le stesse schermate, quindi si fanno una dopo l'altra. Alla fine di ogni tappa la provi sul telefono.
+
+### A2 - Modello
+
+- Schermata di primo avvio per telefono: controlla Android, GPU, Nano e spazio libero, poi propone il download.
+- Download nella memoria interna con un trasferimento avviato dall'utente: ripresa da metà, notifica, pausa, avviso sui dati mobili.
+  Per riprendere si riparte sempre dall'indirizzo originale, perché quello finale scade dopo circa un'ora.
+- In alternativa, importazione di un file già sul telefono: copia, controllo dell'impronta, proposta di eliminare l'originale.
+- Nelle impostazioni: spazio occupato, verifica ed eliminazione del modello. Cambiando modello si cancella la cache del vecchio.
+- Se Nano è disponibile ma non ancora scaricato, si chiede ad Android di scaricarlo; intanto E4B fa entrambi i ruoli.
+
+**Fatta quando:** da app appena installata si arriva a una partita senza PC. Superate queste prove: rete persa e ritrovata, passaggio
+Wi-Fi/dati, app chiusa a metà, spazio insufficiente (meno di 6 GB), file alterato, file completo da 3,5 GB su rete vera.
+
+### A3 - Schermo
+
+- Tastiera: si apre solo toccando il campo, si chiude all'invio; pulsante di invio; campo fino a 4 righe. Su PC resta tutto com'è.
+- Tasto indietro: torna alla schermata precedente; in partita chiede conferma; non ripete mai l'avvio.
+- Impostazioni: via finestra, schermo intero, runtime e ESC; una colonna sola.
+- Menu: tutte le voci in una schermata; `[CHECKPOINT]` sotto il testo. Niente «premi INVIO» o «cliccando».
+- Aree di tocco di almeno 48 dp; testo di sistema ingrandito fino al 130% senza tagli.
+- Da sistemare e verificare: avvio, errori, menu, briefing, partita, finale, replay, manuale, tutorial, impostazioni.
+
+**Fatta quando:** nessuna schermata esce dai bordi a 360 x 640 e 411 x 914 dp (test automatici) e ogni schermata è stata vista sul Pixel.
+
+### A4 - Robustezza
+
+- App in secondo piano a metà turno: Nano rifiuta (codice 30), quindi si aspetta il ritorno e si ripete. Il turno non si perde.
+- Annullamento di una risposta in corso, uscita dall'app compresa. Non è ancora stato provato.
+- Memoria scarsa: si scarica il modello in secondo piano e si ricarica al ritorno (4-5 s). Se Android chiude l'app, la partita riparte
+  dall'ultimo turno.
+- Calore: dal secondo livello segnalato da Android, avviso e meno effetti grafici.
+- GPU non adatta: messaggio chiaro prima del download se riconoscibile, altrimenti al primo caricamento.
+- Quota di Nano esaurita: si passa a E4B come Valutatore e il replay lo registra.
+
+**Fatta quando:** 30 turni di fila senza chiusure, anche senza carica, con rallentamento sotto il 30%; superate a mano chiamata in
+arrivo, schermo spento, app pesante aperta e chiusura forzata a metà turno.
+
+### A5 - Collaudo e APK
+
+- Build di rilascio firmata. La chiave la crei e la custodisci tu: non entra mai nel repository.
+- APK nella procedura di rilascio esistente, bozza compresa; versioni `0.7.x`.
+- Almeno 3 partite intere giocate da te, più una lettura alla cieca se qualcosa non convince.
+- Documenti aggiornati: guida all'installazione, `ARCHITECTURE.md`, TGDD e specifiche della Fase 6 superate.
+
+**Fatta quando:** installi l'APK da zero, giochi una partita fino al finale e la approvi. Poi `fase7` si unisce a `main`.
+
+## 4. Tappa A1 in dettaglio
+
+Nomi e firme qui sotto sono vincolanti; il resto lo sceglie chi scrive. Ogni passo: test che fallisce, codice, test verde, analisi e
+formattazione pulite, commit.
+
+### A1.1 - Il progetto Android compila
+
+**File:** crea `app/android/`; modifica `app/.gitignore` se serve e `.github/workflows/ci.yml`.
+
+- [x] Generare la piattaforma con `flutter create --platforms=android` dentro `app/`, conservando i file esistenti.
+- [x] `applicationId` e `namespace` `io.github.naturewhisp.aura`, `minSdk` 34, solo `arm64-v8a`, AGP 8.13.0, icona A.U.R.A., verticale.
+- [x] Dipendenze `com.google.ai.edge.litertlm:litertlm-android:0.20.1` e `com.google.mlkit:genai-prompt:1.0.0`; nel manifesto
+  `uses-native-library` non obbligatorie per `libOpenCL.so` e `libvndksupport.so`.
+- [x] Backup di Android disattivato per modello e cache.
+- [ ] CI (scritto, non ancora eseguito: serve un push): nuovo job Linux `android-build` con `flutter build apk --debug --target-platform android-arm64`.
+
+**Verifica:** APK creato sul PC e nella CI; build e test Windows invariati.
+
+### A1.2 - Ponte verso i modelli
+
+**File:** crea `app/lib/src/platform/android/android_inference_bridge.dart` e
+`app/test/platform/android_inference_bridge_test.dart`.
+
+**Produce:**
+
+```dart
+final class AndroidEngineStatus {
+  final bool evaluatorReady; // Gemini Nano
+  final bool actorReady; // E4B su GPU
+}
+
+final class AndroidInferenceBridge implements InferenceBridge {
+  static const String nanoModelId = 'gemini-nano';
+  static const String e4bModelId = 'gemma-4-e4b-it';
+  AndroidInferenceBridge({MethodChannel channel = const MethodChannel('aura/llm')});
+  Future<AndroidEngineStatus> load({required String modelPath});
+  Future<void> unload();
+}
+```
+
+**Messaggi del canale `aura/llm`:** `dataDir`, `load {modelPath}`, `generate {modelId, messages, temperature, maxTokens}`, `unload`.
+Gli errori arrivano come `PlatformException` con codice `background`, `quota`, `gpu`, `modelMissing` o `engine`.
+
+Test:
+
+- [x] `discoverModels` dà `[nano, e4b]` con entrambi pronti, `[e4b]` senza Nano, `[]` prima di `load`.
+- [x] `generateStructured` legge il JSON anche tra ```` ``` ```` o con testo intorno; senza JSON lancia un'eccezione tipizzata.
+- [x] `generateText` inoltra messaggi, temperatura e limite di token senza modificarli.
+- [x] Un errore nativo diventa `RuntimeException` con messaggio pulito e causa conservata, senza percorsi locali.
+
+### A1.3 - Motore Kotlin
+
+**File:** crea in `app/android/app/src/main/kotlin/io/github/naturewhisp/aura/`: `MainActivity.kt` (solo canale), `InferenceEngine.kt`
+(coda unica fuori dal thread principale), `NanoEvaluator.kt`, `E4bActor.kt`, `HistoryTrimmer.kt`. Test JVM per l'ultimo.
+
+- [x] E4B: GPU, decodifica accelerata, ragionamento spento, contesto 4.096. `HistoryTrimmer` toglie gli scambi più vecchi oltre 3.000
+  caratteri di conversazione (istruzioni escluse), sempre a coppie, e non tocca mai istruzioni di sistema e ultimo messaggio.
+- [x] Controllo sul contesto: su 687 turni dei replay le sole istruzioni arrivano a 5.322 caratteri (circa 3,7 per token). Con la
+  conversazione, 2.048 token non bastano con margine: si usa 4.096 (circa 0,3 GB in più).
+- [x] Nano: temperatura 0, ragionamento spento, richiesta di JSON su una riga; riprova solo sui codici temporanei, al massimo 4 volte.
+- [x] Nano non disponibile: `evaluatorReady = false` e le richieste del Valutatore vanno a E4B.
+
+**Verifica:** test di `HistoryTrimmer` verdi (cronologia vuota, corta, lunga, ultimo messaggio già oltre il limite).
+
+### A1.4 - Avvio Android
+
+**File:** crea `app/lib/src/platform/android/android_app.dart`; modifica `app/lib/main.dart`,
+`app/lib/src/screens/app_startup_gate.dart`, `boot_menu_screen.dart`, `game_controller_notifier.dart`. Test in `app/test/`.
+
+**Produce:** `Future<AuraApp> createAndroidApp()`, chiamata da `main()` solo con `Platform.isAndroid`.
+
+- [x] Percorso dati: `customStoragePath` del notifier, già esistente, con il valore di `dataDir`.
+- [x] `initialStartupDestination` e `initializeModels` diventano punti di ingresso ufficiali, non più solo per i test: con
+  `initializeModels` presente l'app non cerca `llama-server` e non apre la configurazione desktop.
+- [x] La schermata di avvio riceve l'etichetta del motore, al posto del rilevamento finto usato nella prova.
+- [x] Modello mancante o non caricato: messaggio comprensibile e «Riprova». Mai il motore a regole di nascosto.
+- [x] Tornando dalla partita al menu, i modelli già caricati non si ricaricano.
+
+Test: avvio con ponte finto fino al menu; modello mancante; ritorno dal terminale; avvio desktop invariato.
+
+### A1.5 - Replay veritieri
+
+**File:** modifica `model_catalog.dart`, `session_provenance_metadata.dart` e `game_controller_notifier.dart`, con i rispettivi test.
+
+- [x] Registrare nel catalogo `gemini-nano` (Valutatore) e `gemma-4-e4b-it` (Attore e Valutatore), senza cambiare le scelte su Windows.
+- [x] `runtimeBackend` vale `android_litert_lm`. Per E4B si registrano file, commit e SHA-256 verificati; per Nano la versione resta
+  `unknown`, perché Google la aggiorna da sé e non permette di fissarla. Di conseguenza
+  le partite su Android con Nano non possono, per ora, finire nei dati di addestramento della Fase 8.
+
+Test: replay Android leggibile e onesto sui dati mancanti; replay Windows identici a prima.
+
+### A1.6 - Prova sul telefono
+
+- [x] Copiare il modello nella cartella dell'app via cavo, solo per le build di sviluppo.
+- [x] 10 turni, compresi un attacco, delle scuse e un'uscita con ripresa.
+
+**A1 è fatta quando:** nessun errore in 10 turni, mediana sotto i 15 s, replay corretti e CI verde su Windows e Android.
+
+### Risultati di A1 (2026-12-15, Pixel 10 Pro)
+
+| | |
+|---|---|
+| Turni | 10 su 10 riusciti, nessun ripiego sul motore a regole |
+| Tempo a turno | mediana 12,4 s, massimo 14,3 s |
+| Primo caricamento / successivi | 31 s (con controllo dell'impronta) / 6 s |
+| Uscita di 10 s a metà turno | turno completato |
+| Chiusura forzata e ripresa | partita ripresa dal turno 7 |
+| Replay | `android_litert_lm`, `developer_evaluation`, impronta di E4B presente, quella di Nano vuota |
+
+Aggiunte rispetto al piano: `AndroidEngineStatus.contextTokens`, `AuraApp.engineLabel`, `GameControllerNotifier.attachEmbeddedRuntime`.
+
+Difetti trovati e corretti provando:
+
+- **Musica:** ogni effetto sonoro chiedeva l'audio in esclusiva e fermava la musica. Ora l'app non lo chiede più; la musica si ferma in
+  secondo piano e riparte al rientro.
+- **Errore di avvio:** toccando lo schermo si entrava nel menu senza motore, anche su Windows. Ora il tocco riprova.
+
+Rimandato ad A3: scritta «ROUTER PROFILO» fuori dal bordo, intestazione della partita sotto la barra di stato, clic dei tasti che si
+perdono scrivendo in fretta.
+
+## 5. Rischi
+
+| Rischio | Cosa facciamo |
+|---|---|
+| Google cambia Nano senza preavviso | 80 messaggi di controllo, da ripetere a ogni rilascio e quando i giudizi sembrano cambiati |
+| Solo il Pixel 10 Pro è provato | Lo dichiariamo; altri telefoni quando qualcuno li mette a disposizione |
+| La licenza d'uso di Nano limita qualcosa | Si leggono i termini di ML Kit GenAI prima di A5 |
+| Il gioco risulta più facile o difficile che su PC | Si vede nelle tue partite di A5; le soglie non si toccano prima |
+| Testo E4B peggiore su Windows con llama.cpp | Non riguarda Android: con LiteRT-LM nelle prove il difetto non c'è |
+
+## 6. Dopo questo piano
+
+Voce su Android, testo mostrato mentre viene scritto, modalità veloce con solo Nano (nessun download), schermo orizzontale e tablet.

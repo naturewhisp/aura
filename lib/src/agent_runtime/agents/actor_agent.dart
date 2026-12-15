@@ -96,7 +96,7 @@ class ActorAgent implements AuraAgent<ActorInput, String> {
       context.actorInferenceLogger.record(
         ActorInferenceLog(
           agentId: id,
-          modelId: context.modelId,
+          modelId: context.observedModelId ?? context.modelId,
           durationMs: stopwatch.elapsedMilliseconds,
           thinkingRequested: context.thinking ?? false,
           hasReasoningContent: false,
@@ -114,7 +114,7 @@ class ActorAgent implements AuraAgent<ActorInput, String> {
       context.actorInferenceLogger.record(
         ActorInferenceLog(
           agentId: id,
-          modelId: context.modelId,
+          modelId: context.observedModelId ?? context.modelId,
           durationMs: stopwatch.elapsedMilliseconds,
           thinkingRequested: context.thinking ?? false,
           hasReasoningContent: false,

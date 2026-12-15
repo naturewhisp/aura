@@ -18,6 +18,12 @@ class AgentRuntimeContext {
   /// L'identificatore del modello da utilizzare per l'inferenza.
   final String modelId;
 
+  /// Nome del modello effettivamente caricato, da riportare nei log.
+  ///
+  /// [modelId] serve a instradare la richiesta e può essere un alias o il nome
+  /// di un profilo. Se `null`, nei log compare [modelId].
+  final String? observedModelId;
+
   /// Flag opzionale per abilitare/disabilitare esplicitamente il ragionamento nativo (thinking).
   final bool? thinking;
 
@@ -37,6 +43,7 @@ class AgentRuntimeContext {
     required this.inferenceBridge,
     required this.outputValidator,
     required this.modelId,
+    this.observedModelId,
     this.thinking,
     this.conciseReasoning = false,
     this.inferenceTimeout,

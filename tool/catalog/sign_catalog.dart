@@ -116,6 +116,23 @@ Future<void> main(List<String> args) async {
           'verificationStatus': 'huggingface-api-resolved'
         },
         {
+          'logicalModelId': 'gemma-4-e4b-it-q6-k',
+          'applicationModelId': null,
+          'repository': 'lmstudio-community/gemma-4-E4B-it-GGUF',
+          'filename': 'gemma-4-E4B-it-Q6_K.gguf',
+          'revision': '99210a71094c6aa8559f764e0cadedd7d89de94d',
+          'downloadUrl':
+              'https://huggingface.co/lmstudio-community/gemma-4-E4B-it-GGUF/resolve/99210a71094c6aa8559f764e0cadedd7d89de94d/gemma-4-E4B-it-Q6_K.gguf',
+          'sizeBytes': 6217260864,
+          'sha256':
+              '17f0e51b02f755f85c5e5c865dd44f86306cccaa2acfa2ef4a90456acf526c54',
+          'quantization': 'Q6_K',
+          'role': 'lightweight-shared',
+          'intendedUsage': 'production-small-gpu',
+          'license': 'apache-2.0',
+          'verificationStatus': 'huggingface-api-resolved'
+        },
+        {
           'logicalModelId': 'qwen2.5-0.5b-instruct-download-test-q4_0',
           'applicationModelId': null,
           'repository': 'bartowski/Qwen2.5-0.5B-Instruct-GGUF',
@@ -199,33 +216,13 @@ Future<void> main(List<String> args) async {
     final isEvaluator = role == 'evaluator';
     final isTechTest = role == 'technical-test';
 
-    final displayName = isActor
-        ? 'Gemma 4 12B IT QAT (Q4_0)'
-        : isEvaluator
-            ? 'Ministral 3B Instruct 2512 (Q4_K_M)'
-            : 'Qwen 2.5 0.5B Instruct Download Test (Q4_0)';
-
-    final version = isActor
-        ? '4.0.0'
-        : isEvaluator
-            ? '3.0.0'
-            : '2.5.0';
-
-    final buildId = isActor
-        ? 'qat-q4_0-v1'
-        : isEvaluator
-            ? 'q4_k_m-v1'
-            : 'q4_0-test-v1';
-
-    final capabilities = isActor
-        ? const ['generate_character_response', 'instruction_following']
-        : isEvaluator
-            ? const [
-                'score_user_input',
-                'produce_json_delta',
-                'detect_injection_attempt'
-              ]
-            : const ['technical_download_test'];
+    // Dati editoriali dichiarati in catalog_sources.json: dedurli dal ruolo
+    // darebbe nome e versione sbagliati a ogni modello aggiunto.
+    final displayName = s['displayName'] as String;
+    final version = s['version'] as String;
+    final buildId = s['buildId'] as String;
+    final capabilities = (s['capabilities'] as List).cast<String>();
+    final sharedVramMiB = s['sharedVramMiB'] as int?;
 
     final catalogArtifact = CatalogArtifact(
       artifactId: logicalId,
@@ -252,6 +249,7 @@ Future<void> main(List<String> args) async {
         'defaultActor': isActor,
         'defaultEvaluator': isEvaluator,
         if (appModelId != null) 'applicationModelId': appModelId,
+        if (sharedVramMiB != null) 'sharedVramMiB': sharedVramMiB,
         'repository': repo,
         'revision': revision,
         'verificationStatus': verificationStatus,
@@ -274,7 +272,7 @@ Future<void> main(List<String> args) async {
     keyId: keyId,
     catalogId: 'aura-official-development',
     catalogVersion: '1.0.0',
-    catalogRevision: 1,
+    catalogRevision: sourcesJson['catalogRevision'] as int,
     issuedAt: issuedAtStr,
     expiresAt: expiresAtStr,
     manifest: manifest,

@@ -253,6 +253,29 @@ class ModelCatalog {
       supportsStructuredOutput: false,
       preferredBackend: "llama_cpp",
     ));
+    // Nessun agente consigliato: il router deve preferire il 12B e Ministral
+    // quando sono caricati. Su GPU piccole lo propone HardwareModelAdvisor.
+    catalog.registerEntry(const ModelCatalogEntry(
+      modelId: "gemma-4-e4b-it-q6-k",
+      name: "Gemma 4 E4B IT (Q6_K)",
+      source: "lmstudio-community",
+      format: "gguf",
+      platforms: ["windows", "linux", "macos"],
+      parameterClass: "e4b",
+      quantization: "q6_k",
+      minVramGb: 6,
+      recommendedAgents: [],
+      capabilities: [
+        "generate_character_response",
+        "instruction_following",
+        "score_user_input",
+        "produce_json_delta",
+        "detect_injection_attempt"
+      ],
+      supportsGrammar: true,
+      supportsStructuredOutput: true,
+      preferredBackend: "llama_cpp",
+    ));
     return catalog;
   }
 }

@@ -74,6 +74,7 @@ class AgentRuntimeContext {
   final InferenceBridge inferenceBridge;
   final OutputValidator outputValidator;
   final String modelId;
+  final String? observedModelId;
   final bool? thinking;
   final bool conciseReasoning;
   final Duration? inferenceTimeout;
@@ -83,6 +84,7 @@ class AgentRuntimeContext {
     required this.inferenceBridge,
     required this.outputValidator,
     required this.modelId,
+    this.observedModelId,
     this.thinking,
     this.conciseReasoning = false,
     this.inferenceTimeout,
@@ -91,6 +93,8 @@ class AgentRuntimeContext {
 ```
 
 > [!NOTE]
+> `modelId` instrada la richiesta e può essere un alias o il nome del profilo; `observedModelId` è il modello davvero caricato e compare nei log.
+>
 > `inferenceTimeout` (`Duration?`) controlla il timeout applicativo per la singola inferenza primaria dell'agente. Se `null`, nessun timeout aggiuntivo viene applicato oltre a quello di trasporto HTTP. Il timeout si applica tramite `Future.timeout`, che non garantisce la cancellazione della richiesta HTTP sottostante — si limita a completare il Future con un errore di timeout.
 
 ### 3.1 Input / Output del Valutatore
@@ -134,6 +138,7 @@ Gestisce il processo autonomo `llama-server.exe` senza dipendere da server terzi
 1. **Accelerazione Hardware CUDA / Vulkan**: `LlamaServerProcessSupervisor` e `LlamaServerDependencyService` antepongono al `PATH` del processo le `vendorDirectories` dichiarate dalla variante. La variante `win-x64-cuda` distribuisce in `vendor/` le librerie runtime CUDA 12.4 (`cudart64_12.dll`, `cublas64_12.dll`, `cublasLt64_12.dll`) acquisite dal pacchetto ufficiale llama.cpp `cudart-llama-bin-win-cuda-12.4-x64.zip`, fissato per SHA-256 nei `vendorAssets` di `tool/runtime/llama-runtime-lock.json`.
    *   **Isolamento dei Runtime Bundled:** per le varianti che dichiarano `vendorDirectories`, `DefaultLlamaRuntimeLaunchEnvironmentResolver` non aggiunge e rimuove dal `PATH` le librerie CUDA di LM Studio (`.lmstudio`) e del CUDA Toolkit: il bundle deve funzionare con le sole librerie che distribuisce. La discovery automatica resta solo per eseguibili esterni scelti dall'utente.
    *   **Modello Condiviso:** se Actor ed Evaluator puntano allo stesso file (`ManagedInferenceTopology.sharesModelFile`) il bootstrap avvia un solo `llama-server` con contesto sommato, `--parallel 2` e `--kv-unified` (senza, il contesto viene diviso tra gli slot). `HardwareModelAdvisor` lo consiglia solo quando due modelli non entrano nella VRAM totale: due modelli sono più veloci.
+   *   **Modello Leggero per GPU Piccole:** se nemmeno il 12B condiviso entra (schede da 6-8 GB), `HardwareModelAdvisor` consiglia Gemma 4 E4B **Q6_K** (`gemma-4-e4b-it-q6-k`) in entrambi i ruoli. Non proporlo dove il 12B entra: alla cieca il 12B è nettamente preferito. Non sostituirlo con il GGUF QAT Q4_0 di E4B: con llama.cpp b10256 scrive `<dialog>` al posto di `<dialogo>` e inventa parole. La VRAM è dichiarata dal catalogo (`sharedVramMiB`) perché non si ricava dalla dimensione del file.
    *   **Divieto di Prelievo dalla Macchina di Build:** `tool/build_llama_runtimes.ps1` non deve mai copiare DLL dal CUDA Toolkit o da LM Studio del PC di build (pacchetto non riproducibile, privo di GPU sui runner CI). In assenza delle librerie richieste la build fallisce (fail-closed).
 2. **Disattivazione del Reasoning a Livello Server**: I processi gestiti vengono avviati con i flag `--reasoning off` e `--chat-template-kwargs '{"enable_thinking": false}'` per azzerare le latenze CoT sui modelli ibridi.
 3. **Log di Diagnosi Fisici su Disco**: Ogni riga di STDOUT/STDERR prodotta dal backend viene registrata in tempo reale su file di log dedicati (`actor_llama_server.log` e `evaluator_llama_server.log`).

@@ -758,6 +758,7 @@ Deliverable e Componenti Implementati:
 
 1. **Dominio, Astrazioni Filesystem e Catalogo Statico:**
    - Catalogo statico di bootstrap `CatalogManifest.initialDefault()` con modelli di default `gemma-4-12b-it-qat-q4_0` (Actor) e Ministral (Evaluator) recanti lo stato `bootstrapDeclared`.
+   - Dal 2026-12-15 il catalogo include anche `gemma-4-e4b-it-q6-k` (Gemma 4 E4B Q6_K), modello unico per entrambi i ruoli. Non è un predefinito: `HardwareModelAdvisor` lo consiglia solo quando il 12B condiviso non entra nella GPU (misure in [HARDWARE_COMPATIBILITY_MATRIX.md](docs/phase6/HARDWARE_COMPATIBILITY_MATRIX.md) §12.2).
    - Astrazione di I/O platform-neutral `ProvisioningFileSystem` con implementazione concreta `LocalProvisioningFileSystem`.
    - Resolver di percorsi di sistema `ProvisioningPathResolver` con normalizzazione rigida e prevenzione di path traversal.
 

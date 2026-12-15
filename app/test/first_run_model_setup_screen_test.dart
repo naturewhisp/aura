@@ -467,4 +467,73 @@ void main() {
     expect(
         find.byKey(const Key('use_actor_model_for_evaluator')), findsNothing);
   });
+
+  Future<void> pumpCatalogStep(
+    WidgetTester tester, {
+    required FirstRunSetupStep step,
+    required int gpuTotalMiB,
+  }) async {
+    final fakeFirstRunFacade = FakeFirstRunModelSetupFacade()
+      ..currentState = FirstRunSetupState(
+        step: step,
+        runtimeDetectionResult: LlamaServerDetectionResult(
+          effectiveCandidate: r'C:\AURA\llama-server.exe',
+          acceleration: RuntimeAcceleration.cuda,
+          gpuMemoryTotalMiB: gpuTotalMiB,
+        ),
+      );
+    await tester.pumpWidget(
+      MaterialApp(
+        home: FirstRunModelSetupScreen(
+          firstRunFacade: fakeFirstRunFacade,
+          inferenceFacade: FakeLocalInferenceFacade(),
+          onComplete: () {},
+          disableBackgroundAnimation: true,
+        ),
+      ),
+    );
+    await tester.pump();
+    await tester.pump();
+    final catalogTab = find.text('CATALOGO');
+    await tester.ensureVisible(catalogTab);
+    await tester.pump(const Duration(milliseconds: 200));
+    await tester.tap(catalogTab);
+    await tester.pump(const Duration(milliseconds: 200));
+  }
+
+  /// Nome del modello nella riga che porta la stella RACCOMANDATO.
+  void expectOnlyRecommended(String displayName) {
+    final star = find.text('★ RACCOMANDATO');
+    expect(star, findsOneWidget);
+    final row = find.ancestor(of: star, matching: find.byType(Row)).first;
+    expect(find.descendant(of: row, matching: find.text(displayName)),
+        findsOneWidget);
+  }
+
+  testWidgets('GPU da 8 GB: consiglia E4B in entrambi i passi', (tester) async {
+    for (final step in [
+      FirstRunSetupStep.actorSelection,
+      FirstRunSetupStep.evaluatorSelection,
+    ]) {
+      await tester.pumpWidget(const SizedBox.shrink());
+      await pumpCatalogStep(tester, step: step, gpuTotalMiB: 8192);
+
+      expect(find.textContaining('UN SOLO MODELLO LEGGERO'), findsOneWidget);
+      expectOnlyRecommended('Gemma 4 E4B IT (Q6_K)');
+      expect(
+          find.byKey(const Key('use_actor_model_for_evaluator')),
+          step == FirstRunSetupStep.evaluatorSelection
+              ? findsOneWidget
+              : findsNothing);
+    }
+  });
+
+  testWidgets('GPU da 12 GB: E4B è in elenco ma resta consigliato il 12B',
+      (tester) async {
+    await pumpCatalogStep(tester,
+        step: FirstRunSetupStep.actorSelection, gpuTotalMiB: 12287);
+
+    expect(find.text('Gemma 4 E4B IT (Q6_K)'), findsOneWidget);
+    expectOnlyRecommended('Gemma 4 12B IT QAT (Q4_0)');
+  });
 }

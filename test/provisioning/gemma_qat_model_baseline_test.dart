@@ -130,6 +130,29 @@ void main() {
       }
     });
 
+    test('1b. Il modello leggero E4B Q6_K non sostituisce i predefiniti', () {
+      final manifest = CatalogManifest.initialDefault();
+      final artifact = manifest.findArtifact('gemma-4-e4b-it-q6-k');
+
+      expect(artifact, isNotNull);
+      expect(artifact!.fileName, equals('gemma-4-E4B-it-Q6_K.gguf'));
+      expect(artifact.sizeBytes, equals(6217260864));
+      expect(
+          artifact.sha256,
+          equals(
+              '17f0e51b02f755f85c5e5c865dd44f86306cccaa2acfa2ef4a90456acf526c54'));
+      expect(
+          artifact.downloadUri,
+          equals('https://huggingface.co/lmstudio-community/'
+              'gemma-4-E4B-it-GGUF/resolve/'
+              '99210a71094c6aa8559f764e0cadedd7d89de94d/'
+              'gemma-4-E4B-it-Q6_K.gguf'));
+      expect(artifact.sharedVramMiB, equals(4417));
+      expect(manifest.lightweightArtifact, same(artifact));
+      expect(artifact.metadata['isDefaultActor'], isNull);
+      expect(artifact.metadata['isDefaultEvaluator'], isNull);
+    });
+
     test(
         '2. Il default Actor nel ModelCatalog non dichiara capacità di reasoning o CoT',
         () {

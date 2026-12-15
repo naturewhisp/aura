@@ -189,12 +189,18 @@ class _FirstRunModelSetupScreenState extends State<FirstRunModelSetupScreen> {
         : (_selectedEvaluatorManagedId == matchingModel?.installationId ||
             _selectedEvaluatorManagedId == artifact.artifactId);
 
-    final isRecommended = (role == ModelActivationRole.actor &&
-            (artifact.metadata['isDefaultActor'] == true ||
-                artifact.artifactId == 'gemma-4-12b-it-qat-q4-0')) ||
-        (role == ModelActivationRole.evaluator &&
-            (artifact.metadata['isDefaultEvaluator'] == true ||
-                artifact.artifactId == 'ministral-3b-instruct'));
+    // Se la GPU è troppo piccola per il 12B, il consiglio passa al modello
+    // leggero per entrambi i ruoli: due stelle diverse si contraddirebbero.
+    final isLightweight = artifact.sharedVramMiB != null;
+    final isRecommended = _hardwareRecommendation()?.topology ==
+            RecommendedModelTopology.sharedLightweightModel
+        ? isLightweight
+        : (role == ModelActivationRole.actor &&
+                (artifact.metadata['isDefaultActor'] == true ||
+                    artifact.artifactId == 'gemma-4-12b-it-qat-q4-0')) ||
+            (role == ModelActivationRole.evaluator &&
+                (artifact.metadata['isDefaultEvaluator'] == true ||
+                    artifact.artifactId == 'ministral-3b-instruct'));
 
     final sizeGb =
         (artifact.sizeBytes / (1024 * 1024 * 1024)).toStringAsFixed(2);
@@ -289,9 +295,12 @@ class _FirstRunModelSetupScreenState extends State<FirstRunModelSetupScreen> {
           ),
           const SizedBox(height: 6),
           Text(
-            isRecommended
-                ? 'Modello consigliato per ${role == ModelActivationRole.actor ? "PANOPTICON (Actor)" : "Valutatore (Evaluator)"}.'
-                : 'Modello del catalogo ufficiale A.U.R.A.',
+            isLightweight
+                ? 'Modello leggero per GPU da 6-8 GB, da usare in entrambi i '
+                    'ruoli. Risposte meno curate del 12B.'
+                : isRecommended
+                    ? 'Modello consigliato per ${role == ModelActivationRole.actor ? "PANOPTICON (Actor)" : "Valutatore (Evaluator)"}.'
+                    : 'Modello del catalogo ufficiale A.U.R.A.',
             style: const TextStyle(color: Color(0xFF88CCA0), fontSize: 12),
           ),
           const SizedBox(height: 10),
@@ -535,7 +544,8 @@ class _FirstRunModelSetupScreenState extends State<FirstRunModelSetupScreen> {
   HardwareModelRecommendation? _hardwareRecommendation() {
     final detection = _state?.runtimeDetectionResult;
     if (detection == null) return null;
-    final artifacts = CatalogManifest.initialDefault().artifacts;
+    final manifest = CatalogManifest.initialDefault();
+    final artifacts = manifest.artifacts;
     CatalogArtifact? byRole(String role) {
       for (final a in artifacts) {
         if (a.metadata['role'] == role) return a;
@@ -551,6 +561,7 @@ class _FirstRunModelSetupScreenState extends State<FirstRunModelSetupScreen> {
       gpuTotalMiB: detection.gpuMemoryTotalMiB,
       actorModelBytes: actor.sizeBytes,
       evaluatorModelBytes: evaluator.sizeBytes,
+      lightweightModelVramMiB: manifest.lightweightArtifact?.sharedVramMiB,
     );
   }
 
@@ -558,7 +569,15 @@ class _FirstRunModelSetupScreenState extends State<FirstRunModelSetupScreen> {
     final recommendation = _hardwareRecommendation();
     if (recommendation == null) return const SizedBox.shrink();
     final shared =
-        recommendation.topology == RecommendedModelTopology.sharedActorModel;
+        recommendation.topology != RecommendedModelTopology.separateModels;
+    final title = switch (recommendation.topology) {
+      RecommendedModelTopology.separateModels =>
+        'CONSIGLIO HARDWARE: DUE MODELLI DISTINTI',
+      RecommendedModelTopology.sharedActorModel =>
+        'CONSIGLIO HARDWARE: UN SOLO MODELLO PER ENTRAMBI I RUOLI',
+      RecommendedModelTopology.sharedLightweightModel =>
+        'CONSIGLIO HARDWARE: UN SOLO MODELLO LEGGERO PER ENTRAMBI I RUOLI',
+    };
     final accent = shared ? const Color(0xFFFFB000) : const Color(0xFF00FF66);
     return Container(
       key: const Key('hardware_advice'),
@@ -573,9 +592,7 @@ class _FirstRunModelSetupScreenState extends State<FirstRunModelSetupScreen> {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Text(
-            shared
-                ? 'CONSIGLIO HARDWARE: UN SOLO MODELLO PER ENTRAMBI I RUOLI'
-                : 'CONSIGLIO HARDWARE: DUE MODELLI DISTINTI',
+            title,
             style: TextStyle(
               color: accent,
               fontWeight: FontWeight.bold,

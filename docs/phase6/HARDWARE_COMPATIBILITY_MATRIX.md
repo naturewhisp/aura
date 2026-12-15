@@ -485,6 +485,28 @@ una singola sessione per configurazione: valori indicativi, non certificazione.
 - La VRAM "libera" di `--list-devices` ignora le altre applicazioni (Windows ne sfratta la memoria): `HardwareModelAdvisor` usa la VRAM totale meno 1 GB.
 - Le soglie del consigliere per 8, 10 e 24 GB sono calcolate, **non misurate**.
 
+### 12.2 Modello leggero per GPU da 6-8 GB (2026-12-15)
+
+Stessa RTX 3060 e stesso runtime, argomenti del bootstrap dell'app. 24 turni Attore per configurazione
+(3 semi; uno solo per le righe con strati su CPU), tempi mediani. Categorie: messaggi classificati bene dal
+Valutatore su 80 di riferimento + 159 reali, con etichette date da sessioni Claude.
+
+| Configurazione | VRAM | Valutatore | Attore | Turno | JSON validi | Categorie |
+|---|---|---|---|---|---|---|
+| Gemma 4 12B + Ministral 3B | 10722 MiB | 0,85 s | 4,19 s | 5,1 s | 358/358 | 197/239 |
+| Gemma 4 12B condiviso | 8099 MiB | 3,99 s | 3,59 s | 7,3 s | 358/358 | 222/239 |
+| **Gemma 4 E4B Q6_K condiviso** | 4417 MiB | 1,75 s | 1,72 s | 3,4 s | 358/358 | 219/239 |
+| 12B condiviso, 40 strati su GPU (simula 8 GB) | 6829 MiB | 5,93 s | 5,65 s | 11,7 s | - | - |
+| 12B condiviso, 26 strati su GPU (simula 6 GB) | 4805 MiB | 10,54 s | 10,96 s | 21,5 s | - | - |
+
+- Lettura alla cieca di un utente, 24 turni: 12B migliore 18, E4B Q6_K 6; non accettabili 2 e 3.
+- E4B QAT Q4_0 **scartato**: tag `<dialog>` in 41 risposte su 72 e parole inventate; con Q6_K 0 su 72.
+- Partita completa nell'app di sviluppo (stessa RTX 3060, E4B in entrambi i ruoli, modalità Standard, giocata da
+  un agente): vittoria in 10 turni, un solo `llama-server`, nessun ripiego sul Valutatore a regole, 6,0 s mediani
+  per turno misurati dall'app. In 8 risposte su 9 l'Attore non ha scritto i tag `<dialogo>`: l'app ha accettato
+  il testo e a schermo non si vede nulla.
+- Schede reali da 4, 6 e 8 GB, Vulkan e macOS: `NOT_RUN`. A 4 GB il consigliere avvisa che la VRAM non basta.
+
 ---
 
 ## 13. Modelli
@@ -725,5 +747,6 @@ La sezione Android deve includere almeno:
 | 2026-11-24 | `b1dccbc` | Misure RTX 3060 per due modelli e modello condiviso (§12.1) |
 | 2026-11-26 | decisione | Playtest macOS rinviato a tempo indeterminato: nessun hardware Apple Silicon disponibile, progetto sperimentale non commerciale |
 | 2026-12-10 | decisione | Gate 6.10 chiuso su dichiarazione dell'utente; asset macOS sperimentale incluso anche nelle release ufficiali |
+| 2026-12-15 | `feat/e4b-schede-piccole` | Misure di Gemma 4 E4B Q6_K come modello unico per GPU da 6-8 GB (§12.2) |
 
 Le revisioni future devono aggiungere righe senza cancellare risultati storici, salvo correzione documentata.

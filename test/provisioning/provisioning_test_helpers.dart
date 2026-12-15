@@ -8,6 +8,13 @@ final class MemoryProvisioningFileSystem implements ProvisioningFileSystem {
   final Map<String, List<int>> byteFiles = {};
   final Set<String> directories = {};
 
+  /// Numero di `appendBytes` per percorso: sul disco reale ognuna apre e chiude
+  /// il file.
+  final Map<String, int> appendCalls = {};
+
+  /// Se impostata, [openRead] emette chunk di questa dimensione come `dart:io`.
+  int? readChunkSize;
+
   String _norm(String path) => path.replaceAll('/', r'\');
 
   @override
@@ -130,7 +137,13 @@ final class MemoryProvisioningFileSystem implements ProvisioningFileSystem {
   Stream<List<int>> openRead(String path) {
     final p = _norm(path);
     if (byteFiles.containsKey(p)) {
-      return Stream.value(List<int>.from(byteFiles[p]!));
+      final bytes = List<int>.from(byteFiles[p]!);
+      final size = readChunkSize;
+      if (size == null) return Stream.value(bytes);
+      return Stream.fromIterable([
+        for (var i = 0; i < bytes.length; i += size)
+          bytes.sublist(i, i + size < bytes.length ? i + size : bytes.length),
+      ]);
     }
     if (files.containsKey(p)) {
       return Stream.value(utf8.encode(files[p]!));
@@ -243,6 +256,7 @@ final class MemoryProvisioningFileSystem implements ProvisioningFileSystem {
   @override
   Future<void> appendBytes(String path, List<int> bytes) async {
     final p = _norm(path);
+    appendCalls[p] = (appendCalls[p] ?? 0) + 1;
     if (byteFiles.containsKey(p)) {
       byteFiles[p]!.addAll(bytes);
     } else if (files.containsKey(p)) {

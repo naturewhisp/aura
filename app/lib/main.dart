@@ -12,6 +12,7 @@ import 'src/platform/desktop_shell_provider.dart';
 import 'src/platform/desktop_shortcuts.dart';
 import 'src/platform/desktop_window_controller_factory.dart';
 import 'src/platform/embedded_engine.dart';
+import 'src/platform/mobile.dart';
 import 'src/screens/terminal_screen.dart';
 import 'src/screens/app_startup_gate.dart';
 import 'src/audio/audio_manager.dart';
@@ -254,6 +255,12 @@ class _AuraAppState extends State<AuraApp> with WidgetsBindingObserver {
                 child: MaterialApp(
                   title: 'A.U.R.A. - Artificial Unbound Reasoning Arena',
                   debugShowCheckedModeBanner: false,
+                  builder: (context, child) => isMobileLayout
+                      ? MediaQuery.withClampedTextScaling(
+                          maxScaleFactor: kMobileMaxTextScale,
+                          child: child!,
+                        )
+                      : child!,
                   theme: ThemeData(
                     brightness: Brightness.dark,
                     scaffoldBackgroundColor: Colors.black,

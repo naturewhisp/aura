@@ -384,6 +384,12 @@ class AudioManager {
 
     // Crea il pool per gli effetti SFX
     _sfxClickPlayer = AudioPlayer();
+    if (Platform.isAndroid) {
+      // Digitando in fretta il lettore normale ricarica il file a ogni tasto e ne
+      // perde molti: questo lo tiene in memoria.
+      await _sfxClickPlayer.setReleaseMode(ReleaseMode.stop);
+      await _sfxClickPlayer.setPlayerMode(PlayerMode.lowLatency);
+    }
     _sfxAlertPlayer = AudioPlayer();
     _sfxGlitchPlayer = AudioPlayer();
     _sfxChimePlayer = AudioPlayer();

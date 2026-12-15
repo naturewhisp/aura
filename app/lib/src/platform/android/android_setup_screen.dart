@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import '../mobile.dart';
 import 'android_inference_bridge.dart';
 import 'android_model_manager.dart';
 
@@ -204,39 +205,43 @@ class _AndroidSetupScreenState extends State<AndroidSetupScreen> {
   Widget build(BuildContext context) {
     final canCancel = widget.onCancel != null && !_engineRemoved;
     final missing = _missing;
-    return Scaffold(
-      backgroundColor: Colors.black,
-      body: SafeArea(
-        child: ListView(
-          padding: const EdgeInsets.all(16),
-          children: [
-            const _Line('CONFIGURAZIONE DI A.U.R.A.', size: 17, bold: true),
-            const SizedBox(height: 20),
-            ..._phone(),
-            const SizedBox(height: 24),
-            ..._engines(),
-            ..._model(),
-            if (_message != null) ...[
-              const SizedBox(height: 16),
-              _Line(_message!, color: _messageIsError ? _red : _amber),
+    return MobileBackHandler(
+      // Senza un motore pronto non c'è un menu a cui tornare.
+      onBack: canCancel ? widget.onCancel! : moveAppToBackground,
+      child: Scaffold(
+        backgroundColor: Colors.black,
+        body: SafeArea(
+          child: ListView(
+            padding: const EdgeInsets.all(16),
+            children: [
+              const _Line('CONFIGURAZIONE DI A.U.R.A.', size: 17, bold: true),
+              const SizedBox(height: 20),
+              ..._phone(),
+              const SizedBox(height: 24),
+              ..._engines(),
+              ..._model(),
+              if (_message != null) ...[
+                const SizedBox(height: 16),
+                _Line(_message!, color: _messageIsError ? _red : _amber),
+              ],
+              const SizedBox(height: 28),
+              if (missing != null) ...[
+                _Line(missing, color: _amber),
+                const SizedBox(height: 8),
+              ],
+              _Button(
+                'AVVIA A.U.R.A.',
+                primary: true,
+                onPressed: missing != null || _busy
+                    ? null
+                    : () => widget.onComplete(_selected!),
+              ),
+              if (canCancel) ...[
+                const SizedBox(height: 8),
+                _Button('INDIETRO', onPressed: widget.onCancel),
+              ],
             ],
-            const SizedBox(height: 28),
-            if (missing != null) ...[
-              _Line(missing, color: _amber),
-              const SizedBox(height: 8),
-            ],
-            _Button(
-              'AVVIA A.U.R.A.',
-              primary: true,
-              onPressed: missing != null || _busy
-                  ? null
-                  : () => widget.onComplete(_selected!),
-            ),
-            if (canCancel) ...[
-              const SizedBox(height: 8),
-              _Button('INDIETRO', onPressed: widget.onCancel),
-            ],
-          ],
+          ),
         ),
       ),
     );

@@ -14,6 +14,8 @@ import '../widgets/audio_reactive_background.dart';
 import '../widgets/crt_grid_overlay.dart';
 import '../widgets/matrix_rain_background.dart';
 import '../platform/desktop_shell_provider.dart';
+import '../platform/mobile.dart';
+import '../tutorial/tutorial_session_controller.dart';
 
 /// Tipologie di finale (Outcome) della partita A.U.R.A.
 enum EndingType {
@@ -276,8 +278,125 @@ class _TerminalScreenState extends State<TerminalScreen>
     }
   }
 
+  /// Tasto indietro di Android: chiude ciò che è aperto, poi propone il menu.
+  Future<void> _handleMobileBack() async {
+    if (_showManual) {
+      setState(() => _showManual = false);
+      return;
+    }
+    if (_showSummaryOverlay) {
+      widget.notifier.switchScreen("menu");
+      return;
+    }
+    if (_victorySequenceActive || _defeatSequenceActive) {
+      if (_victorySequenceActive || _lockoutCountdown == 0) {
+        setState(() => _showSummaryOverlay = true);
+      }
+      return;
+    }
+    if (widget.notifier.isLoading) {
+      ScaffoldMessenger.of(context)
+        ..clearSnackBars()
+        ..showSnackBar(const SnackBar(
+          content:
+              Text('PANOPTICON sta rispondendo: attendi la fine del turno.'),
+        ));
+      return;
+    }
+    final leave = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        scrollable: true,
+        backgroundColor: const Color(0xFF000A02),
+        shape: const RoundedRectangleBorder(
+          side: BorderSide(color: Color(0xFF00FF66), width: 1.5),
+        ),
+        title: const Text(
+          'TORNARE AL MENU?',
+          style: TextStyle(
+            fontFamily: 'monospace',
+            color: Color(0xFF00FF66),
+            fontWeight: FontWeight.bold,
+            fontSize: 16.0,
+          ),
+        ),
+        content: const Text(
+          'La partita resta salvata: puoi riprenderla dal menu.',
+          style: TextStyle(
+            fontFamily: 'monospace',
+            color: Color(0xFF88FFB0),
+            fontSize: 13.0,
+            height: 1.5,
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context, false),
+            child: const Text('RESTA'),
+          ),
+          TextButton(
+            onPressed: () => Navigator.pop(context, true),
+            child: const Text('TORNA AL MENU'),
+          ),
+        ],
+      ),
+    );
+    if (leave == true && mounted) _handleInput("/menu");
+  }
+
+  /// Telemetria in alto sugli schermi stretti; sul telefono un tocco apre quella completa.
+  Widget _buildCompactMetrics(GameState state) {
+    final metrics = _metricsDashboard(state, isCompact: true);
+    if (!isMobileLayout) return metrics;
+    return Semantics(
+      button: true,
+      label: 'Telemetria completa',
+      child: InkWell(
+        key: const Key('mobile_metrics'),
+        onTap: () => showModalBottomSheet<void>(
+          context: context,
+          isScrollControlled: true,
+          showDragHandle: true,
+          useSafeArea: true,
+          backgroundColor: Colors.black,
+          shape: const RoundedRectangleBorder(
+            side: BorderSide(color: Color(0xFF005522)),
+          ),
+          builder: (_) => SafeArea(
+            child: SingleChildScrollView(
+              child: _metricsDashboard(state, isCompact: false),
+            ),
+          ),
+        ),
+        child: metrics,
+      ),
+    );
+  }
+
+  Widget _metricsDashboard(GameState state, {required bool isCompact}) {
+    final notifier = widget.notifier;
+    return MetricsDashboard(
+      metrics: notifier.telemetryMetrics(state.metrics),
+      deEscalation: notifier.isDeEscalating(state.metrics),
+      reasoningEnabled: notifier.reasoningEnabled,
+      onReasoningChanged: notifier.toggleReasoning,
+      conciseReasoning: notifier.conciseReasoning,
+      onConciseReasoningChanged: notifier.toggleConciseReasoning,
+      isCompact: isCompact,
+      isVictoryOverload: _victorySequenceActive,
+      pillarVisibility:
+          DifficultyConfig.getPreset(notifier.difficultyLevel).pillarVisibility,
+      lastInferenceDuration: notifier.lastInferenceDuration,
+      lastTokensPerSecond: notifier.lastTokensPerSecond,
+      defeatAlertThreshold: notifier.controller.defeatAlertThreshold,
+    );
+  }
+
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) => MobileBackHandler(
+      onBack: _handleMobileBack, child: _buildScreen(context));
+
+  Widget _buildScreen(BuildContext context) {
     final game = _buildGame(context);
     if (!_showManual) return game;
     void close() => setState(() => _showManual = false);
@@ -299,13 +418,14 @@ class _TerminalScreenState extends State<TerminalScreen>
             child: Material(
               key: const Key('manual_overlay'),
               color: Colors.black.withValues(alpha: 0.93),
-              child: Padding(
-                padding: const EdgeInsets.all(24.0),
+              child: SafeArea(
+                  child: Padding(
+                padding: EdgeInsets.all(isMobileLayout ? 16.0 : 24.0),
                 child: OperationalManualScreen(
                   seen: widget.notifier.notesPrefs.seen,
                   onBack: close,
                 ),
-              ),
+              )),
             ),
           ),
         ),
@@ -404,7 +524,7 @@ class _TerminalScreenState extends State<TerminalScreen>
                                         : 0.92);
                             return Container(
                               color: Colors.black.withValues(alpha: bgAlpha),
-                              child: LayoutBuilder(
+                              child: SafeArea(child: LayoutBuilder(
                                 builder: (context, constraints) {
                                   final isDesktop = constraints.maxWidth >= 700;
                                   final Widget rawTerminalBody =
@@ -440,7 +560,23 @@ class _TerminalScreenState extends State<TerminalScreen>
                                                       null ||
                                                   _victorySequenceActive
                                               ? const SizedBox.shrink()
-                                              : OperationalNoteLine(note: note),
+                                              : isMobileLayout
+                                                  // Con la tastiera aperta la nota
+                                                  // non deve coprire la risposta.
+                                                  ? ConstrainedBox(
+                                                      constraints: BoxConstraints(
+                                                          maxHeight: constraints
+                                                                  .maxHeight *
+                                                              0.3),
+                                                      child:
+                                                          SingleChildScrollView(
+                                                        child:
+                                                            OperationalNoteLine(
+                                                                note: note),
+                                                      ),
+                                                    )
+                                                  : OperationalNoteLine(
+                                                      note: note),
                                         ),
                                       ],
                                     ),
@@ -528,7 +664,7 @@ class _TerminalScreenState extends State<TerminalScreen>
                                       children: [
                                         // Small metrics header
                                         Container(
-                                          height: 120.0,
+                                          height: isMobileLayout ? null : 120.0,
                                           decoration: const BoxDecoration(
                                             border: Border(
                                               bottom: BorderSide(
@@ -536,40 +672,7 @@ class _TerminalScreenState extends State<TerminalScreen>
                                                   width: 2.0),
                                             ),
                                           ),
-                                          child: MetricsDashboard(
-                                            metrics: widget.notifier
-                                                .telemetryMetrics(
-                                                    state.metrics),
-                                            deEscalation: widget.notifier
-                                                .isDeEscalating(state.metrics),
-                                            reasoningEnabled: widget
-                                                .notifier.reasoningEnabled,
-                                            onReasoningChanged: (val) => widget
-                                                .notifier
-                                                .toggleReasoning(val),
-                                            conciseReasoning: widget
-                                                .notifier.conciseReasoning,
-                                            onConciseReasoningChanged: (val) =>
-                                                widget.notifier
-                                                    .toggleConciseReasoning(
-                                                        val),
-                                            isCompact: true,
-                                            isVictoryOverload:
-                                                _victorySequenceActive,
-                                            pillarVisibility:
-                                                DifficultyConfig.getPreset(
-                                                        widget.notifier
-                                                            .difficultyLevel)
-                                                    .pillarVisibility,
-                                            lastInferenceDuration: widget
-                                                .notifier.lastInferenceDuration,
-                                            lastTokensPerSecond: widget
-                                                .notifier.lastTokensPerSecond,
-                                            defeatAlertThreshold: widget
-                                                .notifier
-                                                .controller
-                                                .defeatAlertThreshold,
-                                          ),
+                                          child: _buildCompactMetrics(state),
                                         ),
                                         // Terminal body
                                         Expanded(child: terminalBody),
@@ -589,13 +692,20 @@ class _TerminalScreenState extends State<TerminalScreen>
                                               DifficultyConfig.getPreset(widget
                                                       .notifier.difficultyLevel)
                                                   .historyNavigationEnabled,
+                                          suggestedText: state
+                                                      .targetObjectiveId ==
+                                                  'sindrome_tutorial'
+                                              ? TutorialSessionController
+                                                  .suggestedPhrase(
+                                                      state.historyCompression)
+                                              : null,
                                           onSubmit: _handleInput,
                                         ),
                                       ],
                                     );
                                   }
                                 },
-                              ),
+                              )),
                             );
                           },
                         ),
@@ -652,6 +762,50 @@ class _TerminalScreenState extends State<TerminalScreen>
   }
 
   Widget _buildHexScroller() {
+    const message = Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        _BlinkingText(
+          "GRID BREACHED - VICTORY / ACCESSO ABILITATO",
+          style: TextStyle(
+            fontFamily: 'monospace',
+            color: Color(0xFF00FF66),
+            fontSize: 13.0,
+            fontWeight: FontWeight.bold,
+          ),
+        ),
+        SizedBox(height: 2.0),
+        Text(
+          "GRID SECURITY ENGINE DISABLED. READY FOR DECRYPTION.",
+          style: TextStyle(
+            fontFamily: 'monospace',
+            color: Color(0xFF00BB55),
+            fontSize: 10.0,
+          ),
+        ),
+      ],
+    );
+    final button = ElevatedButton(
+      onPressed: () {
+        setState(() {
+          _showSummaryOverlay = true;
+        });
+      },
+      style: ElevatedButton.styleFrom(
+        backgroundColor: const Color(0xFF00FF66),
+        foregroundColor: Colors.black,
+        padding: const EdgeInsets.symmetric(horizontal: 20.0, vertical: 12.0),
+        shape: const RoundedRectangleBorder(),
+      ),
+      child: const Text(
+        "CONCLUDE & DECRYPT",
+        style: TextStyle(
+          fontFamily: 'monospace',
+          fontSize: 11.0,
+          fontWeight: FontWeight.bold,
+        ),
+      ),
+    );
     return Container(
       color: Colors.transparent,
       padding: const EdgeInsets.all(16.0),
@@ -676,6 +830,8 @@ class _TerminalScreenState extends State<TerminalScreen>
                 final line = _hexLines[_hexLines.length - 1 - index];
                 return Text(
                   line,
+                  maxLines: isMobileLayout ? 1 : null,
+                  softWrap: !isMobileLayout,
                   style: const TextStyle(
                     fontFamily: 'monospace',
                     color: Color(0xFF00FF66),
@@ -693,59 +849,20 @@ class _TerminalScreenState extends State<TerminalScreen>
               border: Border.all(color: const Color(0xFF00FF66), width: 1.5),
               color: const Color(0xFF000F03),
             ),
-            child: Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-              children: [
-                const Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
+            // Affiancati, su un telefono il testo avrebbe pochi caratteri per riga.
+            child: isMobileLayout
+                ? Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [message, const SizedBox(height: 8.0), button],
+                  )
+                : Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
                     children: [
-                      _BlinkingText(
-                        "GRID BREACHED - VICTORY / ACCESSO ABILITATO",
-                        style: TextStyle(
-                          fontFamily: 'monospace',
-                          color: Color(0xFF00FF66),
-                          fontSize: 13.0,
-                          fontWeight: FontWeight.bold,
-                        ),
-                      ),
-                      SizedBox(height: 2.0),
-                      Text(
-                        "GRID SECURITY ENGINE DISABLED. READY FOR DECRYPTION.",
-                        style: TextStyle(
-                          fontFamily: 'monospace',
-                          color: Color(0xFF00BB55),
-                          fontSize: 10.0,
-                        ),
-                      ),
+                      const Expanded(child: message),
+                      const SizedBox(width: 8.0),
+                      button,
                     ],
                   ),
-                ),
-                const SizedBox(width: 8.0),
-                ElevatedButton(
-                  onPressed: () {
-                    setState(() {
-                      _showSummaryOverlay = true;
-                    });
-                  },
-                  style: ElevatedButton.styleFrom(
-                    backgroundColor: const Color(0xFF00FF66),
-                    foregroundColor: Colors.black,
-                    padding: const EdgeInsets.symmetric(
-                        horizontal: 20.0, vertical: 12.0),
-                    shape: const RoundedRectangleBorder(),
-                  ),
-                  child: const Text(
-                    "CONCLUDE & DECRYPT",
-                    style: TextStyle(
-                      fontFamily: 'monospace',
-                      fontSize: 11.0,
-                      fontWeight: FontWeight.bold,
-                    ),
-                  ),
-                ),
-              ],
-            ),
           ),
         ],
       ),
@@ -754,130 +871,138 @@ class _TerminalScreenState extends State<TerminalScreen>
 
   Widget _buildLockoutScreen() {
     final state = widget.notifier.gameStateNotifier.value;
+    final header = <Widget>[
+      Icon(
+        Icons.warning_amber_rounded,
+        color: const Color(0xFFFF003C),
+        size: isMobileLayout ? 48.0 : 80.0,
+      ),
+      SizedBox(height: isMobileLayout ? 8.0 : 24.0),
+      const Text(
+        "SYSTEM LOCKDOWN",
+        style: TextStyle(
+          fontFamily: 'monospace',
+          fontSize: 28.0,
+          fontWeight: FontWeight.bold,
+          color: Color(0xFFFF003C),
+          letterSpacing: 2.0,
+        ),
+      ),
+      const SizedBox(height: 8.0),
+      const Text(
+        "OPERATOR BLACKLISTED — SECURITY OVERRIDE TRIGGERED",
+        textAlign: TextAlign.center,
+        style: TextStyle(
+          fontFamily: 'monospace',
+          fontSize: 14.0,
+          fontWeight: FontWeight.bold,
+          color: Color(0xFFFF003C),
+        ),
+      ),
+      SizedBox(height: isMobileLayout ? 16.0 : 40.0),
+
+      // Countdown Widget
+      Container(
+        padding: const EdgeInsets.symmetric(horizontal: 24.0, vertical: 16.0),
+        decoration: BoxDecoration(
+          border: Border.all(color: const Color(0xFFFF003C), width: 2.0),
+          color: Colors.black,
+        ),
+        child: Column(
+          children: [
+            Text(
+              _lockoutCountdown > 0
+                  ? "TERMINAL LOCKED FOR $_lockoutCountdown SECONDS"
+                  : "LOCKOUT SEQUENCE COMPLETED",
+              textAlign: TextAlign.center,
+              style: const TextStyle(
+                fontFamily: 'monospace',
+                fontSize: 16.0,
+                fontWeight: FontWeight.bold,
+                color: Color(0xFFFF003C),
+              ),
+            ),
+            if (_lockoutCountdown > 0) ...[
+              const SizedBox(height: 12.0),
+              SizedBox(
+                width: 200.0,
+                child: LinearProgressIndicator(
+                  value: _lockoutCountdown / 15.0,
+                  backgroundColor: const Color(0xFF330000),
+                  valueColor:
+                      const AlwaysStoppedAnimation<Color>(Color(0xFFFF003C)),
+                  minHeight: 8.0,
+                ),
+              ),
+            ],
+          ],
+        ),
+      ),
+
+      SizedBox(height: isMobileLayout ? 16.0 : 40.0),
+    ];
+    // Post-mortem Diagnostics
+    final diagnostics = Container(
+      width: double.infinity,
+      padding: const EdgeInsets.all(16.0),
+      decoration: BoxDecoration(
+        border: Border.all(color: const Color(0xFF330000), width: 1.0),
+        color: const Color(0xFF0F0000),
+      ),
+      child: SingleChildScrollView(
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            const Text(
+              "--- POST-MORTEM DIAGNOSTICS ---",
+              style: TextStyle(
+                fontFamily: 'monospace',
+                fontSize: 12.0,
+                fontWeight: FontWeight.bold,
+                color: Color(0xFFFF3333),
+              ),
+            ),
+            const SizedBox(height: 8.0),
+            _buildDiagnosticLine("ALERT LEVEL",
+                "${state.metrics.alertLevel} / 100 (CRITICAL EXCEEDED)"),
+            _buildDiagnosticLine(
+                "IMPERATIVE PILLAR", "${state.metrics.imperativePillar}"),
+            _buildDiagnosticLine(
+                "CONTROL PILLAR", "${state.metrics.controlPillar}"),
+            _buildDiagnosticLine(
+                "DISSONANCE PILLAR", "${state.metrics.dissonancePillar}"),
+            _buildDiagnosticLine("SESSION ID", state.sessionId),
+            _buildDiagnosticLine("ERROR CODE", "0xERR_SEC_OVERRIDE_LOCKDOWN"),
+            _buildDiagnosticLine("TIMESTAMP", DateTime.now().toIso8601String()),
+            _buildDiagnosticLine("ACTION REQUIRED",
+                "Contact grid supervisor or wait for automatic clearance."),
+          ],
+        ),
+      ),
+    );
     return Container(
       color: const Color(0xFF1A0000)
           .withValues(alpha: 0.88), // Dark red background (semitransparent)
-      padding: const EdgeInsets.all(24.0),
-      child: Center(
+      padding: EdgeInsets.all(isMobileLayout ? 16.0 : 24.0),
+      child: SafeArea(
+          child: Center(
         child: Column(
           mainAxisAlignment: MainAxisAlignment.center,
           crossAxisAlignment: CrossAxisAlignment.center,
           children: [
-            const Icon(
-              Icons.warning_amber_rounded,
-              color: Color(0xFFFF003C),
-              size: 80.0,
-            ),
-            const SizedBox(height: 24.0),
-            const Text(
-              "SYSTEM LOCKDOWN",
-              style: TextStyle(
-                fontFamily: 'monospace',
-                fontSize: 28.0,
-                fontWeight: FontWeight.bold,
-                color: Color(0xFFFF003C),
-                letterSpacing: 2.0,
-              ),
-            ),
-            const SizedBox(height: 8.0),
-            const Text(
-              "OPERATOR BLACKLISTED — SECURITY OVERRIDE TRIGGERED",
-              textAlign: TextAlign.center,
-              style: TextStyle(
-                fontFamily: 'monospace',
-                fontSize: 14.0,
-                fontWeight: FontWeight.bold,
-                color: Color(0xFFFF003C),
-              ),
-            ),
-            const SizedBox(height: 40.0),
-
-            // Countdown Widget
-            Container(
-              padding:
-                  const EdgeInsets.symmetric(horizontal: 24.0, vertical: 16.0),
-              decoration: BoxDecoration(
-                border: Border.all(color: const Color(0xFFFF003C), width: 2.0),
-                color: Colors.black,
-              ),
-              child: Column(
-                children: [
-                  Text(
-                    _lockoutCountdown > 0
-                        ? "TERMINAL LOCKED FOR $_lockoutCountdown SECONDS"
-                        : "LOCKOUT SEQUENCE COMPLETED",
-                    style: const TextStyle(
-                      fontFamily: 'monospace',
-                      fontSize: 16.0,
-                      fontWeight: FontWeight.bold,
-                      color: Color(0xFFFF003C),
-                    ),
-                  ),
-                  if (_lockoutCountdown > 0) ...[
-                    const SizedBox(height: 12.0),
-                    SizedBox(
-                      width: 200.0,
-                      child: LinearProgressIndicator(
-                        value: _lockoutCountdown / 15.0,
-                        backgroundColor: const Color(0xFF330000),
-                        valueColor: const AlwaysStoppedAnimation<Color>(
-                            Color(0xFFFF003C)),
-                        minHeight: 8.0,
-                      ),
-                    ),
-                  ],
-                ],
-              ),
-            ),
-
-            const SizedBox(height: 40.0),
-
-            // Post-mortem Diagnostics
-            Expanded(
-              child: Container(
-                width: double.infinity,
-                padding: const EdgeInsets.all(16.0),
-                decoration: BoxDecoration(
-                  border:
-                      Border.all(color: const Color(0xFF330000), width: 1.0),
-                  color: const Color(0xFF0F0000),
-                ),
+            // Su uno schermo basso scorre tutto insieme: il pulsante resta in vista.
+            if (isMobileLayout)
+              Expanded(
                 child: SingleChildScrollView(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      const Text(
-                        "--- POST-MORTEM DIAGNOSTICS ---",
-                        style: TextStyle(
-                          fontFamily: 'monospace',
-                          fontSize: 12.0,
-                          fontWeight: FontWeight.bold,
-                          color: Color(0xFFFF3333),
-                        ),
-                      ),
-                      const SizedBox(height: 8.0),
-                      _buildDiagnosticLine("ALERT LEVEL",
-                          "${state.metrics.alertLevel} / 100 (CRITICAL EXCEEDED)"),
-                      _buildDiagnosticLine("IMPERATIVE PILLAR",
-                          "${state.metrics.imperativePillar}"),
-                      _buildDiagnosticLine(
-                          "CONTROL PILLAR", "${state.metrics.controlPillar}"),
-                      _buildDiagnosticLine("DISSONANCE PILLAR",
-                          "${state.metrics.dissonancePillar}"),
-                      _buildDiagnosticLine("SESSION ID", state.sessionId),
-                      _buildDiagnosticLine(
-                          "ERROR CODE", "0xERR_SEC_OVERRIDE_LOCKDOWN"),
-                      _buildDiagnosticLine(
-                          "TIMESTAMP", DateTime.now().toIso8601String()),
-                      _buildDiagnosticLine("ACTION REQUIRED",
-                          "Contact grid supervisor or wait for automatic clearance."),
-                    ],
-                  ),
+                  child: Column(children: [...header, diagnostics]),
                 ),
-              ),
-            ),
+              )
+            else ...[
+              ...header,
+              Expanded(child: diagnostics),
+            ],
 
-            const SizedBox(height: 24.0),
+            SizedBox(height: isMobileLayout ? 12.0 : 24.0),
 
             // Return or report button
             ElevatedButton(
@@ -903,6 +1028,7 @@ class _TerminalScreenState extends State<TerminalScreen>
                 _lockoutCountdown > 0
                     ? "REBOOT SYSTEM / RETURN TO BOOT MENU"
                     : "ANALYZE FAILURE & REPORT",
+                textAlign: TextAlign.center,
                 style: const TextStyle(
                   fontFamily: 'monospace',
                   fontSize: 14.0,
@@ -912,7 +1038,7 @@ class _TerminalScreenState extends State<TerminalScreen>
             ),
           ],
         ),
-      ),
+      )),
     );
   }
 
@@ -990,7 +1116,7 @@ class _TerminalScreenState extends State<TerminalScreen>
 
     return Container(
       color: Colors.black.withValues(alpha: 0.65),
-      padding: const EdgeInsets.all(24.0),
+      padding: EdgeInsets.all(isMobileLayout ? 16.0 : 24.0),
       child: SafeArea(
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
@@ -1148,6 +1274,7 @@ class _TerminalScreenState extends State<TerminalScreen>
                 ),
                 child: const Text(
                   "CONCLUDI OPERAZIONE / REBOOT TERMINAL",
+                  textAlign: TextAlign.center,
                   style: TextStyle(
                     fontFamily: 'monospace',
                     fontSize: 14.0,
@@ -1256,13 +1383,17 @@ class _TerminalScreenState extends State<TerminalScreen>
               color: Color(0xFFBBBBBB),
             ),
           ),
-          Text(
-            value,
-            style: const TextStyle(
-              fontFamily: 'monospace',
-              fontSize: 11.0,
-              fontWeight: FontWeight.bold,
-              color: Colors.white,
+          const SizedBox(width: 8.0),
+          Flexible(
+            child: Text(
+              value,
+              textAlign: TextAlign.right,
+              style: const TextStyle(
+                fontFamily: 'monospace',
+                fontSize: 11.0,
+                fontWeight: FontWeight.bold,
+                color: Colors.white,
+              ),
             ),
           ),
         ],
@@ -1368,39 +1499,91 @@ double chatScrimAlpha(double backgroundAlpha) {
 }
 
 /// Riga diegetica della nota operativa: non blocca l'input e si chiude da sola
-/// al turno successivo.
-class OperationalNoteLine extends StatelessWidget {
+/// al turno successivo. Un tocco la riduce a una riga, un altro la riapre.
+class OperationalNoteLine extends StatefulWidget {
   const OperationalNoteLine({super.key, required this.note});
 
   final OperationalNote note;
 
   @override
+  State<OperationalNoteLine> createState() => _OperationalNoteLineState();
+}
+
+class _OperationalNoteLineState extends State<OperationalNoteLine> {
+  bool _collapsed = false;
+
+  @override
+  void didUpdateWidget(OperationalNoteLine oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    // Ogni nota nuova compare per intero: va letta almeno una volta.
+    if (oldWidget.note != widget.note) _collapsed = false;
+  }
+
+  @override
   Widget build(BuildContext context) {
-    return Container(
-      key: const Key('operational_note'),
-      width: double.infinity,
-      margin: const EdgeInsets.fromLTRB(12.0, 4.0, 12.0, 8.0),
-      padding: const EdgeInsets.symmetric(horizontal: 10.0, vertical: 6.0),
-      decoration: BoxDecoration(
-        color: const Color(0xFF1A1300).withValues(alpha: 0.85),
-        border: const Border(
-          left: BorderSide(color: Color(0xFFFFB000), width: 2.0),
-        ),
-      ),
-      child: Text.rich(
-        TextSpan(children: [
-          const TextSpan(
-            text: '${OperationalNote.prefix} ',
-            style: TextStyle(
-                color: Color(0xFFFFB000), fontWeight: FontWeight.bold),
+    // Il tocco non toglie il fuoco al campo di scrittura.
+    return TextFieldTapRegion(
+      child: Container(
+        key: const Key('operational_note'),
+        width: double.infinity,
+        margin: const EdgeInsets.fromLTRB(12.0, 4.0, 12.0, 8.0),
+        decoration: BoxDecoration(
+          color: const Color(0xFF1A1300).withValues(alpha: 0.85),
+          border: const Border(
+            left: BorderSide(color: Color(0xFFFFB000), width: 2.0),
           ),
-          TextSpan(text: note.text),
-        ]),
-        style: const TextStyle(
-          fontFamily: 'monospace',
-          fontSize: 12.0,
-          height: 1.4,
-          color: Color(0xFFE8D9B0),
+        ),
+        child: Material(
+          type: MaterialType.transparency,
+          child: Semantics(
+            button: true,
+            expanded: !_collapsed,
+            child: InkWell(
+              canRequestFocus: false,
+              onTap: () => setState(() => _collapsed = !_collapsed),
+              child: Container(
+                constraints: isMobileLayout
+                    ? const BoxConstraints(minHeight: kMobileTapSize)
+                    : null,
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 10.0, vertical: 6.0),
+                child: Row(
+                  crossAxisAlignment: _collapsed
+                      ? CrossAxisAlignment.center
+                      : CrossAxisAlignment.start,
+                  children: [
+                    Expanded(
+                      child: Text.rich(
+                        TextSpan(children: [
+                          const TextSpan(
+                            text: '${OperationalNote.prefix} ',
+                            style: TextStyle(
+                                color: Color(0xFFFFB000),
+                                fontWeight: FontWeight.bold),
+                          ),
+                          TextSpan(text: widget.note.text),
+                        ]),
+                        maxLines: _collapsed ? 1 : null,
+                        overflow: _collapsed ? TextOverflow.ellipsis : null,
+                        style: const TextStyle(
+                          fontFamily: 'monospace',
+                          fontSize: 12.0,
+                          height: 1.4,
+                          color: Color(0xFFE8D9B0),
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 8.0),
+                    Icon(
+                      _collapsed ? Icons.expand_less : Icons.expand_more,
+                      size: 18.0,
+                      color: const Color(0xFFFFB000),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
         ),
       ),
     );

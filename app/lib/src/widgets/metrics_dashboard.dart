@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:aura_core/aura_core.dart';
 
+import '../platform/mobile.dart';
+
 /// Pannello di controllo e telemetria delle metriche di PANOPTICON.
 ///
 /// Visualizza graficamente lo stato del livello di allerta, i tre pilastri cognitivi
@@ -279,7 +281,7 @@ class MetricsDashboard extends StatelessWidget {
                       child: Text(
                         // Prima del primo turno (o dopo un ripristino) non c'è
                         // una misura: "--" invece di uno 0 fuorviante.
-                        "LATENZA INFERENZA: ${lastInferenceDuration > 0 ? '${lastInferenceDuration.toStringAsFixed(2)}s' : '--'}",
+                        "${isMobileLayout ? 'LATENZA' : 'LATENZA INFERENZA'}: ${lastInferenceDuration > 0 ? '${lastInferenceDuration.toStringAsFixed(2)}s' : '--'}",
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                         style: const TextStyle(
@@ -328,37 +330,56 @@ class MetricsDashboard extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.start,
         mainAxisAlignment: MainAxisAlignment.center,
         children: [
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: [
-              Expanded(
-                child: Text(
-                  "PANOPTICON COMPACT TELEMETRY",
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    fontFamily: 'monospace',
-                    fontSize: 11.0,
-                    fontWeight: FontWeight.bold,
-                    color: systemColor,
+          if (isMobileLayout)
+            Row(
+              children: [
+                Expanded(
+                  child: _shrinking(Text(
+                    deEscalation ? deEscalationText : statusText,
+                    style: TextStyle(
+                      fontFamily: 'monospace',
+                      fontSize: 11.0,
+                      fontWeight: FontWeight.bold,
+                      color: systemColor,
+                    ),
+                  )),
+                ),
+                // Un tocco apre la telemetria completa: la freccia lo suggerisce.
+                Icon(Icons.expand_more, size: 20.0, color: systemColor),
+              ],
+            )
+          else
+            Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: [
+                Expanded(
+                  child: Text(
+                    "PANOPTICON COMPACT TELEMETRY",
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      fontFamily: 'monospace',
+                      fontSize: 11.0,
+                      fontWeight: FontWeight.bold,
+                      color: systemColor,
+                    ),
                   ),
                 ),
-              ),
-              const SizedBox(width: 8.0),
-              Flexible(
-                child: Text(
-                  deEscalation ? deEscalationText : statusText,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    fontFamily: 'monospace',
-                    fontSize: 9.0,
-                    color: systemColor.withValues(alpha: 0.8),
+                const SizedBox(width: 8.0),
+                Flexible(
+                  child: Text(
+                    deEscalation ? deEscalationText : statusText,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      fontFamily: 'monospace',
+                      fontSize: 9.0,
+                      color: systemColor.withValues(alpha: 0.8),
+                    ),
                   ),
                 ),
-              ),
-            ],
-          ),
+              ],
+            ),
           const SizedBox(height: 6.0),
           Row(
             children: [
@@ -395,13 +416,13 @@ class MetricsDashboard extends StatelessWidget {
                 crossAxisAlignment: CrossAxisAlignment.center,
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  const Text(
+                  Text(
                     "RESON",
                     style: TextStyle(
                       fontFamily: 'monospace',
-                      fontSize: 8.0,
+                      fontSize: isMobileLayout ? 10.0 : 8.0,
                       fontWeight: FontWeight.bold,
-                      color: Color(0xFF888888),
+                      color: const Color(0xFF888888),
                     ),
                   ),
                   const SizedBox(height: 2.0),
@@ -428,6 +449,13 @@ class MetricsDashboard extends StatelessWidget {
     return compactContent;
   }
 
+  /// Rimpicciolisce un'etichetta su una riga invece di troncarla.
+  Widget _shrinking(Widget child) => FittedBox(
+        fit: BoxFit.scaleDown,
+        alignment: Alignment.centerLeft,
+        child: child,
+      );
+
   /// Costruisce l'indicatore lineare compatto per un singolo pilastro.
   Widget _buildCompactIndicator(String label, double value, Color color,
       {bool isOverloaded = false}) {
@@ -444,38 +472,59 @@ class MetricsDashboard extends StatelessWidget {
       crossAxisAlignment: CrossAxisAlignment.start,
       mainAxisSize: MainAxisSize.min,
       children: [
-        Row(
-          mainAxisAlignment: MainAxisAlignment.spaceBetween,
-          children: [
-            Expanded(
-              child: Text(
-                label,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: const TextStyle(
-                  fontFamily: 'monospace',
-                  fontSize: 8.0,
-                  fontWeight: FontWeight.bold,
-                  color: Color(0xFF888888),
+        // Sul telefono nome e valore stanno su due righe: affiancati si troncano.
+        if (isMobileLayout) ...[
+          _shrinking(Text(
+            label,
+            style: const TextStyle(
+              fontFamily: 'monospace',
+              fontSize: 10.0,
+              fontWeight: FontWeight.bold,
+              color: Color(0xFF888888),
+            ),
+          )),
+          _shrinking(Text(
+            labelVal,
+            style: TextStyle(
+              fontFamily: 'monospace',
+              fontSize: 11.0,
+              fontWeight: FontWeight.bold,
+              color: color,
+            ),
+          )),
+        ] else
+          Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: [
+              Expanded(
+                child: Text(
+                  label,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(
+                    fontFamily: 'monospace',
+                    fontSize: 8.0,
+                    fontWeight: FontWeight.bold,
+                    color: Color(0xFF888888),
+                  ),
                 ),
               ),
-            ),
-            const SizedBox(width: 4.0),
-            Flexible(
-              child: Text(
-                labelVal,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: TextStyle(
-                  fontFamily: 'monospace',
-                  fontSize: 8.0,
-                  fontWeight: FontWeight.bold,
-                  color: color,
+              const SizedBox(width: 4.0),
+              Flexible(
+                child: Text(
+                  labelVal,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    fontFamily: 'monospace',
+                    fontSize: 8.0,
+                    fontWeight: FontWeight.bold,
+                    color: color,
+                  ),
                 ),
               ),
-            ),
-          ],
-        ),
+            ],
+          ),
         const SizedBox(height: 2.0),
         ClipRRect(
           borderRadius: BorderRadius.circular(1.0),

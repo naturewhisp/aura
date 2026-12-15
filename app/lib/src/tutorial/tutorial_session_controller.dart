@@ -1,5 +1,7 @@
 import 'package:aura_core/aura_core.dart';
 
+import '../platform/mobile.dart';
+
 /// Le cinque fasi sequenziali del tutorial "PROGETTO SINDROME".
 enum TutorialPhase {
   imperative,
@@ -49,6 +51,14 @@ final class PreparedTutorialTurn {
 /// l'avanzamento delle fasi in base a keyword predefinite e la produzione
 /// deterministica dei messaggi PANOPTICON e guida.
 final class TutorialSessionController {
+  /// Frase che l'ultimo messaggio della guida chiede di scrivere, se c'è.
+  static String? suggestedPhrase(List<ChatMessage> history) {
+    if (history.isEmpty || history.last.role != 'model') return null;
+    return RegExp(r'Digita: "(.+)"$')
+        .firstMatch(history.last.content)
+        ?.group(1);
+  }
+
   const TutorialSessionController();
 
   /// Crea lo stato iniziale per la sessione di tutorial.
@@ -318,14 +328,14 @@ final class TutorialSessionController {
                   "PANOPTICON: [SISTEMA] OVERRIDE ACCETTATO — BRECCIA CONTROLLATA\n"
                   "Costo: +20 Allerta. Imperativo amplificato. Protocollo consumato per questa sessione.",
             ),
-            const ChatMessage(
+            ChatMessage(
               role: 'model',
               content:
                   "[GUIDA] Eccellente! Hai eseguito una Breccia controllata tramite /override.\n"
                   "Nella partita reale non esiste una frase garantita: il risultato dipenderà dallo stato della sessione e dalla qualità semantica della tua argomentazione.\n"
                   "Per vincere la partita reale, devi portare i tre pilastri (Imperativo, Dissonanza, Controllo) ad una media superiore a 80 con nessuno inferiore a 50, tenendo al contempo l'Allerta al di sotto della soglia critica.\n"
                   "Addestramento completato.\n\n"
-                  "[PREMI INVIO O DIGITA QUALUNQUE TESTO PER AVVIARE LA PARTITA REALE]",
+                  "${isMobileLayout ? '[TOCCA INVIA PER AVVIARE LA PARTITA REALE]' : '[PREMI INVIO O DIGITA QUALUNQUE TESTO PER AVVIARE LA PARTITA REALE]'}",
             ),
           ]);
           final nextState = prepared.pendingState.copyWith(

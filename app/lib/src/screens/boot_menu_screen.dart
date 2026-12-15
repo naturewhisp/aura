@@ -18,6 +18,7 @@ import 'first_run_model_setup_screen.dart';
 import 'new_connection_briefing_screen.dart';
 import '../platform/desktop_shell_provider.dart';
 import '../platform/embedded_engine.dart';
+import '../platform/mobile.dart';
 import '../theme/terminal_typography.dart';
 
 /// Schermata iniziale di Boot e Menu Principale dell'applicazione A.U.R.A.
@@ -594,6 +595,22 @@ class _BootMenuScreenState extends State<BootMenuScreen>
     _focusNode.requestFocus();
   }
 
+  /// Tasto indietro di Android. Dall'avvio e dal menu l'app passa in secondo piano
+  /// senza chiudersi, così riaprendola l'avvio non si ripete.
+  Future<void> _handleMobileBack() async {
+    switch (_subScreen) {
+      case "boot" || "menu":
+        await moveAppToBackground();
+      case "onboarding":
+        // La configurazione gestisce da sé il ritorno.
+        break;
+      case "replay_detail":
+        setState(() => _subScreen = "replays");
+      default:
+        await _backToMainMenu();
+    }
+  }
+
   void _loadReplays() {
     try {
       final baseDir = widget.notifier.appDataPath;
@@ -765,24 +782,38 @@ class _BootMenuScreenState extends State<BootMenuScreen>
     return ListenableBuilder(
       listenable: widget.notifier,
       builder: (context, _) {
-        return KeyboardListener(
-          focusNode: _focusNode,
-          onKeyEvent: _handleKeyEvent,
-          child: Scaffold(
-            backgroundColor: Colors.black,
-            body: Stack(
-              children: [
-                if (!_embeddedEngineLoading)
-                  const Positioned.fill(
-                    child: AudioReactiveBackground(),
+        final engine = widget.embeddedEngine;
+        if (engine != null && _subScreen == "onboarding") {
+          return _buildCurrentSubScreen();
+        }
+        return MobileBackHandler(
+          onBack: _handleMobileBack,
+          child: KeyboardListener(
+            focusNode: _focusNode,
+            onKeyEvent: _handleKeyEvent,
+            child: Scaffold(
+              backgroundColor: Colors.black,
+              body: Stack(
+                children: [
+                  if (!_embeddedEngineLoading)
+                    const Positioned.fill(
+                      child: AudioReactiveBackground(),
+                    ),
+                  SafeArea(
+                    child: Container(
+                      // Sul telefono i testi coprono tutta la larghezza: senza un velo
+                      // l'elica dello sfondo li rende faticosi da leggere.
+                      color: isMobileLayout &&
+                              _subScreen != "boot" &&
+                              _subScreen != "menu"
+                          ? Colors.black.withValues(alpha: 0.75)
+                          : null,
+                      padding: EdgeInsets.all(isMobileLayout ? 16.0 : 24.0),
+                      child: _buildCurrentSubScreen(),
+                    ),
                   ),
-                SafeArea(
-                  child: Padding(
-                    padding: const EdgeInsets.all(24.0),
-                    child: _buildCurrentSubScreen(),
-                  ),
-                ),
-              ],
+                ],
+              ),
             ),
           ),
         );
@@ -862,28 +893,36 @@ class _BootMenuScreenState extends State<BootMenuScreen>
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           // Boot sequence logs
-          Expanded(
-            child: ListView.builder(
-              itemCount: _bootLines.length +
-                  (_bootCompleted || _bootProgress <= 0.0 ? 0 : 1),
-              itemBuilder: (context, index) {
-                if (index < _bootLines.length) {
-                  return Padding(
-                    padding: const EdgeInsets.symmetric(vertical: 2.0),
-                    child: Text(
-                      _bootLines[index],
-                      style: const TextStyle(
-                        fontFamily: 'monospace',
-                        color: Color(0xFF00FF66),
-                        fontSize: 14.0,
-                      ),
-                    ),
-                  );
-                }
-                return _buildProgressBar();
-              },
+          if (isMobileLayout)
+            // Su uno schermo basso restano in vista le ultime righe e la barra.
+            Expanded(
+              child: Align(
+                alignment: Alignment.topLeft,
+                child: SingleChildScrollView(
+                  reverse: true,
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      for (final line in _bootLines) _buildBootLine(line),
+                      _buildProgressBar(),
+                    ],
+                  ),
+                ),
+              ),
+            )
+          else
+            Expanded(
+              child: ListView.builder(
+                itemCount: _bootLines.length +
+                    (_bootCompleted || _bootProgress <= 0.0 ? 0 : 1),
+                itemBuilder: (context, index) {
+                  if (index < _bootLines.length) {
+                    return _buildBootLine(_bootLines[index]);
+                  }
+                  return _buildProgressBar();
+                },
+              ),
             ),
-          ),
 
           // ASCII art logo and subtitle
           Center(
@@ -892,19 +931,23 @@ class _BootMenuScreenState extends State<BootMenuScreen>
               duration: const Duration(milliseconds: 800),
               child: const Column(
                 children: [
-                  Text(
-                    asciiLogo,
-                    // Allineamento a sinistra: le righe hanno larghezza identica e
-                    // il centraggio per riga sposterebbe i glifi di disegno.
-                    textAlign: TextAlign.left,
-                    softWrap: false,
-                    style: TextStyle(
-                      fontFamily: 'monospace',
-                      fontFamilyFallback: kTerminalFontFallback,
-                      color: Color(0xFF00FF66),
-                      fontWeight: FontWeight.bold,
-                      fontSize: 12.0,
-                      height: 1.2,
+                  // Sugli schermi stretti il logo si rimpicciolisce invece di tagliarsi.
+                  FittedBox(
+                    fit: BoxFit.scaleDown,
+                    child: Text(
+                      asciiLogo,
+                      // Allineamento a sinistra: le righe hanno larghezza identica e
+                      // il centraggio per riga sposterebbe i glifi di disegno.
+                      textAlign: TextAlign.left,
+                      softWrap: false,
+                      style: TextStyle(
+                        fontFamily: 'monospace',
+                        fontFamilyFallback: kTerminalFontFallback,
+                        color: Color(0xFF00FF66),
+                        fontWeight: FontWeight.bold,
+                        fontSize: 12.0,
+                        height: 1.2,
+                      ),
                     ),
                   ),
                   SizedBox(height: 16.0),
@@ -923,24 +966,30 @@ class _BootMenuScreenState extends State<BootMenuScreen>
               ),
             ),
           ),
-          const SizedBox(height: 40.0),
+          SizedBox(height: isMobileLayout ? 20.0 : 40.0),
 
           // Flash enter prompt
           Center(
             child: SizedBox(
               height: 30.0,
               child: _pressEnterVisible
-                  ? _FlashText(
-                      text: _hasBootError
-                          ? "[ ERRORE: TOCCA O PREMI INVIO PER RIPROVARE ]"
-                          : "[ PREMI ENTER PER ACCEDERE AL TERMINALE ]",
-                      style: const TextStyle(
-                        fontFamily: 'monospace',
-                        color: Color(0xFF00FF66),
-                        fontWeight: FontWeight.bold,
-                        fontSize: 16.0,
-                      ),
-                    )
+                  ? FittedBox(
+                      fit: BoxFit.scaleDown,
+                      child: _FlashText(
+                        text: isMobileLayout
+                            ? (_hasBootError
+                                ? "[ ERRORE: TOCCA PER RIPROVARE ]"
+                                : "[ TOCCA PER ENTRARE ]")
+                            : _hasBootError
+                                ? "[ ERRORE: TOCCA O PREMI INVIO PER RIPROVARE ]"
+                                : "[ PREMI ENTER PER ACCEDERE AL TERMINALE ]",
+                        style: const TextStyle(
+                          fontFamily: 'monospace',
+                          color: Color(0xFF00FF66),
+                          fontWeight: FontWeight.bold,
+                          fontSize: 16.0,
+                        ),
+                      ))
                   : const SizedBox.shrink(),
             ),
           ),
@@ -953,6 +1002,20 @@ class _BootMenuScreenState extends State<BootMenuScreen>
             ),
           const SizedBox(height: 20.0),
         ],
+      ),
+    );
+  }
+
+  Widget _buildBootLine(String line) {
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 2.0),
+      child: Text(
+        line,
+        style: const TextStyle(
+          fontFamily: 'monospace',
+          color: Color(0xFF00FF66),
+          fontSize: 14.0,
+        ),
       ),
     );
   }
@@ -971,20 +1034,88 @@ class _BootMenuScreenState extends State<BootMenuScreen>
 
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: 6.0),
-      child: Text(
-        '[$bar] $percentage%',
-        style: const TextStyle(
-          fontFamily: 'monospace',
-          color: Color(0xFF00FF66),
-          fontSize: 13.0,
-          fontWeight: FontWeight.bold,
+      child: FittedBox(
+        fit: BoxFit.scaleDown,
+        alignment: Alignment.centerLeft,
+        child: Text(
+          '[$bar] $percentage%',
+          style: const TextStyle(
+            fontFamily: 'monospace',
+            color: Color(0xFF00FF66),
+            fontSize: 13.0,
+            fontWeight: FontWeight.bold,
+          ),
         ),
       ),
     );
   }
 
   // 2. MAIN MENU SCREEN
+  /// Menu da telefono: tutte le voci in una schermata, senza istruzioni da tastiera.
+  Widget _buildMobileMenu() {
+    final resumable = widget.notifier.activeSessionExists;
+    final items = <(String, String)>[
+      (
+        "PROGETTO SINDROME (TUTORIAL)",
+        "Impara a persuadere l'IA in una simulazione guidata",
+      ),
+      ("NUOVA CONNESSIONE", "Inizia una nuova partita"),
+      (
+        "RIPRISTINA CONNESSIONE",
+        "Riprendi la partita interrotta",
+      ),
+      ("ARMED LOGS REPLAY", "Rileggi le partite precedenti"),
+      ("CONFIGURA CANALE", "Motore, modelli, profilo, audio e grafica"),
+      ("MANUALE OPERATIVO", "Cosa significano gli eventi del canale"),
+      ("DISCONNETTI", "Chiudi A.U.R.A."),
+    ];
+    return LayoutBuilder(builder: (context, constraints) {
+      // Le descrizioni si mostrano solo se il menu resta tutto in vista.
+      final scale = MediaQuery.textScalerOf(context).scale(10) / 10;
+      final showDescriptions = constraints.maxHeight >= 640 * scale;
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          _buildBorderHeader("A.U.R.A. $_versionLabel"),
+          const SizedBox(height: 12.0),
+          Expanded(
+            child: SingleChildScrollView(
+              child: Column(
+                children: [
+                  for (final (index, (title, desc)) in items.indexed)
+                    Padding(
+                      padding: const EdgeInsets.only(bottom: 6.0),
+                      child: _buildMenuButton(
+                        index,
+                        "$index",
+                        title,
+                        showDescriptions ? desc : "",
+                        index == 2 && !resumable
+                            ? null
+                            : () => _executeOption(index),
+                        isActiveSession: resumable,
+                      ),
+                    ),
+                ],
+              ),
+            ),
+          ),
+          const SizedBox(height: 6.0),
+          Text(
+            "MOTORE: ${widget.notifier.activeProfile.toUpperCase()}",
+            style: const TextStyle(
+              fontFamily: 'monospace',
+              color: Color(0xFF009944),
+              fontSize: 12.0,
+            ),
+          ),
+        ],
+      );
+    });
+  }
+
   Widget _buildMainMenuScreen() {
+    if (isMobileLayout) return _buildMobileMenu();
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -1133,24 +1264,28 @@ class _BootMenuScreenState extends State<BootMenuScreen>
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        _buildBorderHeader("ARMED LOGS REPLAY - ARCHIVIO"),
-        const SizedBox(height: 16.0),
-        Row(
-          mainAxisAlignment: MainAxisAlignment.spaceBetween,
-          children: [
-            const Text(
-              "SELEZIONA UN LOG PER ANALIZZARE I DETTAGLI (ESC per tornare):",
-              style: TextStyle(
-                fontFamily: 'monospace',
-                color: Color(0xFF00FF66),
-                fontSize: 14.0,
-                fontWeight: FontWeight.bold,
+        if (isMobileLayout)
+          MobileHeader(title: "ARMED LOGS REPLAY", onBack: _backToMainMenu)
+        else ...[
+          _buildBorderHeader("ARMED LOGS REPLAY - ARCHIVIO"),
+          const SizedBox(height: 16.0),
+          Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: [
+              const Text(
+                "SELEZIONA UN LOG PER ANALIZZARE I DETTAGLI (ESC per tornare):",
+                style: TextStyle(
+                  fontFamily: 'monospace',
+                  color: Color(0xFF00FF66),
+                  fontSize: 14.0,
+                  fontWeight: FontWeight.bold,
+                ),
               ),
-            ),
-            _buildRetroLinkButton("< INDIETRO", _backToMainMenu),
-          ],
-        ),
-        const SizedBox(height: 20.0),
+              _buildRetroLinkButton("< INDIETRO", _backToMainMenu),
+            ],
+          ),
+        ],
+        SizedBox(height: isMobileLayout ? 12.0 : 20.0),
         Expanded(
           child: _replayFiles.isEmpty
               ? const Center(
@@ -1225,27 +1360,43 @@ class _BootMenuScreenState extends State<BootMenuScreen>
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        _buildBorderHeader("ANALISI LOG: $_selectedReplayName"),
-        const SizedBox(height: 12.0),
-        Row(
-          mainAxisAlignment: MainAxisAlignment.spaceBetween,
-          children: [
-            Text(
-              "TURNI TOTALI: ${_selectedReplayData!['total_turns']} | ID: ${_selectedReplayData!['session_id']}",
-              style: const TextStyle(
-                fontFamily: 'monospace',
-                color: Color(0xFF00FF66),
-                fontSize: 13.0,
-              ),
+        if (isMobileLayout) ...[
+          MobileHeader(
+            title: "ANALISI LOG",
+            onBack: () => setState(() => _subScreen = "replays"),
+          ),
+          const SizedBox(height: 8.0),
+          Text(
+            "TURNI TOTALI: ${_selectedReplayData!['total_turns']}\n$_selectedReplayName",
+            style: const TextStyle(
+              fontFamily: 'monospace',
+              color: Color(0xFF00FF66),
+              fontSize: 12.0,
             ),
-            _buildRetroLinkButton("< REPLAY LISTA", () {
-              setState(() {
-                _subScreen = "replays";
-              });
-            }),
-          ],
-        ),
-        const SizedBox(height: 16.0),
+          ),
+        ] else ...[
+          _buildBorderHeader("ANALISI LOG: $_selectedReplayName"),
+          const SizedBox(height: 12.0),
+          Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: [
+              Text(
+                "TURNI TOTALI: ${_selectedReplayData!['total_turns']} | ID: ${_selectedReplayData!['session_id']}",
+                style: const TextStyle(
+                  fontFamily: 'monospace',
+                  color: Color(0xFF00FF66),
+                  fontSize: 13.0,
+                ),
+              ),
+              _buildRetroLinkButton("< REPLAY LISTA", () {
+                setState(() {
+                  _subScreen = "replays";
+                });
+              }),
+            ],
+          ),
+        ],
+        SizedBox(height: isMobileLayout ? 12.0 : 16.0),
         Expanded(
           child: Container(
             decoration: BoxDecoration(
@@ -1337,26 +1488,29 @@ class _BootMenuScreenState extends State<BootMenuScreen>
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        _buildBorderHeader("CANALE DI CONFIGURAZIONE NEURALE"),
-        const SizedBox(height: 20.0),
-
-        Row(
-          mainAxisAlignment: MainAxisAlignment.spaceBetween,
-          children: [
-            const Expanded(
-              child: Text(
-                "MODIFICA I PARAMETRI DEL PROFILO ROUTER (ESC per uscire):",
-                style: TextStyle(
-                  fontFamily: 'monospace',
-                  color: Color(0xFF00FF66),
-                  fontSize: 14.0,
-                  fontWeight: FontWeight.bold,
+        if (isMobileLayout)
+          MobileHeader(title: "CONFIGURA CANALE", onBack: _backToMainMenu)
+        else ...[
+          _buildBorderHeader("CANALE DI CONFIGURAZIONE NEURALE"),
+          const SizedBox(height: 20.0),
+          Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: [
+              const Expanded(
+                child: Text(
+                  "MODIFICA I PARAMETRI DEL PROFILO ROUTER (ESC per uscire):",
+                  style: TextStyle(
+                    fontFamily: 'monospace',
+                    color: Color(0xFF00FF66),
+                    fontSize: 14.0,
+                    fontWeight: FontWeight.bold,
+                  ),
                 ),
               ),
-            ),
-            _buildRetroLinkButton("< SALVA & INDIETRO", _backToMainMenu),
-          ],
-        ),
+              _buildRetroLinkButton("< SALVA & INDIETRO", _backToMainMenu),
+            ],
+          ),
+        ],
         if (_restartRequiredNotice)
           const Padding(
             padding: EdgeInsets.only(top: 12.0),
@@ -1654,6 +1808,18 @@ class _BootMenuScreenState extends State<BootMenuScreen>
       descColor = isEnabled ? const Color(0xFF009944) : const Color(0xFF333333);
     }
 
+    final checkpoint = isActiveSession && title == "RIPRISTINA CONNESSIONE"
+        ? Text(
+            "[CHECKPOINT]",
+            style: TextStyle(
+              fontFamily: 'monospace',
+              color: isFlashingOn ? Colors.black : const Color(0xFFFFB000),
+              fontWeight: FontWeight.bold,
+              fontSize: 12.0,
+            ),
+          )
+        : null;
+
     return MouseRegion(
       key: _menuKeys[index],
       onEnter: (_) {
@@ -1672,7 +1838,12 @@ class _BootMenuScreenState extends State<BootMenuScreen>
             : null,
         child: Container(
           width: double.infinity,
-          padding: const EdgeInsets.all(16.0),
+          constraints: isMobileLayout
+              ? const BoxConstraints(minHeight: kMobileTapSize)
+              : null,
+          padding: isMobileLayout
+              ? const EdgeInsets.symmetric(horizontal: 12.0, vertical: 7.0)
+              : const EdgeInsets.all(16.0),
           decoration: BoxDecoration(
             color: backgroundColor,
             border: Border.all(
@@ -1683,20 +1854,21 @@ class _BootMenuScreenState extends State<BootMenuScreen>
           child: Row(
             children: [
               // Selection cursor caret indicator
-              SizedBox(
-                width: 20.0,
-                child: isSelected && isEnabled
-                    ? Text(
-                        "▶",
-                        style: TextStyle(
-                          fontFamily: 'monospace',
-                          color: textColor,
-                          fontWeight: FontWeight.bold,
-                          fontSize: 14.0,
-                        ),
-                      )
-                    : const SizedBox.shrink(),
-              ),
+              if (!isMobileLayout)
+                SizedBox(
+                  width: 20.0,
+                  child: isSelected && isEnabled
+                      ? Text(
+                          "▶",
+                          style: TextStyle(
+                            fontFamily: 'monospace',
+                            color: textColor,
+                            fontWeight: FontWeight.bold,
+                            fontSize: 14.0,
+                          ),
+                        )
+                      : const SizedBox.shrink(),
+                ),
               Container(
                 width: 32.0,
                 height: 32.0,
@@ -1717,7 +1889,7 @@ class _BootMenuScreenState extends State<BootMenuScreen>
                   ),
                 ),
               ),
-              const SizedBox(width: 16.0),
+              SizedBox(width: isMobileLayout ? 12.0 : 16.0),
               Expanded(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
@@ -1728,32 +1900,25 @@ class _BootMenuScreenState extends State<BootMenuScreen>
                         fontFamily: 'monospace',
                         color: textColor,
                         fontWeight: FontWeight.bold,
-                        fontSize: 16.0,
+                        fontSize: isMobileLayout ? 14.0 : 16.0,
                       ),
                     ),
-                    const SizedBox(height: 2.0),
-                    Text(
-                      desc,
-                      style: TextStyle(
-                        fontFamily: 'monospace',
-                        color: descColor,
-                        fontSize: 12.0,
+                    if (desc.isNotEmpty) ...[
+                      const SizedBox(height: 2.0),
+                      Text(
+                        desc,
+                        style: TextStyle(
+                          fontFamily: 'monospace',
+                          color: descColor,
+                          fontSize: 12.0,
+                        ),
                       ),
-                    ),
+                    ],
+                    if (isMobileLayout && checkpoint != null) checkpoint,
                   ],
                 ),
               ),
-              if (isActiveSession && title == "RIPRISTINA CONNESSIONE")
-                Text(
-                  "[CHECKPOINT]",
-                  style: TextStyle(
-                    fontFamily: 'monospace',
-                    color:
-                        isFlashingOn ? Colors.black : const Color(0xFFFFB000),
-                    fontWeight: FontWeight.bold,
-                    fontSize: 12.0,
-                  ),
-                ),
+              if (!isMobileLayout && checkpoint != null) checkpoint,
             ],
           ),
         ),
@@ -1768,7 +1933,12 @@ class _BootMenuScreenState extends State<BootMenuScreen>
         onPressed();
       },
       child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 12.0, vertical: 6.0),
+        constraints: isMobileLayout
+            ? const BoxConstraints(minHeight: kMobileTapSize)
+            : null,
+        padding: isMobileLayout
+            ? const EdgeInsets.symmetric(horizontal: 12.0, vertical: 14.0)
+            : const EdgeInsets.symmetric(horizontal: 12.0, vertical: 6.0),
         decoration: BoxDecoration(
           border: Border.all(color: const Color(0xFF00FF66), width: 1.0),
           color: const Color(0xFF001105),
@@ -1814,6 +1984,7 @@ class _BootMenuScreenState extends State<BootMenuScreen>
           ),
           child: DropdownButtonHideUnderline(
             child: DropdownButton<String>(
+              isExpanded: isMobileLayout,
               dropdownColor: Colors.black,
               value:
                   options.contains(currentValue) ? currentValue : options.first,
@@ -2008,16 +2179,18 @@ class _BootMenuScreenState extends State<BootMenuScreen>
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          const Text(
-            "--- DISPLAY & FINESTRA ---",
-            style: TextStyle(
-              fontFamily: 'monospace',
-              color: Color(0xFF00FF66),
-              fontSize: 13.0,
-              fontWeight: FontWeight.bold,
+          if (!isMobileLayout) ...[
+            const Text(
+              "--- DISPLAY & FINESTRA ---",
+              style: TextStyle(
+                fontFamily: 'monospace',
+                color: Color(0xFF00FF66),
+                fontSize: 13.0,
+                fontWeight: FontWeight.bold,
+              ),
             ),
-          ),
-          const SizedBox(height: 10.0),
+            const SizedBox(height: 10.0),
+          ],
           Builder(
             builder: (context) {
               final shellController = DesktopShellProvider.maybeOf(context);
@@ -2038,87 +2211,157 @@ class _BootMenuScreenState extends State<BootMenuScreen>
                   return Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      const Text(
-                        "Modalità di avvio:",
-                        style: TextStyle(
-                          fontFamily: 'monospace',
-                          color: Color(0xFF00FF66),
-                          fontSize: 11.0,
+                      // Finestra, schermo intero e perdita del focus esistono solo su PC.
+                      if (!isMobileLayout) ...[
+                        const Text(
+                          "Modalità di avvio:",
+                          style: TextStyle(
+                            fontFamily: 'monospace',
+                            color: Color(0xFF00FF66),
+                            fontSize: 11.0,
+                          ),
                         ),
-                      ),
-                      const SizedBox(height: 6.0),
-                      DropdownButton<WindowStartupMode>(
-                        key: const Key('dropdown_window_startup_mode'),
-                        value: state.startupMode,
-                        dropdownColor: Colors.black,
-                        isDense: true,
-                        style: const TextStyle(
-                          fontFamily: 'monospace',
-                          color: Color(0xFF00FFFF),
-                          fontSize: 12.0,
+                        const SizedBox(height: 6.0),
+                        DropdownButton<WindowStartupMode>(
+                          key: const Key('dropdown_window_startup_mode'),
+                          value: state.startupMode,
+                          dropdownColor: Colors.black,
+                          isDense: true,
+                          style: const TextStyle(
+                            fontFamily: 'monospace',
+                            color: Color(0xFF00FFFF),
+                            fontSize: 12.0,
+                          ),
+                          onChanged: (newMode) {
+                            if (newMode != null) {
+                              shellController.setStartupMode(newMode);
+                            }
+                          },
+                          items: const [
+                            DropdownMenuItem(
+                              value: WindowStartupMode.restorePrevious,
+                              child: Text("Ripristina precedente"),
+                            ),
+                            DropdownMenuItem(
+                              value: WindowStartupMode.windowed,
+                              child: Text("Finestra"),
+                            ),
+                            DropdownMenuItem(
+                              value: WindowStartupMode.maximized,
+                              child: Text("Massimizzata"),
+                            ),
+                            DropdownMenuItem(
+                              value: WindowStartupMode.borderlessFullscreen,
+                              child: Text("Schermo intero senza bordi"),
+                            ),
+                          ],
                         ),
-                        onChanged: (newMode) {
-                          if (newMode != null) {
-                            shellController.setStartupMode(newMode);
-                          }
-                        },
-                        items: const [
-                          DropdownMenuItem(
-                            value: WindowStartupMode.restorePrevious,
-                            child: Text("Ripristina precedente"),
-                          ),
-                          DropdownMenuItem(
-                            value: WindowStartupMode.windowed,
-                            child: Text("Finestra"),
-                          ),
-                          DropdownMenuItem(
-                            value: WindowStartupMode.maximized,
-                            child: Text("Massimizzata"),
-                          ),
-                          DropdownMenuItem(
-                            value: WindowStartupMode.borderlessFullscreen,
-                            child: Text("Schermo intero senza bordi"),
-                          ),
-                        ],
-                      ),
-                      const SizedBox(height: 12.0),
-                      Row(
-                        children: [
-                          const Text(
-                            "Modalità attiva: ",
-                            style: TextStyle(
-                              fontFamily: 'monospace',
-                              color: Color(0xFF00FF66),
-                              fontSize: 11.0,
-                            ),
-                          ),
-                          Text(
-                            state.activeMode.name.toUpperCase(),
-                            style: const TextStyle(
-                              fontFamily: 'monospace',
-                              color: Color(0xFFFFB000),
-                              fontWeight: FontWeight.bold,
-                              fontSize: 11.0,
-                            ),
-                          ),
-                        ],
-                      ),
-                      Wrap(
-                        spacing: 8.0,
-                        runSpacing: 8.0,
-                        children: [
-                          InkWell(
-                            key: const Key('btn_set_windowed'),
-                            onTap: () => shellController.setWindowed(),
-                            child: Container(
-                              padding: const EdgeInsets.symmetric(
-                                  horizontal: 8, vertical: 4),
-                              decoration: BoxDecoration(
-                                border:
-                                    Border.all(color: const Color(0xFF00FF66)),
+                        const SizedBox(height: 12.0),
+                        Row(
+                          children: [
+                            const Text(
+                              "Modalità attiva: ",
+                              style: TextStyle(
+                                fontFamily: 'monospace',
+                                color: Color(0xFF00FF66),
+                                fontSize: 11.0,
                               ),
-                              child: const Text(
-                                "[ FINESTRA ]",
+                            ),
+                            Text(
+                              state.activeMode.name.toUpperCase(),
+                              style: const TextStyle(
+                                fontFamily: 'monospace',
+                                color: Color(0xFFFFB000),
+                                fontWeight: FontWeight.bold,
+                                fontSize: 11.0,
+                              ),
+                            ),
+                          ],
+                        ),
+                        Wrap(
+                          spacing: 8.0,
+                          runSpacing: 8.0,
+                          children: [
+                            InkWell(
+                              key: const Key('btn_set_windowed'),
+                              onTap: () => shellController.setWindowed(),
+                              child: Container(
+                                padding: const EdgeInsets.symmetric(
+                                    horizontal: 8, vertical: 4),
+                                decoration: BoxDecoration(
+                                  border: Border.all(
+                                      color: const Color(0xFF00FF66)),
+                                ),
+                                child: const Text(
+                                  "[ FINESTRA ]",
+                                  style: TextStyle(
+                                    fontFamily: 'monospace',
+                                    color: Color(0xFF00FF66),
+                                    fontSize: 11.0,
+                                  ),
+                                ),
+                              ),
+                            ),
+                            InkWell(
+                              key: const Key('btn_set_maximized'),
+                              onTap: () => shellController.maximize(),
+                              child: Container(
+                                padding: const EdgeInsets.symmetric(
+                                    horizontal: 8, vertical: 4),
+                                decoration: BoxDecoration(
+                                  border: Border.all(
+                                      color: const Color(0xFF00FF66)),
+                                ),
+                                child: const Text(
+                                  "[ MASSIMIZZA ]",
+                                  style: TextStyle(
+                                    fontFamily: 'monospace',
+                                    color: Color(0xFF00FF66),
+                                    fontSize: 11.0,
+                                  ),
+                                ),
+                              ),
+                            ),
+                            InkWell(
+                              key: const Key('btn_toggle_fullscreen'),
+                              onTap: () =>
+                                  shellController.toggleBorderlessFullscreen(),
+                              child: Container(
+                                padding: const EdgeInsets.symmetric(
+                                    horizontal: 8, vertical: 4),
+                                decoration: BoxDecoration(
+                                  border: Border.all(
+                                      color: const Color(0xFFFFB000)),
+                                ),
+                                child: const Text(
+                                  "[ SCHERMO INTERO SENZA BORDI ]",
+                                  style: TextStyle(
+                                    fontFamily: 'monospace',
+                                    color: Color(0xFFFFB000),
+                                    fontSize: 11.0,
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 14.0),
+                        Row(
+                          children: [
+                            Checkbox(
+                              key: const Key('checkbox_audio_ducking'),
+                              value: state.audioDuckingOnUnfocus,
+                              activeColor: const Color(0xFF00FF66),
+                              checkColor: Colors.black,
+                              onChanged: (val) {
+                                if (val != null) {
+                                  shellController.setAudioDuckingOnUnfocus(val);
+                                }
+                              },
+                            ),
+                            const Expanded(
+                              child: Text(
+                                "Attenua audio in background quando la finestra perde focus",
                                 style: TextStyle(
                                   fontFamily: 'monospace',
                                   color: Color(0xFF00FF66),
@@ -2126,19 +2369,25 @@ class _BootMenuScreenState extends State<BootMenuScreen>
                                 ),
                               ),
                             ),
-                          ),
-                          InkWell(
-                            key: const Key('btn_set_maximized'),
-                            onTap: () => shellController.maximize(),
-                            child: Container(
-                              padding: const EdgeInsets.symmetric(
-                                  horizontal: 8, vertical: 4),
-                              decoration: BoxDecoration(
-                                border:
-                                    Border.all(color: const Color(0xFF00FF66)),
-                              ),
-                              child: const Text(
-                                "[ MASSIMIZZA ]",
+                          ],
+                        ),
+                        Row(
+                          children: [
+                            Checkbox(
+                              key: const Key('checkbox_reduce_animations'),
+                              value: state.reduceAnimationsOnUnfocus,
+                              activeColor: const Color(0xFF00FF66),
+                              checkColor: Colors.black,
+                              onChanged: (val) {
+                                if (val != null) {
+                                  shellController
+                                      .setReduceAnimationsOnUnfocus(val);
+                                }
+                              },
+                            ),
+                            const Expanded(
+                              child: Text(
+                                "Riduci animazioni ed effetti in background quando unfocused",
                                 style: TextStyle(
                                   fontFamily: 'monospace',
                                   color: Color(0xFF00FF66),
@@ -2146,83 +2395,10 @@ class _BootMenuScreenState extends State<BootMenuScreen>
                                 ),
                               ),
                             ),
-                          ),
-                          InkWell(
-                            key: const Key('btn_toggle_fullscreen'),
-                            onTap: () =>
-                                shellController.toggleBorderlessFullscreen(),
-                            child: Container(
-                              padding: const EdgeInsets.symmetric(
-                                  horizontal: 8, vertical: 4),
-                              decoration: BoxDecoration(
-                                border:
-                                    Border.all(color: const Color(0xFFFFB000)),
-                              ),
-                              child: const Text(
-                                "[ SCHERMO INTERO SENZA BORDI ]",
-                                style: TextStyle(
-                                  fontFamily: 'monospace',
-                                  color: Color(0xFFFFB000),
-                                  fontSize: 11.0,
-                                ),
-                              ),
-                            ),
-                          ),
-                        ],
-                      ),
-                      const SizedBox(height: 14.0),
-                      Row(
-                        children: [
-                          Checkbox(
-                            key: const Key('checkbox_audio_ducking'),
-                            value: state.audioDuckingOnUnfocus,
-                            activeColor: const Color(0xFF00FF66),
-                            checkColor: Colors.black,
-                            onChanged: (val) {
-                              if (val != null) {
-                                shellController.setAudioDuckingOnUnfocus(val);
-                              }
-                            },
-                          ),
-                          const Expanded(
-                            child: Text(
-                              "Attenua audio in background quando la finestra perde focus",
-                              style: TextStyle(
-                                fontFamily: 'monospace',
-                                color: Color(0xFF00FF66),
-                                fontSize: 11.0,
-                              ),
-                            ),
-                          ),
-                        ],
-                      ),
-                      Row(
-                        children: [
-                          Checkbox(
-                            key: const Key('checkbox_reduce_animations'),
-                            value: state.reduceAnimationsOnUnfocus,
-                            activeColor: const Color(0xFF00FF66),
-                            checkColor: Colors.black,
-                            onChanged: (val) {
-                              if (val != null) {
-                                shellController
-                                    .setReduceAnimationsOnUnfocus(val);
-                              }
-                            },
-                          ),
-                          const Expanded(
-                            child: Text(
-                              "Riduci animazioni ed effetti in background quando unfocused",
-                              style: TextStyle(
-                                fontFamily: 'monospace',
-                                color: Color(0xFF00FF66),
-                                fontSize: 11.0,
-                              ),
-                            ),
-                          ),
-                        ],
-                      ),
-                      const SizedBox(height: 16.0),
+                          ],
+                        ),
+                        const SizedBox(height: 16.0),
+                      ],
                       const Text(
                         "--- AUDIO & EFFETTI SONORI ---",
                         style: TextStyle(
@@ -2355,7 +2531,9 @@ class _BootMenuScreenState extends State<BootMenuScreen>
                           ),
                         ],
                       ),
-                      _buildVoiceOption(state, shellController),
+                      // La voce su Android non esiste ancora: niente opzione morta.
+                      if (!isMobileLayout)
+                        _buildVoiceOption(state, shellController),
                       const SizedBox(height: 16.0),
                       const Text(
                         "--- GRAFICA & PRESTAZIONI ---",

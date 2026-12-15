@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/rendering.dart';
 import 'package:aura_core/aura_core.dart';
+import '../platform/mobile.dart';
 import '../speech/voice_service.dart';
 
 /// Widget che visualizza la cronologia dei messaggi scambiati tra l'utente e PANOPTICON.
@@ -240,16 +241,16 @@ class _CLIHistoryViewState extends State<CLIHistoryView> {
 
   /// Stato vuoto guidato: prima del primo turno il terminale spiega cosa fare.
   Widget _buildEmptyState() {
-    return const Padding(
-      padding: EdgeInsets.only(top: 8.0),
+    return Padding(
+      padding: const EdgeInsets.only(top: 8.0),
       child: Text(
         "CANALE APERTO CON PANOPTICON.\n\n"
         "Non sai nulla di questo luogo: PANOPTICON sì.\n"
-        "Scrivi liberamente il tuo messaggio e premi INVIO.\n"
+        "${isMobileLayout ? 'Tocca il campo in basso e scrivi liberamente il tuo messaggio.' : 'Scrivi liberamente il tuo messaggio e premi INVIO.'}\n"
         "Chiedi, ascolta, poi persuadi e metti alla prova la sua logica: "
         "ogni frase sposta i pilastri della griglia.\n\n"
-        "Digita /menu per salvare e tornare al menu principale.",
-        style: TextStyle(
+        "${isMobileLayout ? 'Usa il tasto indietro per tornare al menu: la partita resta salvata.' : 'Digita /menu per salvare e tornare al menu principale.'}",
+        style: const TextStyle(
           fontFamily: 'monospace',
           color: Color(0xFF4D9966),
           fontSize: 13.0,

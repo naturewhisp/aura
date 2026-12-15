@@ -13,6 +13,9 @@ class MainActivity : FlutterActivity() {
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "aura/model").setMethodCallHandler(models)
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "aura/app").setMethodCallHandler { call, result ->
+            if (call.method == "moveToBackground") result.success(moveTaskToBack(true)) else result.notImplemented()
+        }
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "aura/llm").setMethodCallHandler { call, result ->
             when (call.method) {
                 "dataDir" -> result.success(filesDir.path)

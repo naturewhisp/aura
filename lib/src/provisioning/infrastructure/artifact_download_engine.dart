@@ -146,10 +146,11 @@ final class DefaultArtifactDownloadEngine implements ArtifactDownloadEngine {
       }
     }
 
-    // 4. Se il file e gia stato completato ed e coerente prima della rete
+    // 4. Se il file e gia stato completato ed e coerente prima della rete.
+    // Il checkpoint resta su disco finche l'installazione non e registrata: se
+    // l'app si chiude durante la verifica, il file scaricato viene riusato.
     if (downloadedBytes == request.expectedSizeBytes &&
         activeCheckpoint != null) {
-      await _checkpointRepository.deleteCheckpoint(request.operationId);
       final artifact = StagingArtifact(
         operationId: request.operationId,
         artifactId: request.artifactId,
@@ -322,7 +323,6 @@ final class DefaultArtifactDownloadEngine implements ArtifactDownloadEngine {
           responseStrongEtag == activeCheckpoint.strongEtag;
 
       if (is416Valid) {
-        await _checkpointRepository.deleteCheckpoint(request.operationId);
         final artifact = StagingArtifact(
           operationId: request.operationId,
           artifactId: request.artifactId,
@@ -501,7 +501,7 @@ final class DefaultArtifactDownloadEngine implements ArtifactDownloadEngine {
         await _fileSystem.appendBytes(stagingPartPath, writeBuffer.takeBytes());
       }
 
-      // 8. Chiusura sessione, controllo finale size ed eliminazione checkpoint
+      // 8. Chiusura sessione e controllo finale size (il checkpoint resta, vedi punto 4)
       if (cancellationToken != null && cancellationToken.isCancelled) {
         if (activeCheckpoint != null) {
           await _checkpointRepository.saveCheckpoint(activeCheckpoint);
@@ -513,7 +513,6 @@ final class DefaultArtifactDownloadEngine implements ArtifactDownloadEngine {
       }
 
       if (downloadedBytes == request.expectedSizeBytes) {
-        await _checkpointRepository.deleteCheckpoint(request.operationId);
         final artifact = StagingArtifact(
           operationId: request.operationId,
           artifactId: request.artifactId,

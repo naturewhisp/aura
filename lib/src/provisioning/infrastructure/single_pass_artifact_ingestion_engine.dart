@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:typed_data';
 import 'package:crypto/crypto.dart';
 import 'package:meta/meta.dart';
 
@@ -155,27 +156,22 @@ final class SinglePassArtifactIngestionEngine {
       cancellationToken?.throwIfCancelled();
 
       // 2. Lettura, Scrittura e Hashing in UN'UNICA scansione streaming (Single-Pass)
-      final inputStream = _fileSystem.openRead(cleanSourcePath);
-      final digestSink = _DigestSink();
-      final shaConversion = sha256.startChunkedConversion(digestSink);
-
       int lastReportMs = 0;
-      await for (final chunk in inputStream) {
-        cancellationToken?.throwIfCancelled();
-        bytesRead += chunk.length;
-        shaConversion.add(chunk);
-        await _fileSystem.appendBytes(destinationFilePath, chunk);
-
-        final nowMs = DateTime.now().millisecondsSinceEpoch;
-        if (nowMs - lastReportMs >= 100 ||
-            bytesRead == provenanceSnapshot.sizeBytes) {
-          lastReportMs = nowMs;
-          onIngestionProgress?.call(bytesRead, provenanceSnapshot.sizeBytes);
-        }
-      }
-      shaConversion.close();
-
-      calculatedSha256 = digestSink.digest?.toString().toLowerCase() ?? '';
+      final copied = await _copyAndHash(
+        sourcePath: cleanSourcePath,
+        destinationPath: destinationFilePath,
+        cancellationToken: cancellationToken,
+        onBytesWritten: (written) {
+          final nowMs = DateTime.now().millisecondsSinceEpoch;
+          if (nowMs - lastReportMs >= 100 ||
+              written == provenanceSnapshot.sizeBytes) {
+            lastReportMs = nowMs;
+            onIngestionProgress?.call(written, provenanceSnapshot.sizeBytes);
+          }
+        },
+      );
+      bytesRead = copied.bytes;
+      calculatedSha256 = copied.sha256;
 
       cancellationToken?.throwIfCancelled();
     } catch (e) {
@@ -317,19 +313,13 @@ final class SinglePassArtifactIngestionEngine {
       cancellationToken?.throwIfCancelled();
 
       // Single-pass: copia streaming + SHA-256 in pipeline
-      final inputStream = _fileSystem.openRead(cleanSourcePath);
-      final digestSink = _DigestSink();
-      final shaConversion = sha256.startChunkedConversion(digestSink);
-
-      await for (final chunk in inputStream) {
-        cancellationToken?.throwIfCancelled();
-        bytesRead += chunk.length;
-        shaConversion.add(chunk);
-        await _fileSystem.appendBytes(placeholderPath, chunk);
-      }
-      shaConversion.close();
-
-      calculatedSha256 = digestSink.digest?.toString().toLowerCase() ?? '';
+      final copied = await _copyAndHash(
+        sourcePath: cleanSourcePath,
+        destinationPath: placeholderPath,
+        cancellationToken: cancellationToken,
+      );
+      bytesRead = copied.bytes;
+      calculatedSha256 = copied.sha256;
 
       cancellationToken?.throwIfCancelled();
     } catch (e) {
@@ -536,7 +526,50 @@ final class SinglePassArtifactIngestionEngine {
       // La quarantena non deve mai bloccare l'eccezione principale di hash mismatch
     }
   }
+
+  /// Copia [sourcePath] in [destinationPath] calcolando lo SHA-256 nella stessa
+  /// scansione.
+  ///
+  /// Ogni `appendBytes` apre e chiude il file: i chunk di lettura (64 KB) sono
+  /// accumulati e scritti a blocchi, altrimenti la copia di un GGUF scende a
+  /// circa 2 MB/s.
+  Future<({int bytes, String sha256})> _copyAndHash({
+    required String sourcePath,
+    required String destinationPath,
+    ProvisioningCancellationToken? cancellationToken,
+    void Function(int written)? onBytesWritten,
+  }) async {
+    final digestSink = _DigestSink();
+    final shaConversion = sha256.startChunkedConversion(digestSink);
+    final writeBuffer = BytesBuilder(copy: false);
+    var bytesRead = 0;
+
+    Future<void> flush() async {
+      if (writeBuffer.isEmpty) return;
+      await _fileSystem.appendBytes(destinationPath, writeBuffer.takeBytes());
+      onBytesWritten?.call(bytesRead);
+    }
+
+    await for (final chunk in _fileSystem.openRead(sourcePath)) {
+      cancellationToken?.throwIfCancelled();
+      bytesRead += chunk.length;
+      shaConversion.add(chunk);
+      writeBuffer.add(chunk);
+      if (writeBuffer.length >= _writeBlockBytes) await flush();
+    }
+    cancellationToken?.throwIfCancelled();
+    await flush();
+    shaConversion.close();
+
+    return (
+      bytes: bytesRead,
+      sha256: digestSink.digest?.toString().toLowerCase() ?? '',
+    );
+  }
 }
+
+/// Dimensione dei blocchi scritti su disco durante la copia con verifica.
+const int _writeBlockBytes = 8 * 1024 * 1024;
 
 final class _DigestSink implements Sink<Digest> {
   Digest? digest;

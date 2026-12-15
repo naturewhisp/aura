@@ -13,6 +13,7 @@ import '../domain/provisioning_clock.dart';
 import '../domain/provisioning_options.dart';
 import '../domain/release_version_comparer.dart';
 import '../domain/validated_catalog_candidate.dart';
+import '../domain/staging_artifact.dart';
 import '../validation/artifact_import_inspector.dart';
 import '../validation/installed_artifact_verifier.dart';
 import 'artifact_download_engine.dart';
@@ -200,6 +201,34 @@ final class _DefaultModelProvisioningService
         manifest: manifest,
       );
 
+  /// Verifica ed ingerisce un file appena scaricato.
+  ///
+  /// Se il contenuto e corrotto elimina il checkpoint: altrimenti il tentativo
+  /// successivo riuserebbe lo stesso file invece di riscaricarlo.
+  Future<PreparedArtifactInstallation> _ingestDownloaded({
+    required StagingArtifact stagingArtifact,
+    required String operationId,
+    required CatalogArtifactSnapshot provenanceSnapshot,
+    ProvisioningCancellationToken? cancellationToken,
+    void Function(int bytesRead, int totalBytes)? onIngestionProgress,
+  }) async {
+    try {
+      return await _ingestionEngine.ingestAndVerifyToTemporaryStore(
+        sourceFilePath: stagingArtifact.stagingPath,
+        operationId: operationId,
+        provenanceSnapshot: provenanceSnapshot,
+        sourceOwnership: ArtifactSourceOwnership.managedStaging,
+        cancellationToken: cancellationToken,
+        onIngestionProgress: onIngestionProgress,
+      );
+    } on ProvisioningException catch (e) {
+      if (e.reason == ProvisioningFailureReason.hashMismatch) {
+        await _checkpointRepository.deleteCheckpoint(operationId);
+      }
+      rethrow;
+    }
+  }
+
   @override
   Future<ProvisioningResult> provisionRemoteModel({
     required ProvisioningRequest request,
@@ -274,12 +303,10 @@ final class _DefaultModelProvisioningService
     try {
       cancellationToken?.throwIfCancelled();
 
-      final preparedInstallation =
-          await _ingestionEngine.ingestAndVerifyToTemporaryStore(
-        sourceFilePath: stagingArtifact.stagingPath,
+      final preparedInstallation = await _ingestDownloaded(
+        stagingArtifact: stagingArtifact,
         operationId: request.operationId,
         provenanceSnapshot: provenanceSnapshot,
-        sourceOwnership: ArtifactSourceOwnership.managedStaging,
         cancellationToken: cancellationToken,
         onIngestionProgress: (bytesRead, totalBytes) {
           final frac =
@@ -546,13 +573,13 @@ final class _DefaultModelProvisioningService
       acquiredAtUtc: _clock.nowUtc(),
     );
 
-    final prepared = await _ingestionEngine.ingestAndVerifyToTemporaryStore(
-      sourceFilePath: downloadResult.stagingArtifact!.stagingPath,
+    final prepared = await _ingestDownloaded(
+      stagingArtifact: downloadResult.stagingArtifact!,
       operationId: request.operationId,
       provenanceSnapshot: provenanceSnapshot,
-      sourceOwnership: ArtifactSourceOwnership.managedStaging,
       cancellationToken: cancellationToken,
     );
+    await _checkpointRepository.deleteCheckpoint(request.operationId);
 
     return await _coordinator.repairVerifiedArtifact(
       targetInstallationId: request.targetInstallationId,
@@ -683,14 +710,13 @@ final class _DefaultModelProvisioningService
       acquiredAtUtc: _clock.nowUtc(),
     );
 
-    final preparedArtifact =
-        await _ingestionEngine.ingestAndVerifyToTemporaryStore(
-      sourceFilePath: downloadResult.stagingArtifact!.stagingPath,
+    final preparedArtifact = await _ingestDownloaded(
+      stagingArtifact: downloadResult.stagingArtifact!,
       operationId: request.operationId,
       provenanceSnapshot: provenanceSnapshot,
-      sourceOwnership: ArtifactSourceOwnership.managedStaging,
       cancellationToken: cancellationToken,
     );
+    await _checkpointRepository.deleteCheckpoint(request.operationId);
 
     // ------------------------------------------------------------------------
     // FASE 2 (LOCKED): Commit atomico e verifica delle LifecyclePrecondition

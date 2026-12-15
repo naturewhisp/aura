@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:typed_data';
 import 'package:aura_core/aura_offline.dart';
 import 'package:aura_core/aura_testing.dart';
 import 'package:crypto/crypto.dart';
@@ -50,6 +51,69 @@ void main() {
         pathResolver: pathResolver,
         clock: clock,
       );
+    });
+
+    group('Scrittura a blocchi (file letto a chunk da 64 KB)', () {
+      // 9 MB e un resto: più di un blocco di scrittura, 145 chunk di lettura.
+      const size = 9 * 1024 * 1024 + 123;
+      late List<int> bytes;
+      late String sha;
+
+      setUp(() {
+        bytes = Uint8List.fromList(List.generate(size, (i) => i % 251));
+        sha = sha256.convert(bytes).toString();
+        fileSystem.readChunkSize = 64 * 1024;
+      });
+
+      void expectFewAppendsAndSameBytes(String fileNamePart) {
+        final calls = fileSystem.appendCalls.entries
+            .singleWhere((e) => e.key.contains(fileNamePart))
+            .value;
+        expect(calls, lessThanOrEqualTo(10));
+        final copied = fileSystem.byteFiles.entries
+            .singleWhere((e) => e.key.endsWith('model-big.gguf'))
+            .value;
+        expect(copied, hasLength(size));
+        expect(sha256.convert(copied).toString(), equals(sha));
+      }
+
+      test(
+          'modello scaricato: poche scritture, copia identica, avanzamento 100%',
+          () async {
+        final sourcePath = pathResolver.stagingPartPath('op-big');
+        await fileSystem.appendBytes(sourcePath, bytes);
+        final progress = <int>[];
+
+        final result = await engine.ingestAndVerifyToTemporaryStore(
+          sourceFilePath: sourcePath,
+          operationId: 'op-big',
+          provenanceSnapshot: createSnapshot(
+              artifactId: 'model-big', sizeBytes: size, sha256Hex: sha),
+          sourceOwnership: ArtifactSourceOwnership.managedStaging,
+          onIngestionProgress: (done, total) => progress.add(done),
+        );
+
+        expect(result.verifiedSha256, equals(sha));
+        expect(progress.last, equals(size));
+        expectFewAppendsAndSameBytes('model-big.gguf');
+      });
+
+      test('file locale: poche scritture e copia identica', () async {
+        const userPath = r'C:\Users\TestUser\Downloads\grande.gguf';
+        await fileSystem.appendBytes(userPath, bytes);
+
+        final result = await engine.ingestLocalArtifact(
+          sourceFilePath: userPath,
+          operationId: 'local-big',
+          candidateSnapshots: [
+            createSnapshot(
+                artifactId: 'model-big', sizeBytes: size, sha256Hex: sha),
+          ],
+        );
+
+        expect(result.verifiedSha256, equals(sha));
+        expectFewAppendsAndSameBytes('payload.importing');
+      });
     });
 
     // ─── ingestAndVerifyToTemporaryStore ───────────────────────────────────

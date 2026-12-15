@@ -86,10 +86,23 @@ void main() {
       final savedBytes = await fileSystem.readAsBytes(partPath);
       expect(savedBytes.length, equals(100));
 
-      // Il file checkpoint deve essere stato eliminato alla fine
+      // Il checkpoint resta fino all'installazione: se l'app si chiude durante
+      // la verifica, il tentativo successivo riusa il file senza rete.
       final checkpoint =
           await checkpointRepository.readCheckpoint(req.operationId);
-      expect(checkpoint, isNull);
+      expect(checkpoint?.downloadedBytes, equals(100));
+
+      final dopoRiavvio = DefaultArtifactDownloadEngine(
+        httpClient: MockClient((_) async => fail('non deve riscaricare')),
+        fileSystem: fileSystem,
+        pathResolver: pathResolver,
+        checkpointRepository: checkpointRepository,
+        concurrencyController: concurrencyController,
+        clock: clock,
+      );
+      final ripresa = await dopoRiavvio.downloadArtifact(request: req);
+      expect(ripresa.isSuccess, isTrue);
+      expect(await fileSystem.readAsBytes(partPath), equals(payload));
     });
 
     test(

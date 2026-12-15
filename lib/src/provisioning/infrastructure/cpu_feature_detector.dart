@@ -1,5 +1,12 @@
 import 'dart:async';
+import 'dart:convert' show Utf8Decoder;
 import 'dart:io' as io show Platform, Process;
+
+/// Avvia il processo esterno che legge CPUID; sostituibile nei test.
+typedef CpuProbeProcessStarter = Future<io.Process> Function(
+  String executable,
+  List<String> arguments,
+);
 
 /// DTO contenente lo snapshot immutabile delle feature CPUID e dello stato XCR0.
 final class NativeCpuCapabilitySnapshot {
@@ -61,7 +68,22 @@ abstract interface class CpuFeatureDetector {
 
 /// Implementazione predefinita per l'ambiente Windows basata su CPUID nativo ed XGETBV (Fail-Closed).
 final class DefaultCpuFeatureDetector implements CpuFeatureDetector {
-  const DefaultCpuFeatureDetector();
+  const DefaultCpuFeatureDetector({
+    this.probeTimeout = const Duration(seconds: 20),
+    this.maxAttempts = 2,
+    CpuProbeProcessStarter processStarter = io.Process.start,
+  })  : assert(maxAttempts > 0),
+        _processStarter = processStarter;
+
+  /// Durata massima di un tentativo. È volutamente ampia: con la baseline
+  /// fail-closed tutte le varianti del runtime, che richiedono AVX2, vengono
+  /// scartate, quindi un PC solo lento non deve superarla.
+  final Duration probeTimeout;
+
+  /// Tentativi totali quando il processo non risponde entro [probeTimeout].
+  final int maxAttempts;
+
+  final CpuProbeProcessStarter _processStarter;
 
   @override
   Future<Set<String>> detectCpuFeatures() async {
@@ -161,25 +183,48 @@ Add-Type -TypeDefinition $code
 [NativeCpuCheck]::Probe()
 ''';
 
-      final result = await io.Process.run(
-        'powershell',
-        [
-          '-NoProfile',
-          '-Command',
-          script,
-        ],
-      );
-
-      if (result.exitCode == 0) {
-        final out = result.stdout.toString().trim();
-        final snapshot = _parseProbeOutput(out);
-        return classifyCpuFeatures(snapshot);
+      for (var attempt = 0; attempt < maxAttempts; attempt++) {
+        try {
+          final out = await _runProbe(script);
+          if (out == null) break;
+          return classifyCpuFeatures(_parseProbeOutput(out.trim()));
+        } on TimeoutException {
+          // Processo bloccato e già terminato: si ritenta.
+        }
       }
     } catch (_) {
       // Fail-closed in caso di errore nell'esecuzione del processore
     }
 
     return classifyCpuFeatures(NativeCpuCapabilitySnapshot.baseline());
+  }
+
+  /// Esegue la lettura e ne restituisce l'output, o `null` se il processo
+  /// fallisce. Allo scadere di [probeTimeout] termina il processo e lancia
+  /// [TimeoutException].
+  Future<String?> _runProbe(String script) async {
+    final process = await _processStarter(
+      'powershell',
+      ['-NoProfile', '-Command', script],
+    );
+    final out = StringBuffer();
+    final outDone = Completer<void>();
+    final outSub = process.stdout
+        .transform(const Utf8Decoder(allowMalformed: true))
+        .listen(out.write, onDone: outDone.complete, onError: (_) {});
+    final errSub = process.stderr.listen((_) {}, onError: (_) {});
+    try {
+      final exitCode = await Future.wait([process.exitCode, outDone.future])
+          .timeout(probeTimeout)
+          .then((r) => r.first as int);
+      return exitCode == 0 ? out.toString() : null;
+    } on TimeoutException {
+      process.kill();
+      rethrow;
+    } finally {
+      unawaited(outSub.cancel());
+      unawaited(errSub.cancel());
+    }
   }
 
   NativeCpuCapabilitySnapshot _parseProbeOutput(String output) {

@@ -5,6 +5,14 @@ import 'package:crypto/crypto.dart';
 import '../../provisioning/provisioning_test_helpers.dart';
 import 'package:test/test.dart';
 
+/// Evita di avviare PowerShell: questi test non riguardano la lettura della CPU.
+final class _FixedCpuFeatureDetector implements CpuFeatureDetector {
+  const _FixedCpuFeatureDetector();
+
+  @override
+  Future<Set<String>> detectCpuFeatures() async => const {'x64', 'avx2', 'fma'};
+}
+
 final class TestManagedProcess implements ManagedProcess {
   @override
   final int pid;
@@ -409,6 +417,7 @@ void main() {
         pathResolver: pathResolver,
         processLauncher: launcher,
         probeTimeout: const Duration(milliseconds: 100),
+        cpuFeatureDetector: const _FixedCpuFeatureDetector(),
       );
 
       final detection = await service.detect();

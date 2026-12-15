@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| Stato | Approvato dall'utente il 2026-12-15; A1, A2 e A3 completate |
+| Stato | Approvato dall'utente il 2026-12-15; A1, A2, A3 e A4 completate |
 | Data | 2026-12-15 |
 | Ramo | `fase7` |
 | Basato su | [Prove tecniche P1-P5](ANDROID_SPIKE_PLAN.md): da lì vengono tutti i numeri |
@@ -290,7 +290,39 @@ su Windows resta com'era.
 - [x] Pixel 10 Pro, 2026-12-15, copia separata con solo Nano e testo di sistema al 115%: viste tutte le schermate. La vittoria è stata
   aperta da un salvataggio preparato. L'errore di avvio e il testo al 130% sono coperti solo dai test.
 
-## 7. Rischi
+## 7. Tappa A4 in dettaglio
+
+- [x] Secondo piano: se Nano rifiuta (codice 30) il ponte aspetta il rientro e ripete la richiesta. Il limite di 120 s a risposta vale
+  solo con l'app in primo piano; quelli degli agenti sono disattivati, altrimenti una telefonata farebbe valutare il turno alle regole.
+- [x] Annullamento: col tasto indietro si può uscire a metà risposta, dopo un avviso; la partita torna all'ultimo turno concluso.
+  Anche una partita nuova e la chiusura dell'app fermano i modelli.
+- [x] Memoria: quando Android mette l'app tra quelle chiudibili, E4B viene scaricato se è libero meno di un quarto della memoria, e
+  ricaricato al rientro. Sul Pixel, con E4B caricato, la memoria libera è già sotto quella soglia.
+- [x] Calore: dal secondo livello (`THERMAL_STATUS_MODERATE`) avviso in partita ed effetti ridotti, senza toccare la preferenza salvata.
+- [x] GPU: senza OpenCL la scelta di E4B è già bloccata prima del download (A2); se fallisce il caricamento, l'avvio lo dice e offre
+  la configurazione.
+- [x] Quota di Nano: valuta E4B, con avviso; nel replay `evaluator_model` resta quello richiesto e `actual_evaluator` è chi ha risposto.
+  In modalità veloce non c'è un sostituto: l'avviso dice che le risposte sono di riserva.
+
+### Risultati di A4 (2026-12-15, Pixel 10 Pro, 16 GB)
+
+| Prova | Esito |
+|---|---|
+| 30 turni di fila, in carica, Nano + E4B | nessun errore né chiusura; modelli: mediana 9,4 s, massimo 10,5 s |
+| Rallentamento (media dei primi 10 e degli ultimi 10) | 6% |
+| Calore | batteria da 38 a 42 gradi; secondo livello al turno 29, avviso comparso |
+| 30 turni di fila senza carica | nessun errore né chiusura; mediana 8,3 s, massimo 10,4 s; nessun rallentamento; batteria da 71% a 67%, da 39 a 43 gradi |
+| Uscita prima della seconda risposta di Nano (modalità veloce) | rifiutata, ripetuta al rientro, turno completato |
+| Annullamento di E4B | 0,7 s mentre scrive, circa 3 s mentre legge la richiesta; il menu torna subito |
+| App pesante a metà turno (428 MB liberi) | turno completato, memoria liberata in 0,8 s, app non chiusa |
+| Ricaricamento al rientro | 5,4 s; 12,6 s con l'app pesante ancora aperta |
+| Chiusura forzata a metà turno | ripresa dall'ultimo turno concluso |
+
+- [x] Provati dall'utente: schermo spento 26 s e chiamata risposta e chiusa. Turni completi, app mai chiusa; la
+  musica si ferma e riparte a chiamata finita. La chiamata è stata aperta circa 6 s dopo la fine della risposta, non durante.
+- [ ] Coperti solo dai test: quota di Nano esaurita, limite di tempo.
+
+## 8. Rischi
 
 | Rischio | Cosa facciamo |
 |---|---|
@@ -300,6 +332,6 @@ su Windows resta com'era.
 | Il gioco risulta più facile o difficile che su PC | Si vede nelle tue partite di A5; le soglie non si toccano prima |
 | Testo E4B peggiore su Windows con llama.cpp | Non riguarda Android: con LiteRT-LM nelle prove il difetto non c'è |
 
-## 8. Dopo questo piano
+## 9. Dopo questo piano
 
 Voce su Android, testo mostrato mentre viene scritto, schermo orizzontale e tablet.

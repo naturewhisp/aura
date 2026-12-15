@@ -11,9 +11,13 @@ final class StructuredInferenceResult {
   /// Cronologia di tutti i tentativi eseguiti con le relative metriche.
   final List<EvaluatorAttemptTelemetry> attempts;
 
+  /// Modello che ha davvero risposto, se il bridge ha sostituito quello richiesto.
+  final String? actualModelId;
+
   const StructuredInferenceResult({
     required this.value,
     required this.mode,
     this.attempts = const [],
+    this.actualModelId,
   });
 }

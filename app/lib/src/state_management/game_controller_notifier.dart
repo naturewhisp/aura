@@ -307,6 +307,11 @@ class GameControllerNotifier extends ChangeNotifier {
   /// build e identità dei modelli effettivamente caricati.
   SessionProvenanceMetadata? _observedRuntimeProvenance;
 
+  /// Simula un runtime gestito osservato senza avviare `llama-server`.
+  @visibleForTesting
+  set observedRuntimeProvenance(SessionProvenanceMetadata? value) =>
+      _observedRuntimeProvenance = value;
+
   /// Backend di inferenza osservato per i runtime non gestiti ('unknown' prima del bootstrap).
   String _observedRuntimeBackend = 'unknown';
 
@@ -1323,6 +1328,7 @@ class GameControllerNotifier extends ChangeNotifier {
           inferenceBridge: bridge,
           outputValidator: outputValidator,
           modelId: actorModelId,
+          observedModelId: _observedRuntimeProvenance?.actorModelId,
           thinking: reasoningEnabled,
           conciseReasoning: reasoningEnabled && conciseReasoning,
           inferenceTimeout: inferenceTimeouts.actor,
@@ -1477,13 +1483,13 @@ class GameControllerNotifier extends ChangeNotifier {
         actorRequestId: "app-req-$turnId",
         actorResponseHash: cleanActorResponse.hashCode.toString(),
         evaluatorModel: evaluatorRes.requestedEvaluator,
-        actualEvaluator: evaluatorRes.actualEvaluator,
+        actualEvaluator: turnProv.actualEvaluatorModelId,
         evaluatorExecutionMode: evaluatorRes.executionMode.name,
         usedRuleFallback: evaluatorRes.usedRuleFallback,
         fallbackReason: evaluatorRes.primaryFailureReason,
         evaluatorAttempts:
             evaluatorRes.attempts.map((a) => a.toJson()).toList(),
-        actorModel: actorModelId,
+        actorModel: turnProv.actualActorModelId,
         latencyTotalMs: duration.inMilliseconds,
         eventId: "app-req-$turnId-evt",
         eventType: command.type == TurnCommandType.override

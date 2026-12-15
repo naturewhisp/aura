@@ -74,6 +74,7 @@ class AgentRuntimeContext {
   final InferenceBridge inferenceBridge;
   final OutputValidator outputValidator;
   final String modelId;
+  final String? observedModelId;
   final bool? thinking;
   final bool conciseReasoning;
   final Duration? inferenceTimeout;
@@ -83,6 +84,7 @@ class AgentRuntimeContext {
     required this.inferenceBridge,
     required this.outputValidator,
     required this.modelId,
+    this.observedModelId,
     this.thinking,
     this.conciseReasoning = false,
     this.inferenceTimeout,
@@ -91,6 +93,8 @@ class AgentRuntimeContext {
 ```
 
 > [!NOTE]
+> `modelId` instrada la richiesta e può essere un alias o il nome del profilo; `observedModelId` è il modello davvero caricato e compare nei log.
+>
 > `inferenceTimeout` (`Duration?`) controlla il timeout applicativo per la singola inferenza primaria dell'agente. Se `null`, nessun timeout aggiuntivo viene applicato oltre a quello di trasporto HTTP. Il timeout si applica tramite `Future.timeout`, che non garantisce la cancellazione della richiesta HTTP sottostante — si limita a completare il Future con un errore di timeout.
 
 ### 3.1 Input / Output del Valutatore

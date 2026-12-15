@@ -1900,6 +1900,25 @@ void _sessionTests() {
       expect(updatedJson['state']['session_id'], equals('legacy-e2e'));
     });
 
+    test('15b. il replay riporta i modelli caricati, non quelli del profilo',
+        () async {
+      final notifier = makeNotifier();
+      await notifier.startNewGame();
+      notifier.observedRuntimeProvenance =
+          notifier.logger.sessionProvenance!.copyWith(
+        actorModelId: 'gemma-4-E4B-it-Q6_K.gguf',
+        evaluatorModelId: 'gemma-4-E4B-it-Q6_K.gguf',
+      );
+
+      await notifier.submitTurn('apri la porta');
+
+      final entry = notifier.logger.entries.single;
+      expect(entry.usedRuleFallback, isFalse);
+      expect(entry.actorModel, equals('gemma-4-E4B-it-Q6_K.gguf'));
+      expect(entry.actualEvaluator, equals('gemma-4-E4B-it-Q6_K.gguf'));
+      expect(entry.evaluatorModel, equals(notifier.evaluatorModelId));
+    });
+
     test(
         '15. submitTurn produce replay con sessionProvenance e generationProvenance',
         () async {

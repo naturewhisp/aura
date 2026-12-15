@@ -5,11 +5,13 @@ void main() {
   final sha = 'a' * 64;
 
   SessionProvenanceMetadata provenance(
-          {required String evaluatorSha, required int evaluatorContext}) =>
+          {required String evaluatorSha,
+          required int evaluatorContext,
+          String backend = 'android_litert_lm'}) =>
       SessionProvenanceFactory.fromRuntimeObservation(
         sessionId: 's',
         datasetSource: DatasetSource.humanPlaytest,
-        runtimeBackend: 'android_litert_lm',
+        runtimeBackend: backend,
         runtimeAcceleration: 'gpu',
         llamaCppBuild: 'unknown',
         actorModelId: 'gemma-4-e4b-it',
@@ -35,6 +37,15 @@ void main() {
     expect(fields, contains('evaluatorModelSha256'));
     expect(fields, isNot(contains('actorModelSha256')));
     expect(fields, isNot(contains('llamaCppBuild')));
+  });
+
+  test('anche con AICore servono le impronte per entrare nei dataset', () {
+    final fields = provenance(
+            evaluatorSha: '', evaluatorContext: 4096, backend: 'android_aicore')
+        .validate()
+        .issues
+        .map((i) => i.field);
+    expect(fields, contains('evaluatorModelSha256'));
   });
 
   test('la provenance Android sopravvive a toJson e fromJson', () {

@@ -347,7 +347,8 @@ class SessionProvenanceMetadata {
     // Se è A.U.R.A. a caricare i modelli, le loro impronte devono essere note (64 char hex).
     final sha256Hex = RegExp(r'^[0-9a-fA-F]{64}$');
     if (runtimeBackend == 'managed_llama_server' ||
-        runtimeBackend == 'android_litert_lm') {
+        runtimeBackend == 'android_litert_lm' ||
+        runtimeBackend == 'android_aicore') {
       for (final (field, value) in [
         ('actorModelSha256', actorModelSha256),
         ('evaluatorModelSha256', evaluatorModelSha256),

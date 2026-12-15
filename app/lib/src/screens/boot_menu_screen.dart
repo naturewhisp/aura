@@ -17,6 +17,7 @@ import '../widgets/overwrite_session_dialog.dart';
 import 'first_run_model_setup_screen.dart';
 import 'new_connection_briefing_screen.dart';
 import '../platform/desktop_shell_provider.dart';
+import '../platform/embedded_engine.dart';
 import '../theme/terminal_typography.dart';
 
 /// Schermata iniziale di Boot e Menu Principale dell'applicazione A.U.R.A.
@@ -57,8 +58,8 @@ class BootMenuScreen extends StatefulWidget {
   /// rilevamento del runtime (probe di processo e verifica d'integrità).
   final FirstRunSetupState? startupSetupState;
 
-  /// Motore dichiarato dal composition root; se presente non si rileva `llama-server`.
-  final String? engineLabel;
+  /// Motore interno all'app (Android); se presente non si rileva `llama-server`.
+  final EmbeddedEngine? embeddedEngine;
 
   /// Costruisce una schermata [BootMenuScreen] a partire dal notifier.
   const BootMenuScreen({
@@ -73,7 +74,7 @@ class BootMenuScreen extends StatefulWidget {
     this.initialSubScreen = "boot",
     this.onDisconnect,
     this.startupSetupState,
-    this.engineLabel,
+    this.embeddedEngine,
   });
 
   @override
@@ -98,6 +99,9 @@ class _BootMenuScreenState extends State<BootMenuScreen>
   bool _bootCompleted = false;
   bool _hasBootError = false;
   bool _managedBootstrapFailed = false;
+
+  /// Il motore interno sta occupando la GPU: lo sfondo animato andrebbe a scatti.
+  bool _embeddedEngineLoading = false;
   final FocusNode _focusNode = FocusNode();
   final TextEditingController _settingsDisplayNameController =
       TextEditingController();
@@ -138,7 +142,7 @@ class _BootMenuScreenState extends State<BootMenuScreen>
   }
 
   Future<void> _refreshRuntimeStatus() async {
-    if (widget.engineLabel != null) return;
+    if (widget.embeddedEngine != null) return;
     try {
       final detection = widget.startupSetupState?.runtimeDetectionResult ??
           await widget.dependencyService.detect();
@@ -202,7 +206,7 @@ class _BootMenuScreenState extends State<BootMenuScreen>
       }
 
       final RuntimeAcceleration? acceleration;
-      if (widget.engineLabel != null) {
+      if (widget.embeddedEngine != null) {
         acceleration = null;
       } else {
         final detection = widget.startupSetupState?.runtimeDetectionResult ??
@@ -211,7 +215,7 @@ class _BootMenuScreenState extends State<BootMenuScreen>
       }
 
       final accelLabel = switch (acceleration) {
-        null => widget.engineLabel!,
+        null => widget.embeddedEngine!.label(),
         RuntimeAcceleration.cuda => 'CUDA (NVIDIA GPU ACCELERATED)',
         RuntimeAcceleration.vulkan => 'VULKAN (GPU ACCELERATED)',
         RuntimeAcceleration.metal => 'METAL (APPLE SILICON GPU ACCELERATED)',
@@ -235,7 +239,29 @@ class _BootMenuScreenState extends State<BootMenuScreen>
       final ModelInitializationResult modelResult;
 
       if (widget.initializeModels != null) {
-        modelResult = await widget.initializeModels!();
+        if (widget.embeddedEngine != null) {
+          final notice = widget.embeddedEngine!.loadingNotice?.call();
+          if (notice != null) _appendBootLog("AURA_INIT> $notice");
+          setState(() => _embeddedEngineLoading = true);
+          // Il motore non comunica l'avanzamento: la barra rallenta senza mai
+          // raggiungere la fine prima del caricamento vero.
+          vramProgressTimer =
+              Timer.periodic(const Duration(milliseconds: 300), (timer) {
+            if (!mounted) {
+              timer.cancel();
+              return;
+            }
+            setState(() => _bootProgress += (0.96 - _bootProgress) * 0.015);
+          });
+        }
+        try {
+          modelResult = await widget.initializeModels!();
+        } finally {
+          vramProgressTimer?.cancel();
+          if (mounted && _embeddedEngineLoading) {
+            setState(() => _embeddedEngineLoading = false);
+          }
+        }
       } else {
         try {
           await widget.notifier.performManagedBootstrap(
@@ -746,9 +772,10 @@ class _BootMenuScreenState extends State<BootMenuScreen>
             backgroundColor: Colors.black,
             body: Stack(
               children: [
-                const Positioned.fill(
-                  child: AudioReactiveBackground(),
-                ),
+                if (!_embeddedEngineLoading)
+                  const Positioned.fill(
+                    child: AudioReactiveBackground(),
+                  ),
                 SafeArea(
                   child: Padding(
                     padding: const EdgeInsets.all(24.0),
@@ -781,6 +808,19 @@ class _BootMenuScreenState extends State<BootMenuScreen>
           onBack: _backToMainMenu,
         );
       case "onboarding":
+        final engine = widget.embeddedEngine;
+        if (engine != null) {
+          return engine.buildSetup(
+            // Il motore può essere cambiato: si ripete l'avvio per caricarlo.
+            onComplete: () {
+              setState(() => _subScreen = "boot");
+              _retryBootSequence();
+            },
+            onCancel: _hasBootError
+                ? null
+                : () => setState(() => _subScreen = "settings"),
+          );
+        }
         final services = _services();
         return FirstRunModelSetupScreen(
           firstRunFacade: widget.firstRunFacade ?? services.firstRunFacade,
@@ -904,6 +944,13 @@ class _BootMenuScreenState extends State<BootMenuScreen>
                   : const SizedBox.shrink(),
             ),
           ),
+          if (_hasBootError && widget.embeddedEngine != null)
+            Center(
+              child: _buildRetroLinkButton(
+                "APRI LA CONFIGURAZIONE",
+                () => setState(() => _subScreen = "onboarding"),
+              ),
+            ),
           const SizedBox(height: 20.0),
         ],
       ),
@@ -1391,103 +1438,9 @@ class _BootMenuScreenState extends State<BootMenuScreen>
               const SizedBox(height: 24.0),
 
               // CONFIGURAZIONE INFERENZA & SETUP MODELLI
-              const Text(
-                "CONFIGURAZIONE INFERENZA & TOPOLOGIA MODELLI",
-                style: TextStyle(
-                  fontFamily: 'monospace',
-                  color: Color(0xFF00FF66),
-                  fontSize: 15.0,
-                  fontWeight: FontWeight.bold,
-                  letterSpacing: 1.0,
-                ),
-              ),
-              const SizedBox(height: 12.0),
-              Container(
-                padding: const EdgeInsets.all(16.0),
-                decoration: BoxDecoration(
-                  border: Border.all(color: const Color(0xFF005522)),
-                  color: const Color(0xFF001104),
-                ),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    const Text(
-                      "STATO RUNTIME & ACCELERAZIONE HARDWARE:",
-                      style: TextStyle(
-                        fontFamily: 'monospace',
-                        color: Color(0xFF00FF66),
-                        fontSize: 13.0,
-                        fontWeight: FontWeight.bold,
-                      ),
-                    ),
-                    const SizedBox(height: 8.0),
-                    Builder(
-                      builder: (context) {
-                        final accelText =
-                            switch (_detectionResult?.acceleration) {
-                          RuntimeAcceleration.cuda =>
-                            'CUDA (NVIDIA GPU ACCELERATED)',
-                          RuntimeAcceleration.vulkan =>
-                            'VULKAN (GPU ACCELERATED)',
-                          RuntimeAcceleration.metal =>
-                            'METAL (APPLE SILICON GPU ACCELERATED)',
-                          RuntimeAcceleration.cpu =>
-                            'CPU (NESSUNA ACCELERAZIONE GPU)',
-                          null => 'Rilevamento in corso...',
-                        };
-                        final execPath = _detectionResult?.effectiveCandidate ??
-                            _detectionResult?.configuredCandidate ??
-                            'Non configurato';
-                        final evalRef =
-                            _runtimeSnapshot?.modelConfiguration.evaluator;
-                        final evalModel = evalRef is ManagedModelReference
-                            ? 'Managed [${evalRef.installationId}]'
-                            : (evalRef is ExternalModelReference
-                                ? 'Esterno [${evalRef.absolutePath}]'
-                                : widget.notifier.evaluatorModelId);
-
-                        final actorRef =
-                            _runtimeSnapshot?.modelConfiguration.actor;
-                        final actorModel = actorRef is ManagedModelReference
-                            ? 'Managed [${actorRef.installationId}]'
-                            : (actorRef is ExternalModelReference
-                                ? 'Esterno [${actorRef.absolutePath}]'
-                                : widget.notifier.actorModelId);
-                        final preflightText =
-                            _runtimeSnapshot?.lastPreflightResult.isReady ==
-                                    true
-                                ? 'PRONTO / OPERATIVO (Local IPC)'
-                                : 'CONFIGURAZIONE INCOMPLETA / ATTESA VERIFICA';
-
-                        return Text(
-                          "• Hardware Rilevato: $accelText\n"
-                          "• Eseguibile Backend: $execPath\n"
-                          "• Modello Valutatore: $evalModel\n"
-                          "• Modello Attore (PANOPTICON): $actorModel\n"
-                          "• Stato Preflight: $preflightText",
-                          style: const TextStyle(
-                            fontFamily: 'monospace',
-                            color: Color(0xFF88FFB0),
-                            fontSize: 12.0,
-                            height: 1.5,
-                          ),
-                        );
-                      },
-                    ),
-                    const SizedBox(height: 16.0),
-                    Center(
-                      child: _buildRetroLinkButton(
-                        "⚙ RIAVVIA CONFIGURAZIONE GUIDATA (MODEL SETUP WIZARD)",
-                        () {
-                          setState(() {
-                            _subScreen = "onboarding";
-                          });
-                        },
-                      ),
-                    ),
-                  ],
-                ),
-              ),
+              ...widget.embeddedEngine != null
+                  ? _buildEmbeddedEngineSettings()
+                  : _buildDesktopInferenceSettings(),
               const SizedBox(height: 24.0),
 
               // 5. Shader visual effect (Accessibility mode)
@@ -1505,6 +1458,130 @@ class _BootMenuScreenState extends State<BootMenuScreen>
         ),
       ],
     );
+  }
+
+  List<Widget> _buildEmbeddedEngineSettings() {
+    return [
+      const Text(
+        "MOTORE DI GIOCO",
+        style: TextStyle(
+          fontFamily: 'monospace',
+          color: Color(0xFF00FF66),
+          fontSize: 15.0,
+          fontWeight: FontWeight.bold,
+          letterSpacing: 1.0,
+        ),
+      ),
+      const SizedBox(height: 12.0),
+      Text(
+        widget.embeddedEngine!.label(),
+        style: const TextStyle(
+          fontFamily: 'monospace',
+          color: Color(0xFF88FFB0),
+          fontSize: 12.0,
+        ),
+      ),
+      const SizedBox(height: 12.0),
+      _buildRetroLinkButton(
+        "CAMBIA MOTORE O GESTISCI IL MODELLO",
+        () => setState(() => _subScreen = "onboarding"),
+      ),
+    ];
+  }
+
+  List<Widget> _buildDesktopInferenceSettings() {
+    return [
+      const Text(
+        "CONFIGURAZIONE INFERENZA & TOPOLOGIA MODELLI",
+        style: TextStyle(
+          fontFamily: 'monospace',
+          color: Color(0xFF00FF66),
+          fontSize: 15.0,
+          fontWeight: FontWeight.bold,
+          letterSpacing: 1.0,
+        ),
+      ),
+      const SizedBox(height: 12.0),
+      Container(
+        padding: const EdgeInsets.all(16.0),
+        decoration: BoxDecoration(
+          border: Border.all(color: const Color(0xFF005522)),
+          color: const Color(0xFF001104),
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            const Text(
+              "STATO RUNTIME & ACCELERAZIONE HARDWARE:",
+              style: TextStyle(
+                fontFamily: 'monospace',
+                color: Color(0xFF00FF66),
+                fontSize: 13.0,
+                fontWeight: FontWeight.bold,
+              ),
+            ),
+            const SizedBox(height: 8.0),
+            Builder(
+              builder: (context) {
+                final accelText = switch (_detectionResult?.acceleration) {
+                  RuntimeAcceleration.cuda => 'CUDA (NVIDIA GPU ACCELERATED)',
+                  RuntimeAcceleration.vulkan => 'VULKAN (GPU ACCELERATED)',
+                  RuntimeAcceleration.metal =>
+                    'METAL (APPLE SILICON GPU ACCELERATED)',
+                  RuntimeAcceleration.cpu => 'CPU (NESSUNA ACCELERAZIONE GPU)',
+                  null => 'Rilevamento in corso...',
+                };
+                final execPath = _detectionResult?.effectiveCandidate ??
+                    _detectionResult?.configuredCandidate ??
+                    'Non configurato';
+                final evalRef = _runtimeSnapshot?.modelConfiguration.evaluator;
+                final evalModel = evalRef is ManagedModelReference
+                    ? 'Managed [${evalRef.installationId}]'
+                    : (evalRef is ExternalModelReference
+                        ? 'Esterno [${evalRef.absolutePath}]'
+                        : widget.notifier.evaluatorModelId);
+
+                final actorRef = _runtimeSnapshot?.modelConfiguration.actor;
+                final actorModel = actorRef is ManagedModelReference
+                    ? 'Managed [${actorRef.installationId}]'
+                    : (actorRef is ExternalModelReference
+                        ? 'Esterno [${actorRef.absolutePath}]'
+                        : widget.notifier.actorModelId);
+                final preflightText =
+                    _runtimeSnapshot?.lastPreflightResult.isReady == true
+                        ? 'PRONTO / OPERATIVO (Local IPC)'
+                        : 'CONFIGURAZIONE INCOMPLETA / ATTESA VERIFICA';
+
+                return Text(
+                  "• Hardware Rilevato: $accelText\n"
+                  "• Eseguibile Backend: $execPath\n"
+                  "• Modello Valutatore: $evalModel\n"
+                  "• Modello Attore (PANOPTICON): $actorModel\n"
+                  "• Stato Preflight: $preflightText",
+                  style: const TextStyle(
+                    fontFamily: 'monospace',
+                    color: Color(0xFF88FFB0),
+                    fontSize: 12.0,
+                    height: 1.5,
+                  ),
+                );
+              },
+            ),
+            const SizedBox(height: 16.0),
+            Center(
+              child: _buildRetroLinkButton(
+                "⚙ RIAVVIA CONFIGURAZIONE GUIDATA (MODEL SETUP WIZARD)",
+                () {
+                  setState(() {
+                    _subScreen = "onboarding";
+                  });
+                },
+              ),
+            ),
+          ],
+        ),
+      ),
+    ];
   }
 
   // UTILITY BUILDERS FOR UI COMPONENT AESTHETICS

@@ -14,20 +14,29 @@ abstract final class AndroidModelSpec {
       '5fe10535721076d52470ace26f54952b1648fbbaf5e56f707e5432a74dc5bd1d';
 }
 
+/// Motore scelto dal giocatore nella configurazione guidata.
+enum AndroidEngineMode {
+  /// Gemma 4 E4B come Attore; Valutatore Gemini Nano, o E4B dove Nano manca.
+  standard,
+
+  /// Gemini Nano per entrambi i ruoli: più veloce, risposte meno curate.
+  nanoOnly,
+}
+
 /// Esito del caricamento dei motori sul telefono.
 final class AndroidEngineStatus {
   /// Gemini Nano è disponibile e pronto.
-  final bool evaluatorReady;
+  final bool nanoReady;
 
   /// Gemma 4 E4B è caricato sulla GPU.
-  final bool actorReady;
+  final bool e4bReady;
 
-  /// Contesto di Gemma 4 E4B dichiarato dal motore, in token.
+  /// Contesto di Gemma 4 E4B dichiarato dal motore, in token; 0 se non è caricato.
   final int contextTokens;
 
   const AndroidEngineStatus({
-    required this.evaluatorReady,
-    required this.actorReady,
+    required this.nanoReady,
+    required this.e4bReady,
     required this.contextTokens,
   });
 }
@@ -54,16 +63,22 @@ final class AndroidInferenceBridge implements InferenceBridge {
       (await _invoke<String>('dataDir')) ?? (throw _failure('engine', null));
 
   /// Verifica il modello e carica i motori. Se fallisce, nessun motore resta attivo per l'app.
-  Future<AndroidEngineStatus> load({required String modelPath}) async {
+  Future<AndroidEngineStatus> load({required String modelPath}) =>
+      _load('load', {
+        'modelPath': modelPath,
+        'sizeBytes': AndroidModelSpec.sizeBytes,
+        'sha256': AndroidModelSpec.sha256,
+      });
+
+  /// Prepara solo Gemini Nano: non serve alcun file.
+  Future<AndroidEngineStatus> loadNanoOnly() => _load('loadNanoOnly');
+
+  Future<AndroidEngineStatus> _load(String method, [Object? arguments]) async {
     _status = null;
-    final raw = await _invoke<Map<Object?, Object?>>('load', {
-      'modelPath': modelPath,
-      'sizeBytes': AndroidModelSpec.sizeBytes,
-      'sha256': AndroidModelSpec.sha256,
-    });
+    final raw = await _invoke<Map<Object?, Object?>>(method, arguments);
     final status = AndroidEngineStatus(
-      evaluatorReady: raw?['evaluatorReady'] == true,
-      actorReady: raw?['actorReady'] == true,
+      nanoReady: raw?['nanoReady'] == true,
+      e4bReady: raw?['e4bReady'] == true,
       contextTokens: raw?['contextTokens'] as int? ?? 0,
     );
     return _status = status;
@@ -78,8 +93,11 @@ final class AndroidInferenceBridge implements InferenceBridge {
   @override
   Future<List<String>> discoverModels() async {
     final status = _status;
-    if (status == null || !status.actorReady) return const [];
-    return [if (status.evaluatorReady) nanoModelId, e4bModelId];
+    if (status == null) return const [];
+    return [
+      if (status.nanoReady) nanoModelId,
+      if (status.e4bReady) e4bModelId,
+    ];
   }
 
   @override
@@ -163,6 +181,10 @@ final class AndroidInferenceBridge implements InferenceBridge {
           code: RuntimeFailureCode.modelLoadFailed,
           message:
               'La GPU di questo telefono non riesce ad avviare il modello.',
+        ),
+      'nanoMissing' => const RuntimeFailure(
+          code: RuntimeFailureCode.modelMissing,
+          message: 'Gemini Nano non è pronto su questo telefono.',
         ),
       'modelMissing' => const RuntimeFailure(
           code: RuntimeFailureCode.modelMissing,

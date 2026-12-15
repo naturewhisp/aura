@@ -13,5 +13,8 @@ class EngineException(val code: String, message: String, cause: Throwable? = nul
         const val MODEL_MISSING = "modelMissing"
         const val MODEL_CORRUPT = "modelCorrupt"
         const val ENGINE = "engine"
+        const val NANO_MISSING = "nanoMissing"
+        const val NO_SPACE = "noSpace"
+        const val DOWNLOAD = "download"
     }
 }

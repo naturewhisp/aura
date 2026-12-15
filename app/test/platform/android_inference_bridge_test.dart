@@ -21,7 +21,7 @@ void main() {
   tearDown(() => messenger.setMockMethodCallHandler(channel, null));
 
   Map<String, Object> status({required bool nano}) =>
-      {'evaluatorReady': nano, 'actorReady': true, 'contextTokens': 4096};
+      {'nanoReady': nano, 'e4bReady': true, 'contextTokens': 4096};
 
   const messages = [
     {'role': 'system', 'content': 'regole'},
@@ -55,6 +55,15 @@ void main() {
     final bridge = AndroidInferenceBridge();
     await bridge.load(modelPath: 'm');
     expect(await bridge.discoverModels(), ['gemma-4-e4b-it']);
+  });
+
+  test('la modalità veloce offre solo Nano e non cita alcun file', () async {
+    reply((_) => {'nanoReady': true, 'e4bReady': false, 'contextTokens': 0});
+    final bridge = AndroidInferenceBridge();
+    await bridge.loadNanoOnly();
+    expect(await bridge.discoverModels(), ['gemini-nano']);
+    expect(calls.single.method, 'loadNanoOnly');
+    expect(calls.single.arguments, isNull);
   });
 
   test('un caricamento fallito o lo scaricamento azzerano i modelli', () async {

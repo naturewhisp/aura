@@ -11,6 +11,7 @@ import 'src/platform/android/android_app.dart';
 import 'src/platform/desktop_shell_provider.dart';
 import 'src/platform/desktop_shortcuts.dart';
 import 'src/platform/desktop_window_controller_factory.dart';
+import 'src/platform/embedded_engine.dart';
 import 'src/screens/terminal_screen.dart';
 import 'src/screens/app_startup_gate.dart';
 import 'src/audio/audio_manager.dart';
@@ -60,7 +61,7 @@ class AuraApp extends StatefulWidget {
   /// Coordinatore dello spegnimento dell'applicazione (opzionale nei test).
   final ApplicationShutdownCoordinator? shutdownCoordinator;
 
-  /// Avvio dei modelli fornito dal composition root (Android) o dai test.
+  /// Avvio dei modelli fornito dai test.
   ///
   /// Se presente, sostituisce il bootstrap gestito di `llama-server`.
   final Future<ModelInitializationResult> Function()? initializeModels;
@@ -74,8 +75,8 @@ class AuraApp extends StatefulWidget {
   /// Destinazione iniziale che salta l'ispezione della configurazione desktop.
   final StartupDestination? initialStartupDestination;
 
-  /// Motore dichiarato dal composition root; se assente si rileva `llama-server`.
-  final String? engineLabel;
+  /// Motore interno all'app (Android); se assente si usa `llama-server`.
+  final EmbeddedEngine? embeddedEngine;
 
   /// Crea un'istanza di [AuraApp].
   const AuraApp({
@@ -89,7 +90,7 @@ class AuraApp extends StatefulWidget {
     this.firstRunFacade,
     this.services,
     this.initialStartupDestination,
-    this.engineLabel,
+    this.embeddedEngine,
   });
 
   @override
@@ -286,7 +287,7 @@ class _AuraAppState extends State<AuraApp> with WidgetsBindingObserver {
                           onDisconnect: _shutdownCoordinator.requestShutdown,
                           initialStartupDestination:
                               widget.initialStartupDestination,
-                          engineLabel: widget.engineLabel,
+                          embeddedEngine: widget.embeddedEngine,
                         );
                       }
                     },

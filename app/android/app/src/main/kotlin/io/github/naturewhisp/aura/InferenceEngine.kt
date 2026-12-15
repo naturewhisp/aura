@@ -14,7 +14,7 @@ import kotlinx.coroutines.runBlocking
  */
 class InferenceEngine private constructor(cacheDir: File) {
     private val queue = Executors.newSingleThreadExecutor { Thread(null, it, "aura-llm", STACK_BYTES) }
-    private val nano = NanoEvaluator()
+    private val nano = NanoModel()
     private val e4b = E4bActor(cacheDir)
 
     /** Esegue [block] sul thread dei modelli e consegna l'esito a [onResult]. */
@@ -28,19 +28,45 @@ class InferenceEngine private constructor(cacheDir: File) {
         }
     }
 
+    /** Carica Nano ed E4B; se Nano manca, E4B copre entrambi i ruoli. */
     fun load(modelPath: String, sizeBytes: Long, sha256: String): Map<String, Any> {
         ModelFile(File(modelPath), sizeBytes, sha256).verify()
         e4b.load(modelPath)
         return mapOf(
-            "evaluatorReady" to runBlocking { nano.load() },
-            "actorReady" to true,
+            "nanoReady" to runBlocking { nano.load() },
+            "e4bReady" to true,
             "contextTokens" to E4bActor.CONTEXT_TOKENS,
         )
     }
 
+    /** Modalità veloce: solo Nano, senza tenere E4B in memoria. */
+    fun loadNanoOnly(): Map<String, Any> {
+        e4b.unload()
+        if (!runBlocking { nano.load() }) {
+            throw EngineException(EngineException.NANO_MISSING, "Gemini Nano non è pronto su questo telefono.")
+        }
+        return mapOf("nanoReady" to true, "e4bReady" to false, "contextTokens" to 0)
+    }
+
+    fun nanoStatus(): String = runBlocking { nano.status() }
+
+    /** Avvia il download di Nano, gestito da Android, senza occupare la coda dei modelli. */
+    fun startNanoDownload() {
+        Thread({
+            val outcome = runCatching { runBlocking { nano.download() } }
+            Log.i(TAG, "nano download esito=${outcome.exceptionOrNull()?.javaClass?.simpleName ?: "ok"}")
+        }, "aura-nano-download").start()
+    }
+
+    /** Elimina il modello dopo averlo tolto dalla memoria. */
+    fun deleteModel(store: ModelStore) {
+        e4b.unload()
+        store.deleteAll()
+    }
+
     fun generate(modelId: String, messages: List<ChatMessage>, temperature: Double, maxTokens: Int): String =
         when (modelId) {
-            NANO_ID -> runBlocking { nano.generate(messages, maxTokens) }
+            NANO_ID -> runBlocking { nano.generate(messages, temperature, maxTokens) }
             E4B_ID -> e4b.generate(messages, temperature, maxTokens)
             else -> throw EngineException(EngineException.ENGINE, "Modello sconosciuto.")
         }

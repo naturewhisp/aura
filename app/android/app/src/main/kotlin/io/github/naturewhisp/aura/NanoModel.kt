@@ -11,9 +11,10 @@ import com.google.mlkit.genai.prompt.SystemInstruction
 import com.google.mlkit.genai.prompt.TextPart
 import com.google.mlkit.genai.prompt.content
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.collect
 
 /** Gemini Nano tramite AICore: il modello è gestito da Android, fuori dalla memoria dell'app. */
-class NanoEvaluator {
+class NanoModel {
     private var model: GenerativeModel? = null
 
     /** Prepara Nano. Restituisce false se il telefono non lo offre o non l'ha ancora scaricato. */
@@ -30,7 +31,34 @@ class NanoEvaluator {
         }
     }
 
-    suspend fun generate(messages: List<ChatMessage>, maxTokens: Int): String {
+    /** Stato di Nano su questo telefono, con i nomi usati dal lato Dart. */
+    suspend fun status(): String {
+        val client = model ?: Generation.getClient()
+        return try {
+            when (client.checkStatus()) {
+                FeatureStatus.AVAILABLE -> "available"
+                FeatureStatus.DOWNLOADABLE -> "downloadable"
+                FeatureStatus.DOWNLOADING -> "downloading"
+                else -> "unavailable"
+            }
+        } catch (e: GenAiException) {
+            "unavailable"
+        } finally {
+            if (client !== model) client.close()
+        }
+    }
+
+    /** Chiede ad Android di scaricare Nano; ritorna a download concluso o fallito. */
+    suspend fun download() {
+        val client = Generation.getClient()
+        try {
+            client.download().collect()
+        } finally {
+            client.close()
+        }
+    }
+
+    suspend fun generate(messages: List<ChatMessage>, requested: Double, maxTokens: Int): String {
         val nano = model ?: throw EngineException(EngineException.ENGINE, "Gemini Nano non è caricato.")
         val system = messages.filter { it.role == "system" }.joinToString("\n\n") { it.content }
         val chat = messages.filter { it.role != "system" }.map { message ->
@@ -39,8 +67,8 @@ class NanoEvaluator {
         }
         val request = GenerateContentRequest.Builder(chat).apply {
             systemInstruction = SystemInstruction(system)
-            temperature = 0f
-            topK = 1
+            temperature = requested.toFloat()
+            topK = if (requested <= 0.0) 1 else 40
             maxOutputTokens = maxTokens
             enableThinking = false
         }.build()

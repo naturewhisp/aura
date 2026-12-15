@@ -1,7 +1,6 @@
 package io.github.naturewhisp.aura
 
 import java.io.File
-import java.security.MessageDigest
 
 /**
  * File del modello con dimensione e SHA-256 attese.
@@ -18,23 +17,17 @@ class ModelFile(private val file: File, private val sizeBytes: Long, private val
         if (file.length() != sizeBytes) throw corrupt()
         if (marker.isFile && marker.readText() == fingerprint) return
         marker.delete()
-        if (digest() != sha256) throw corrupt()
-        marker.writeText(fingerprint)
+        if (file.inputStream().use { digest(it) } != sha256) throw corrupt()
+        markVerified()
+    }
+
+    /** Da chiamare solo dopo aver controllato la SHA-256 del contenuto. */
+    fun markVerified() = marker.writeText(fingerprint)
+
+    fun clearVerified() {
+        marker.delete()
     }
 
     private fun corrupt() =
         EngineException(EngineException.MODEL_CORRUPT, "Il file del modello è incompleto o alterato.")
-
-    private fun digest(): String {
-        val digest = MessageDigest.getInstance("SHA-256")
-        val buffer = ByteArray(4 shl 20)
-        file.inputStream().use { input ->
-            while (true) {
-                val read = input.read(buffer)
-                if (read < 0) break
-                digest.update(buffer, 0, read)
-            }
-        }
-        return digest.digest().joinToString("") { "%02x".format(it) }
-    }
 }

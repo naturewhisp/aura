@@ -1,0 +1,193 @@
+package io.github.naturewhisp.aura
+
+import java.io.File
+import java.net.HttpURLConnection
+import java.net.InetAddress
+import java.net.ServerSocket
+import java.net.Socket
+import java.net.SocketException
+import kotlin.concurrent.thread
+import org.junit.After
+import org.junit.Assert.assertArrayEquals
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertThrows
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Rule
+import org.junit.Test
+import org.junit.rules.TemporaryFolder
+
+class ModelDownloaderTest {
+    @get:Rule val folder = TemporaryFolder()
+
+    private val content = ByteArray(3_000_000) { (it * 31 % 251).toByte() }
+    private val ranges = java.util.Collections.synchronizedList(mutableListOf<String?>())
+    private lateinit var server: ServerSocket
+    private lateinit var store: ModelStore
+    private lateinit var cache: File
+    private var respond: (Reply, Int) -> Unit = { reply, _ -> serve(reply) }
+
+    /** Una richiesta ricevuta e la sua risposta, senza dipendere da librerie esterne. */
+    private class Reply(private val socket: Socket, val range: String?) {
+        fun head(code: Int, length: Int, contentRange: String? = null) {
+            val extra = contentRange?.let { "Content-Range: $it\r\n" } ?: ""
+            write("HTTP/1.1 $code X\r\nContent-Length: $length\r\n${extra}Connection: close\r\n\r\n".toByteArray())
+        }
+
+        fun write(bytes: ByteArray, offset: Int = 0, count: Int = bytes.size) =
+            socket.getOutputStream().write(bytes, offset, count)
+    }
+
+    @Before fun start() {
+        server = ServerSocket(0, 50, InetAddress.getByName("127.0.0.1"))
+        thread(isDaemon = true) {
+            try {
+                while (true) server.accept().use(::handle)
+            } catch (_: SocketException) {
+                // Server chiuso a fine test.
+            }
+        }
+        cache = folder.newFolder("cache")
+        store = store(digest(content.inputStream())!!)
+    }
+
+    @After fun stop() = server.close()
+
+    private fun handle(socket: Socket) {
+        val headers = socket.getInputStream().bufferedReader().lineSequence().takeWhile { it.isNotEmpty() }.toList()
+        val range = headers.firstOrNull { it.startsWith("Range:") }?.substringAfter(": ")
+        ranges += range
+        try {
+            respond(Reply(socket, range), ranges.size)
+        } catch (_: SocketException) {
+            // Il client ha chiuso prima della fine: è il caso dell'arresto.
+        }
+    }
+
+    private fun store(sha256: String) = ModelStore(
+        File(folder.root, "files"), cache,
+        ModelSpec("http://127.0.0.1:${server.localPort}/model", "m.bin", content.size.toLong(), sha256),
+    )
+
+    /** Server corretto: rispetta Range; con [limit] chiude la connessione dopo quei byte. */
+    private fun serve(reply: Reply, limit: Int = Int.MAX_VALUE) {
+        val from = reply.range?.removePrefix("bytes=")?.removeSuffix("-")?.toInt()
+        val start = from ?: 0
+        val length = content.size - start
+        reply.head(if (from == null) 200 else 206, length, from?.let { "bytes $it-${content.size - 1}/${content.size}" })
+        reply.write(content, start, minOf(limit, length))
+    }
+
+    private fun downloader(target: ModelStore = store, onBytes: (Long) -> Unit = {}) =
+        ModelDownloader(target, { it.openConnection() as HttpURLConnection }, onBytes, sleep = {})
+
+    private fun installed() = File(folder.root, "files/models/m.bin")
+
+    private fun writePart(bytes: ByteArray) {
+        store.prepare()
+        store.part.writeBytes(bytes)
+    }
+
+    @Test fun `scarica, controlla e installa`() {
+        assertTrue(downloader().run())
+        assertArrayEquals(content, installed().readBytes())
+        assertEquals(0, store.partBytes)
+        ModelFile(installed(), store.spec.sizeBytes, store.spec.sha256).verify()
+    }
+
+    @Test fun `riprende dalla parte gia' scaricata`() {
+        writePart(content.copyOf(1_000_000))
+        assertTrue(downloader().run())
+        assertEquals(listOf<String?>("bytes=1000000-"), ranges)
+        assertArrayEquals(content, installed().readBytes())
+    }
+
+    @Test fun `connessione caduta, riprende da meta'`() {
+        respond = { reply, attempt -> serve(reply, if (attempt == 1) 1_200_000 else Int.MAX_VALUE) }
+        assertTrue(downloader().run())
+        assertEquals(2, ranges.size)
+        assertTrue(ranges[1]!!.startsWith("bytes="))
+        assertArrayEquals(content, installed().readBytes())
+    }
+
+    @Test fun `errore temporaneo del server, ritenta`() {
+        respond = { reply, attempt -> if (attempt < 3) reply.head(503, 0) else serve(reply) }
+        assertTrue(downloader().run())
+        assertEquals(3, ranges.size)
+    }
+
+    @Test fun `server che ignora Range, ricomincia senza duplicare`() {
+        writePart(content.copyOf(1_000_000))
+        respond = { reply, _ ->
+            reply.head(200, content.size)
+            reply.write(content)
+        }
+        assertTrue(downloader().run())
+        assertArrayEquals(content, installed().readBytes())
+    }
+
+    @Test fun `file alterato, non installa e elimina la parte`() {
+        val wrong = store("0".repeat(64))
+        val error = assertThrows(EngineException::class.java) { downloader(wrong).run() }
+        assertEquals(EngineException.MODEL_CORRUPT, error.code)
+        assertFalse(installed().exists())
+        assertEquals(0, wrong.partBytes)
+    }
+
+    @Test fun `file rifiutato dal server, conserva la parte`() {
+        writePart(content.copyOf(10))
+        respond = { reply, _ -> reply.head(404, 0) }
+        val error = assertThrows(EngineException::class.java) { downloader().run() }
+        assertEquals(EngineException.DOWNLOAD, error.code)
+        assertEquals(10, store.partBytes)
+    }
+
+    @Test fun `dimensione diversa, si ferma subito`() {
+        respond = { reply, _ ->
+            reply.head(200, 5)
+            reply.write(ByteArray(5))
+        }
+        val error = assertThrows(EngineException::class.java) { downloader().run() }
+        assertEquals(EngineException.DOWNLOAD, error.code)
+        assertEquals(1, ranges.size)
+    }
+
+    @Test fun `arresto, conserva la parte e poi completa`() {
+        lateinit var first: ModelDownloader
+        first = downloader(onBytes = { first.stop() })
+        assertFalse(first.run())
+        assertTrue(store.partBytes in 1 until content.size)
+        assertFalse(installed().exists())
+        assertTrue(downloader().run())
+        assertArrayEquals(content, installed().readBytes())
+    }
+
+    @Test fun `importazione, sostituisce la parte e pulisce la vecchia cache`() {
+        writePart(content.copyOf(10))
+        val stale = File(cache, "m.bin_1_2_cache.bin").apply { writeText("x") }
+        val other = File(cache, "altro.bin").apply { writeText("x") }
+        store.import(content.inputStream())
+        assertTrue(store.isPresent)
+        assertEquals(0, store.partBytes)
+        assertFalse(stale.exists())
+        assertTrue(other.exists())
+    }
+
+    @Test fun `importazione di un altro file, lascia tutto com'era`() {
+        store.import(content.inputStream())
+        for (bad in listOf(ByteArray(content.size), ByteArray(5), ByteArray(content.size + 1))) {
+            val error = assertThrows(EngineException::class.java) { store.import(bad.inputStream()) }
+            assertEquals(EngineException.MODEL_CORRUPT, error.code)
+        }
+        assertArrayEquals(content, installed().readBytes())
+        assertEquals(setOf("m.bin", "m.bin.verified"), installed().parentFile!!.list()!!.toSet())
+    }
+
+    @Test fun `eliminazione completa`() {
+        store.import(content.inputStream())
+        writePart(content.copyOf(10))
+        store.deleteAll()
+        assertEquals(0, installed().parentFile!!.list()!!.size)
+    }
+}

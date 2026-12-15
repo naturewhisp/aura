@@ -4100,6 +4100,7 @@ Obiettivi e Deliverable Consolidati:
 
 - **Dominio e Catalogo Bootstrap Statico:** Dichiarato `CatalogManifest.initialDefault()` con hash e dimensioni `bootstrapDeclared`.
 - **Modelli Predefiniti:** Actor predefinito `gemma-4-12b-it-qat-q4_0`, Evaluator predefinito variante Ministral configurata.
+- **Modello Leggero (2026-12-15):** Gemma 4 E4B Q6_K in entrambi i ruoli per GPU da 6-8 GB, dove il 12B non entra. Attore meno curato: alla cieca il 12B è preferito 18 turni a 6.
 - **Persistence & Filesystem:** Astrazione `LocalProvisioningFileSystem` per lo store dinamico in `%LOCALAPPDATA%\AURA\models` e la gestione atomica dei file/directory tramite `ProvisioningPathResolver`.
 - **Acquisizione e Ingestione Locale:** Supportata l'importazione ed ingestione fisica di artefatti GGUF locali tramite `ArtifactIngestionEngine` e `AtomicArtifactInstaller` con validazione SHA-256 e directory staging `.installing-*`.
 - **Registro ed Attivazione Role-Aware:** Registrazione atomica tramite `JsonInstallationRecordRepository` (`installation_record.json`) e gestione separata dello stato attivo via `JsonActivationStateRepository` (`active_state.json`) per Actor ed Evaluator.

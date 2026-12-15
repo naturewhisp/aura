@@ -311,6 +311,13 @@ final class CatalogArtifact {
     };
   }
 
+  /// VRAM misurata (MiB) usando il modello da solo per entrambi i ruoli, oppure
+  /// `null` se il catalogo non la dichiara.
+  int? get sharedVramMiB {
+    final value = metadata['sharedVramMiB'];
+    return value is int ? value : null;
+  }
+
   CatalogArtifact copyWith({
     String? artifactId,
     CatalogArtifactType? artifactType,
@@ -470,6 +477,14 @@ final class CatalogManifest {
     }
   }
 
+  /// Modello unico da proporre quando quello dell'Attore non entra nella GPU.
+  CatalogArtifact? get lightweightArtifact {
+    for (final a in artifacts) {
+      if (a.metadata['role'] == 'lightweight-shared') return a;
+    }
+    return null;
+  }
+
   CatalogArtifact? findArtifact(String artifactId) {
     final cleanId = artifactId.trim();
     for (final a in artifacts) {
@@ -575,6 +590,45 @@ final class CatalogManifest {
             'role': 'evaluator',
             'logicalModelAlias': 'evaluator.default',
             'isDefaultEvaluator': true,
+          },
+        ),
+        // Modello unico per GPU in cui il 12B non entra. Il GGUF QAT Q4_0 di E4B
+        // è escluso di proposito: con llama.cpp b10256 sbaglia i tag di dialogo
+        // e inventa parole; il Q6_K no.
+        CatalogArtifact(
+          artifactId: 'gemma-4-e4b-it-q6-k',
+          artifactType: CatalogArtifactType.model,
+          displayName: 'Gemma 4 E4B IT (Q6_K)',
+          version: '99210a71094c6aa8559f764e0cadedd7d89de94d',
+          buildId: '99210a71094c6aa8559f764e0cadedd7d89de94d',
+          platform: 'all',
+          architecture: 'all',
+          fileName: 'gemma-4-E4B-it-Q6_K.gguf',
+          sourceKind: CatalogArtifactSourceKind.remoteHttps,
+          downloadUri:
+              'https://huggingface.co/lmstudio-community/gemma-4-E4B-it-GGUF/resolve/99210a71094c6aa8559f764e0cadedd7d89de94d/gemma-4-E4B-it-Q6_K.gguf',
+          sizeBytes: 6217260864,
+          sha256:
+              '17f0e51b02f755f85c5e5c865dd44f86306cccaa2acfa2ef4a90456acf526c54',
+          compression: CatalogCompressionFormat.none,
+          license: 'apache-2.0',
+          modelArchitecture: 'gemma4',
+          quantization: 'Q6_K',
+          minimumRuntimeBuild: 'b10256',
+          capabilities: const [
+            'generate_character_response',
+            'instruction_following',
+            'evaluate_pillars',
+            'analytical_delta'
+          ],
+          metadata: const {
+            'repository': 'lmstudio-community/gemma-4-E4B-it-GGUF',
+            'revision': '99210a71094c6aa8559f764e0cadedd7d89de94d',
+            'repositoryRevision': '99210a71094c6aa8559f764e0cadedd7d89de94d',
+            'role': 'lightweight-shared',
+            // Misurata su RTX 3060 (contesto 24k, 2 slot unificati): non si
+            // ricava dal file, perché gli embedding per strato restano in RAM.
+            'sharedVramMiB': 4417,
           },
         ),
       ],

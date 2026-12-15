@@ -565,7 +565,7 @@ void main() {
       const router = ModelRouter();
 
       test('Default catalog registers models correctly', () {
-        expect(catalog.models.length, equals(4));
+        expect(catalog.models.length, equals(5));
 
         final mistral = catalog.findModel("mistralai/ministral-3-3b");
         expect(mistral, isNotNull);
@@ -618,6 +618,19 @@ void main() {
           catalog: catalog,
         );
         expect(res.profileName, contains("P2: Deep Reasoning"));
+        expect(res.evaluatorModelId, equals("mistralai/ministral-3-3b"));
+        expect(res.actorModelId, equals("gemma-4-12b-it-qat-q4-0"));
+      });
+
+      test('Router prefers the 12B actor over the lightweight E4B', () {
+        final res = router.resolve(
+          loadedModelIds: [
+            "gemma-4-e4b-it-q6-k",
+            "mistralai/ministral-3-3b",
+            "gemma-4-12b-it-qat-q4-0"
+          ],
+          catalog: catalog,
+        );
         expect(res.evaluatorModelId, equals("mistralai/ministral-3-3b"));
         expect(res.actorModelId, equals("gemma-4-12b-it-qat-q4-0"));
       });

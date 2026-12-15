@@ -6,6 +6,57 @@ void main() {
   const gemmaBytes = 6975879008; // Gemma 4 12B Q4_0
   const ministralBytes = 2146498240; // Ministral 3B Q4_K_M
 
+  // VRAM misurata di E4B Q6_K nei due ruoli, dichiarata dal catalogo.
+  const lightweightMiB = 4417;
+
+  group('HardwareModelAdvisor con modello leggero', () {
+    HardwareModelRecommendation forTotal(int totalMiB) =>
+        HardwareModelAdvisor.recommend(
+          acceleration: RuntimeAcceleration.cuda,
+          gpuTotalMiB: totalMiB,
+          actorModelBytes: gemmaBytes,
+          evaluatorModelBytes: ministralBytes,
+          lightweightModelVramMiB: lightweightMiB,
+        );
+
+    test('GPU da 6 e 8 GB: modello leggero, dentro la VRAM', () {
+      for (final total in [6143, 8192]) {
+        final rec = forTotal(total);
+        expect(rec.topology, RecommendedModelTopology.sharedLightweightModel,
+            reason: '$total MiB');
+        expect(rec.exceedsAvailableMemory, isFalse, reason: '$total MiB');
+        expect(rec.estimatedLightweightMiB, lightweightMiB);
+      }
+    });
+
+    test('GPU da 10 GB: resta il 12B condiviso', () {
+      final rec = forTotal(10240);
+      expect(rec.topology, RecommendedModelTopology.sharedActorModel);
+      expect(rec.exceedsAvailableMemory, isFalse);
+    });
+
+    test('GPU da 12 e 24 GB: restano due modelli', () {
+      for (final total in [12287, 24576]) {
+        expect(
+            forTotal(total).topology, RecommendedModelTopology.separateModels,
+            reason: '$total MiB');
+      }
+    });
+
+    test('GPU da 4 GB: modello leggero, ma segnala che non entra', () {
+      final rec = forTotal(4096);
+      expect(rec.topology, RecommendedModelTopology.sharedLightweightModel);
+      expect(rec.exceedsAvailableMemory, isTrue);
+    });
+
+    test('il confine segue la VRAM disponibile, riserva del desktop inclusa',
+        () {
+      const limit = lightweightMiB + HardwareModelAdvisor.desktopReserveMiB;
+      expect(forTotal(limit).exceedsAvailableMemory, isFalse);
+      expect(forTotal(limit - 1).exceedsAvailableMemory, isTrue);
+    });
+  });
+
   group('HardwareModelAdvisor', () {
     HardwareModelRecommendation forTotal(int? totalMiB) =>
         HardwareModelAdvisor.recommend(

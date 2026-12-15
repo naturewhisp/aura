@@ -25,10 +25,14 @@ android {
         ndk { abiFilters += "arm64-v8a" }
     }
 
+    // Il gioco è solo arm64, ma Flutter aggiunge le altre architetture delle librerie.
+    packaging { jniLibs { excludes += listOf("lib/armeabi-v7a/**", "lib/x86_64/**") } }
+
     buildTypes {
         release {
             // Firma di sviluppo: la chiave di rilascio arriva con la tappa A5.
             signingConfig = signingConfigs.getByName("debug")
+            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
         }
     }
 }
@@ -46,5 +50,7 @@ flutter {
 dependencies {
     implementation("com.google.ai.edge.litertlm:litertlm-android:0.20.1")
     implementation("com.google.mlkit:genai-prompt:1.0.0")
+    // Voce di PANOPTICON: si usa solo la libreria nativa, chiamata da Dart.
+    implementation("com.microsoft.onnxruntime:onnxruntime-android:1.32.0")
     testImplementation("junit:junit:4.13.2")
 }

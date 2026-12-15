@@ -18,7 +18,7 @@ import android.util.Log
 import java.net.HttpURLConnection
 import java.net.URL
 
-/** Download del modello come trasferimento avviato dall'utente: continua in secondo piano con una notifica. */
+/** Download di un file come trasferimento avviato dall'utente: continua in secondo piano con una notifica. */
 class ModelDownloadService : JobService() {
     private var downloader: ModelDownloader? = null
 
@@ -33,7 +33,7 @@ class ModelDownloadService : JobService() {
         val store = ModelStore(filesDir, cacheDir, spec)
         val notifications = getSystemService(NotificationManager::class.java)
         notifications.createNotificationChannel(
-            NotificationChannel(CHANNEL, "Download del modello", NotificationManager.IMPORTANCE_LOW),
+            NotificationChannel(CHANNEL, "Download", NotificationManager.IMPORTANCE_LOW),
         )
         setNotification(params, PROGRESS_ID, progress(store.partBytes, spec), JOB_END_NOTIFICATION_POLICY_REMOVE)
 
@@ -53,7 +53,7 @@ class ModelDownloadService : JobService() {
         )
         downloader = task
         ModelTransfer.queue.execute {
-            ModelTransfer.enter(ModelTransfer.Phase.DOWNLOADING, store.partBytes)
+            ModelTransfer.enter(ModelTransfer.Phase.DOWNLOADING, store.partBytes, spec.fileName)
             Log.i(TAG, "download da byte=${store.partBytes}")
             val outcome = runCatching { task.run() }
             Log.i(TAG, "download byte=${ModelTransfer.bytes} esito=${outcome.fold({ it.toString() }, ::describe)}")
@@ -62,7 +62,7 @@ class ModelDownloadService : JobService() {
                 // Lavoro fermato: è il sistema a decidere se riavviarlo.
                 notifications.cancel(PROGRESS_ID)
             } else {
-                val text = if (outcome.isSuccess) "Modello pronto." else "Download interrotto: apri A.U.R.A. per riprovare."
+                val text = if (outcome.isSuccess) "Download completato." else "Download interrotto: apri A.U.R.A. per riprovare."
                 notifications.notify(RESULT_ID, builder(text).setAutoCancel(true).build())
                 jobFinished(params, false)
             }
@@ -80,7 +80,7 @@ class ModelDownloadService : JobService() {
 
     private fun progress(bytes: Long, spec: ModelSpec): Notification {
         val percent = (bytes * 100 / spec.sizeBytes).toInt()
-        return builder("Download del modello: $percent%").setProgress(100, percent, false).setOngoing(true).build()
+        return builder("Download: $percent%").setProgress(100, percent, false).setOngoing(true).build()
     }
 
     private fun builder(text: String): Notification.Builder {
@@ -123,7 +123,9 @@ class ModelDownloadService : JobService() {
             return scheduler(context).schedule(job) == JobScheduler.RESULT_SUCCESS
         }
 
-        fun isScheduled(context: Context) = scheduler(context).getPendingJob(JOB_ID) != null
+        /** Nome del file in attesa di essere scaricato, o null. */
+        fun scheduledFile(context: Context): String? =
+            scheduler(context).getPendingJob(JOB_ID)?.extras?.getString("fileName")
 
         fun cancel(context: Context) = scheduler(context).cancel(JOB_ID)
     }

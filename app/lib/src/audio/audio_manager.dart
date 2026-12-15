@@ -131,6 +131,17 @@ class AudioplayersPlaybackBackend implements AudioPlaybackBackend {
   }
 }
 
+/// Regola audio di ogni player su Android.
+///
+/// Senza, ciascuno chiederebbe l'audio in esclusiva: un effetto sonoro o una battuta
+/// metterebbe in pausa la nostra stessa musica, o quella di un'altra app.
+final AudioContext androidAudioContext = AudioContext(
+  android: const AudioContextAndroid(
+    usageType: AndroidUsageType.game,
+    audioFocus: AndroidAudioFocus.none,
+  ),
+);
+
 /// Gestore principale del comparto audio ed effetti sonori del gioco.
 ///
 /// Implementa un design Singleton per coordinare il loop musicale ed incapsula
@@ -361,14 +372,7 @@ class AudioManager {
         resolvedPaths['sfx_chime.wav'] ?? '${degradedDir.path}/sfx_chime.wav';
 
     if (Platform.isAndroid) {
-      // Su Android ogni player chiederebbe l'audio in esclusiva: un effetto sonoro
-      // metterebbe in pausa la nostra stessa musica, senza farla ripartire.
-      await AudioPlayer.global.setAudioContext(AudioContext(
-        android: const AudioContextAndroid(
-          usageType: AndroidUsageType.game,
-          audioFocus: AndroidAudioFocus.none,
-        ),
-      ));
+      await AudioPlayer.global.setAudioContext(androidAudioContext);
     }
 
     // Crea i player di sottofondo nativi (sempre creati per prevenire stati incoerenti)

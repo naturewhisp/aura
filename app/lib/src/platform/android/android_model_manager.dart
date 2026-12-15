@@ -9,7 +9,59 @@ enum NanoStatus { available, downloadable, downloading, unavailable }
 /// Fase del trasferimento del modello.
 enum ModelPhase { idle, waiting, downloading, verifying, importing, failed }
 
-/// Requisiti del telefono e stato del file del modello.
+/// File che l'app può scaricare: fonte, dimensione e impronta sono fisse.
+final class AndroidDownload {
+  final String repository;
+  final String revision;
+
+  /// Percorso nel repository, quando non coincide con [fileName].
+  final String? remotePath;
+
+  /// Nome del file sul telefono.
+  final String fileName;
+  final int sizeBytes;
+  final String sha256;
+
+  /// Spazio da avere libero per scaricarlo e usarlo.
+  final int requiredBytes;
+
+  const AndroidDownload({
+    required this.repository,
+    required this.revision,
+    required this.fileName,
+    required this.sizeBytes,
+    required this.sha256,
+    required this.requiredBytes,
+    this.remotePath,
+  });
+
+  /// Gemma 4 E4B: modello (3,5 GB), cache della GPU (2,3 GB) e un piccolo margine.
+  static const e4b = AndroidDownload(
+    repository: AndroidModelSpec.repository,
+    revision: AndroidModelSpec.revision,
+    fileName: AndroidModelSpec.fileName,
+    sizeBytes: AndroidModelSpec.sizeBytes,
+    sha256: AndroidModelSpec.sha256,
+    requiredBytes: 6000000000,
+  );
+
+  /// Kokoro-82M, lo stesso file della voce su Windows
+  /// (`tool/speech/speech-runtime-lock.json`).
+  static const voice = AndroidDownload(
+    repository: 'onnx-community/Kokoro-82M-v1.0-ONNX',
+    revision: '1939ad2a8e416c0acfeecc08a694d14ef25f2231',
+    remotePath: 'onnx/model.onnx',
+    fileName: 'kokoro-82m-v1.0.onnx',
+    sizeBytes: 325532232,
+    sha256: '8fbea51ea711f2af382e88c833d9e288c6dc82ce5e98421ea61c058ce21a34cb',
+    requiredBytes: 400000000,
+  );
+
+  String get url => 'https://huggingface.co/$repository/resolve/$revision/'
+      '${remotePath ?? fileName}';
+}
+
+/// Requisiti del telefono e stato di un file da scaricare.
 final class AndroidModelStatus {
   final String androidVersion;
   final int ramBytes;
@@ -30,6 +82,9 @@ final class AndroidModelStatus {
   /// L'ultimo file importato si può eliminare dalla cartella di origine.
   final bool canDeleteOriginal;
 
+  /// Spazio che serve in tutto, compresi i byte già scaricati.
+  final int requiredBytes;
+
   const AndroidModelStatus({
     required this.androidVersion,
     required this.ramBytes,
@@ -41,9 +96,11 @@ final class AndroidModelStatus {
     required this.phase,
     this.error,
     this.canDeleteOriginal = false,
+    this.requiredBytes = 0,
   });
 
-  factory AndroidModelStatus.fromMap(Map<Object?, Object?> map) =>
+  factory AndroidModelStatus.fromMap(Map<Object?, Object?> map,
+          {int requiredBytes = 0}) =>
       AndroidModelStatus(
         androidVersion: map['androidVersion'] as String? ?? 'sconosciuto',
         ramBytes: map['ramBytes'] as int? ?? 0,
@@ -55,6 +112,7 @@ final class AndroidModelStatus {
         phase: ModelPhase.values.asNameMap()[map['phase']] ?? ModelPhase.idle,
         error: map['error'] as String?,
         canDeleteOriginal: map['canDeleteOriginal'] == true,
+        requiredBytes: requiredBytes,
       );
 
   bool get isTransferring => switch (phase) {
@@ -62,18 +120,15 @@ final class AndroidModelStatus {
         _ => true,
       };
 
-  /// Spazio ancora necessario per modello e cache della GPU.
+  /// Spazio ancora da liberare.
   int get missingBytes {
-    final needed = AndroidModelManager.requiredBytes - bytes - freeBytes;
+    final needed = requiredBytes - bytes - freeBytes;
     return needed > 0 ? needed : 0;
   }
 }
 
-/// Download, importazione, verifica ed eliminazione del modello (canale `aura/model`).
+/// Download, importazione, verifica ed eliminazione di un file (canale `aura/model`).
 class AndroidModelManager {
-  /// Modello (3,5 GB), cache della GPU (2,3 GB) e un piccolo margine.
-  static const int requiredBytes = 6000000000;
-
   /// Sotto questa memoria il modello potrebbe non caricarsi (telefoni da 12 GB o meno).
   static const int recommendedRamBytes = 14000000000;
 
@@ -81,19 +136,17 @@ class AndroidModelManager {
   static const String _testUrl =
       kDebugMode ? String.fromEnvironment('AURA_MODEL_URL') : '';
 
-  static const String modelUrl = _testUrl != ''
-      ? _testUrl
-      : 'https://huggingface.co/${AndroidModelSpec.repository}/resolve/'
-          '${AndroidModelSpec.revision}/${AndroidModelSpec.fileName}';
-
+  final AndroidDownload file;
   final MethodChannel _channel;
 
   const AndroidModelManager({
+    this.file = AndroidDownload.e4b,
     MethodChannel channel = const MethodChannel('aura/model'),
   }) : _channel = channel;
 
   Future<AndroidModelStatus> status() async => AndroidModelStatus.fromMap(
-      await _invoke<Map<Object?, Object?>>('status') ?? const {});
+      await _invoke<Map<Object?, Object?>>('status') ?? const {},
+      requiredBytes: file.requiredBytes);
 
   Future<NanoStatus> nanoStatus() async {
     final name = await _invoke<String>('nanoStatus');
@@ -129,16 +182,17 @@ class AndroidModelManager {
         'modelCorrupt' => 'Il file non è quello previsto, '
             'oppure è incompleto o alterato.',
         'modelMissing' => 'Il file non si trova o non si può aprire.',
+        'busy' => 'È già in corso un altro download: aspetta che finisca.',
         'download' => 'Il server non ha fornito il file previsto.',
         _ => 'Operazione non riuscita.',
       };
 
   Future<T?> _invoke<T>(String method, [Map<String, Object?>? extra]) =>
       _channel.invokeMethod<T>(method, {
-        'url': modelUrl,
-        'fileName': AndroidModelSpec.fileName,
-        'sizeBytes': AndroidModelSpec.sizeBytes,
-        'sha256': AndroidModelSpec.sha256,
+        'url': _testUrl != '' ? _testUrl : file.url,
+        'fileName': file.fileName,
+        'sizeBytes': file.sizeBytes,
+        'sha256': file.sha256,
         ...?extra,
       });
 }

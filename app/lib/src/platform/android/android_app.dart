@@ -1,16 +1,19 @@
+import 'dart:async';
 import 'dart:io';
 
-import 'package:aura_core/aura_core.dart';
 import 'package:aura_core/aura_offline.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 
 import '../../../main.dart';
+import '../../speech/voice_bootstrap.dart';
+import '../../speech/voice_service.dart';
 import '../../state_management/game_controller_notifier.dart';
 import '../embedded_engine.dart';
 import 'android_inference_bridge.dart';
 import 'android_model_manager.dart';
 import 'android_setup_screen.dart';
+import 'android_voice_files.dart';
 
 /// Composition root Android: cartella dati dell'app, motori del telefono e nessuna
 /// ricerca di `llama-server` o della configurazione desktop.
@@ -19,6 +22,9 @@ Future<AuraApp> createAndroidApp({AndroidInferenceBridge? bridge}) async {
   final dataDirectory = await engine.dataDirectory();
   final choice = AndroidEngineChoice(dataDirectory)..load();
   const models = AndroidModelManager();
+  const voiceFiles = AndroidModelManager(file: AndroidDownload.voice);
+  VoiceService? voice;
+  var foreground = true;
   final conditions = DeviceConditions();
   engine.onNanoQuota = (exhausted) => conditions.quotaNotice = !exhausted
       ? null
@@ -28,10 +34,18 @@ Future<AuraApp> createAndroidApp({AndroidInferenceBridge? bridge}) async {
           : 'Quota di Gemini Nano esaurita: lo sostituisce Gemma 4 E4B. '
               'I turni sono più lenti.';
   _listenForHeat(conditions);
+  void setForeground(bool value) {
+    foreground = value;
+    engine.setForeground(value);
+    // Fuori dallo schermo PANOPTICON tace e restituisce la memoria della voce:
+    // con meno memoria occupata Android chiude l'app più difficilmente.
+    if (!value) unawaited(voice?.unload());
+  }
+
   final lifecycle = AppLifecycleListener(
-    onShow: () => engine.setForeground(true),
-    onResume: () => engine.setForeground(true),
-    onHide: () => engine.setForeground(false),
+    onShow: () => setForeground(true),
+    onResume: () => setForeground(true),
+    onHide: () => setForeground(false),
   );
   final notifier = GameControllerNotifier(
     initialState: GameState.initial(
@@ -73,6 +87,26 @@ Future<AuraApp> createAndroidApp({AndroidInferenceBridge? bridge}) async {
         modelPath: '$dataDirectory/models/${AndroidModelSpec.fileName}',
       ),
       conditions: conditions,
+      createVoice: ({required isAllowed}) async {
+        try {
+          voice = await createEmbeddedVoiceService(
+            files: KokoroEngineFiles(
+              modelPath:
+                  '$dataDirectory/models/${AndroidDownload.voice.fileName}',
+              voicePath: await engine.voiceStylePath(),
+              onnxRuntimeLibraryPath: 'libonnxruntime.so',
+            ),
+            available: (await voiceFiles.status()).present,
+            isAllowed: () => foreground && isAllowed(),
+          );
+        } on Exception catch (_) {
+          // Senza voce si gioca lo stesso.
+          debugPrint('[VOICE] File della voce non leggibili.');
+        }
+        return voice;
+      },
+      buildVoiceFiles: (voice) =>
+          AndroidVoiceFiles(files: voiceFiles, voice: voice),
       buildSetup: ({required onComplete, onCancel}) => AndroidSetupScreen(
         models: models,
         initialMode: choice.mode,

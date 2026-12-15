@@ -17,15 +17,8 @@ Future<VoiceService?> createDesktopVoiceService({
   AssetBundle? bundle,
   VoiceAssetLocation? location,
 }) async {
-  final VoiceProfile profile;
-  try {
-    final raw = await (bundle ?? rootBundle)
-        .loadString('assets/config/panopticon_voice.json');
-    profile = VoiceProfile.fromJson(jsonDecode(raw) as Map<String, dynamic>);
-  } catch (_) {
-    debugPrint('[VOICE] Profilo voce non leggibile: voce disattivata.');
-    return null;
-  }
+  final profile = await _loadProfile(bundle);
+  if (profile == null) return null;
   final where = location ?? VoiceAssetLocation.resolve();
   final available = where.isComplete(profile);
   if (!available) {
@@ -41,4 +34,38 @@ Future<VoiceService?> createDesktopVoiceService({
     setDucked: AudioManager().setVoiceDucked,
     assetsAvailable: available,
   );
+}
+
+/// Crea la voce per un'app che porta con sé il motore e scarica a parte il modello.
+///
+/// Con [available] falso resta «non disponibile» finché non si chiama
+/// [VoiceService.setAvailable].
+Future<VoiceService?> createEmbeddedVoiceService({
+  required KokoroEngineFiles files,
+  required bool available,
+  required bool Function() isAllowed,
+  AssetBundle? bundle,
+}) async {
+  final profile = await _loadProfile(bundle);
+  if (profile == null) return null;
+  return VoiceService(
+    engine: KokoroOnnxSpeechEngine(files: files),
+    playback: AudioplayersVoiceBackend(),
+    profile: profile,
+    isAllowed: isAllowed,
+    setDucked: AudioManager().setVoiceDucked,
+    assetsAvailable: available,
+    loadsAhead: true,
+  );
+}
+
+Future<VoiceProfile?> _loadProfile(AssetBundle? bundle) async {
+  try {
+    final raw = await (bundle ?? rootBundle)
+        .loadString('assets/config/panopticon_voice.json');
+    return VoiceProfile.fromJson(jsonDecode(raw) as Map<String, dynamic>);
+  } catch (_) {
+    debugPrint('[VOICE] Profilo voce non leggibile: voce disattivata.');
+    return null;
+  }
 }

@@ -1,5 +1,6 @@
 import 'package:flutter/widgets.dart';
 
+import '../speech/voice_service.dart';
 import '../state_management/game_controller_notifier.dart';
 
 /// Condizioni del dispositivo che cambiano durante la partita.
@@ -57,6 +58,13 @@ final class EmbeddedEngine {
   /// Calore e quota del motore, se il dispositivo li segnala.
   final DeviceConditions? conditions;
 
+  /// Crea la voce dell'IA; null se la piattaforma non ne ha una.
+  final Future<VoiceService?> Function({required bool Function() isAllowed})?
+      createVoice;
+
+  /// Gestione dei file della voce, mostrata sotto la sua opzione.
+  final Widget Function(VoiceService voice)? buildVoiceFiles;
+
   const EmbeddedEngine({
     required this.label,
     required this.isConfigured,
@@ -64,5 +72,7 @@ final class EmbeddedEngine {
     required this.buildSetup,
     this.loadingNotice,
     this.conditions,
+    this.createVoice,
+    this.buildVoiceFiles,
   });
 }

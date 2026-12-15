@@ -6,6 +6,7 @@ import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodCall
 import io.flutter.plugin.common.MethodChannel
+import java.io.File
 
 /** Collega Flutter ai modelli tramite il canale `aura/llm`. */
 class MainActivity : FlutterActivity() {
@@ -24,6 +25,7 @@ class MainActivity : FlutterActivity() {
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "aura/llm").setMethodCallHandler { call, result ->
             when (call.method) {
                 "dataDir" -> result.success(filesDir.path)
+                "voiceStyle" -> run(call, result) { voiceStyle().path }
                 "load" -> run(call, result) {
                     load(
                         call.argument<String>("modelPath")!!,
@@ -55,6 +57,14 @@ class MainActivity : FlutterActivity() {
                 else -> result.notImplemented()
             }
         }
+    }
+
+    /** Timbro di PANOPTICON (Kokoro, Apache 2.0): sta nell'APK, ma il motore vuole un file. */
+    private fun voiceStyle(): File {
+        val bytes = assets.open("speech/$VOICE_STYLE").use { it.readBytes() }
+        val file = File(File(filesDir, "speech").apply { mkdirs() }, VOICE_STYLE)
+        if (file.length() != bytes.size.toLong()) file.writeBytes(bytes)
+        return file
     }
 
     /** Qui e non solo all'avvio: il primo valore arriva subito dopo la registrazione. */
@@ -94,5 +104,9 @@ class MainActivity : FlutterActivity() {
                 }
             }
         }, block)
+    }
+
+    private companion object {
+        const val VOICE_STYLE = "im_nicola.bin"
     }
 }

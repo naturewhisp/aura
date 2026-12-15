@@ -1,4 +1,5 @@
 import 'dart:ffi';
+import 'dart:io' show Platform;
 import 'dart:typed_data';
 
 import 'package:ffi/ffi.dart';
@@ -28,6 +29,7 @@ abstract final class _OrtIndex {
   static const releaseValue = 96;
   static const releaseTensorTypeAndShapeInfo = 99;
   static const releaseSessionOptions = 100;
+  static const addSessionConfigEntry = 130;
 }
 
 /// Versione minima dell'API C richiesta.
@@ -83,6 +85,11 @@ final class _OrtApi {
         setInterOpNumThreads = t[_OrtIndex.setInterOpNumThreads]
             .cast<NativeFunction<_Ptr Function(_Ptr, Int32)>>()
             .asFunction(),
+        addSessionConfigEntry = t[_OrtIndex.addSessionConfigEntry]
+            .cast<
+                NativeFunction<
+                    _Ptr Function(_Ptr, Pointer<Utf8>, Pointer<Utf8>)>>()
+            .asFunction(),
         createTensor = t[_OrtIndex.createTensorWithDataAsOrtValue]
             .cast<
                 NativeFunction<
@@ -121,6 +128,7 @@ final class _OrtApi {
   final _Ptr Function(Pointer<_Ptr>) createSessionOptions;
   final _Ptr Function(_Ptr, int) setIntraOpNumThreads;
   final _Ptr Function(_Ptr, int) setInterOpNumThreads;
+  final _Ptr Function(_Ptr, Pointer<Utf8>, Pointer<Utf8>) addSessionConfigEntry;
   final _Ptr Function(_Ptr, _Ptr, int, Pointer<Int64>, int, int, Pointer<_Ptr>)
       createTensor;
   final _Ptr Function(_Ptr, Pointer<_Ptr>) getTensorMutableData;
@@ -179,7 +187,12 @@ final class KokoroOnnxSession {
     final api = _OrtApi(table);
     final out = calloc<_Ptr>();
     final name = 'aura'.toNativeUtf8();
-    final path = modelPath.toNativeUtf16();
+    // ONNX Runtime vuole il percorso in UTF-16 su Windows e in UTF-8 altrove.
+    final Pointer<Utf16> path = Platform.isWindows
+        ? modelPath.toNativeUtf16()
+        : modelPath.toNativeUtf8().cast();
+    final spinKey = 'session.intra_op.allow_spinning'.toNativeUtf8();
+    final spinValue = '0'.toNativeUtf8();
     _Ptr env = nullptr, options = nullptr, session = nullptr, memory = nullptr;
     try {
       api.check(api.createEnv(3, name, out));
@@ -188,6 +201,11 @@ final class KokoroOnnxSession {
       options = out.value;
       api.check(api.setIntraOpNumThreads(options, threads));
       api.check(api.setInterOpNumThreads(options, 1));
+      if (Platform.isAndroid) {
+        // I thread in attesa dormono: il telefono scalda meno e la velocità
+        // resta più costante.
+        api.check(api.addSessionConfigEntry(options, spinKey, spinValue));
+      }
       api.check(api.createSession(env, path, options, out));
       session = out.value;
       api.check(api.createCpuMemoryInfo(0, 0, out));
@@ -203,6 +221,8 @@ final class KokoroOnnxSession {
       calloc.free(out);
       calloc.free(name);
       calloc.free(path);
+      calloc.free(spinKey);
+      calloc.free(spinValue);
     }
   }
 

@@ -764,7 +764,11 @@ class _BootMenuScreenState extends State<BootMenuScreen>
                         text: "Voce di PANOPTICON (sperimentale)",
                         style: label),
                     if (!available)
-                      const TextSpan(text: " [NON DISPONIBILE]", style: badge)
+                      TextSpan(
+                          text: widget.embeddedEngine != null && voice != null
+                              ? " [DA SCARICARE]"
+                              : " [NON DISPONIBILE]",
+                          style: badge)
                     else if (!widget.notifier.audioEnabled)
                       const TextSpan(text: " [MUTED]", style: badge),
                   ],
@@ -2531,9 +2535,11 @@ class _BootMenuScreenState extends State<BootMenuScreen>
                           ),
                         ],
                       ),
-                      // La voce su Android non esiste ancora: niente opzione morta.
-                      if (!isMobileLayout)
-                        _buildVoiceOption(state, shellController),
+                      _buildVoiceOption(state, shellController),
+                      if (widget.notifier.voiceService case final voice?)
+                        if (widget.embeddedEngine?.buildVoiceFiles
+                            case final build?)
+                          build(voice),
                       const SizedBox(height: 16.0),
                       const Text(
                         "--- GRAFICA & PRESTAZIONI ---",

@@ -10,6 +10,7 @@ class _FakeEngine implements SpeechEngine {
   final List<String> requests = [];
   final List<double> speeds = [];
   bool failInit = false;
+  Completer<void>? hold;
   int failAt = -1;
   bool disposed = false;
   int initCalls = 0;
@@ -32,6 +33,7 @@ class _FakeEngine implements SpeechEngine {
       String phonemes, SpeechVoiceRequest request) async {
     requests.add(phonemes);
     speeds.add(request.speed);
+    await hold?.future;
     if (requests.length - 1 == failAt) {
       throw const SpeechEngineException(
           SpeechEngineFailureCode.synthesisFailed, 'errore');
@@ -40,6 +42,9 @@ class _FakeEngine implements SpeechEngine {
         samples: Float32List(2400)..fillRange(0, 2400, 0.1), sampleRate: 24000);
   }
 
+  int unloads = 0;
+  @override
+  Future<void> unload() async => unloads++;
   @override
   Future<void> dispose() async => disposed = true;
 }
@@ -108,6 +113,86 @@ void main() {
     expect(playback.played, hasLength(2));
     expect(ducking, [true, false]);
     expect(v.status.value, VoiceStatus.idle);
+  });
+
+  test('i file della voce arrivano e vengono tolti a gioco avviato', () async {
+    final v = service(available: false);
+    await v.speak('Prima.');
+    expect(playback.played, isEmpty);
+    await v.setAvailable(true);
+    await v.speak('Dopo.');
+    expect(playback.played, hasLength(1));
+    await v.setAvailable(false);
+    expect(v.isAvailable, isFalse);
+    expect(engine.unloads, 1);
+  });
+
+  test('il caricamento anticipato avviene solo dove serve ed è consentito',
+      () async {
+    await service().prepare();
+    expect(engine.initCalls, 0);
+    final v = VoiceService(
+      engine: engine,
+      playback: playback,
+      profile: profile,
+      isAllowed: () => allowed,
+      setDucked: (_) async {},
+      loadsAhead: true,
+    );
+    allowed = false;
+    await v.prepare();
+    expect(engine.initCalls, 0);
+    allowed = true;
+    await v.prepare();
+    expect(engine.initCalls, 1);
+    engine.failInit = true;
+    await v.prepare();
+    expect(v.isAvailable, isTrue);
+  });
+
+  testWidgets('durante una sintesi lenta il testo del primo blocco avanza',
+      (tester) async {
+    engine.hold = Completer<void>();
+    playback.holdPlayback = true;
+    final v = VoiceService(
+      engine: engine,
+      playback: playback,
+      profile: profile,
+      isAllowed: () => true,
+      setDucked: (_) async {},
+      loadsAhead: true,
+    );
+    const first = 'Accesso negato.';
+    unawaited(v.speak('$first La griglia resta chiusa.'));
+    await tester.pump();
+    expect(v.reveal.value!.revealed, 0);
+    await tester.pump(const Duration(milliseconds: 400));
+    expect(v.reveal.value!.revealed, 8);
+    // Si ferma alla fine del primo blocco e non torna indietro con la voce.
+    await tester.pump(const Duration(seconds: 5));
+    expect(v.reveal.value!.revealed, first.length);
+    engine.hold!.complete();
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 40));
+    expect(v.status.value, VoiceStatus.speaking);
+    expect(v.reveal.value!.revealed, first.length);
+    await v.stop();
+    await tester.pump();
+    expect(v.reveal.value!.done, isTrue);
+  });
+
+  test('liberare la memoria interrompe la battuta e mostra tutto il testo',
+      () async {
+    playback.holdPlayback = true;
+    final v = service();
+    final speech = v.speak('Accesso negato. La griglia resta chiusa.');
+    await pumpEventQueue();
+    expect(v.status.value, VoiceStatus.speaking);
+    await v.unload();
+    await speech;
+    expect(v.reveal.value!.done, isTrue);
+    expect(engine.unloads, 1);
+    expect(playback.played, hasLength(1));
   });
 
   test('pausa tra i blocchi, non dopo l\'ultimo', () async {

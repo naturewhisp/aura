@@ -23,7 +23,7 @@ class ModelChannel(private val activity: MainActivity) : MethodChannel.MethodCal
             "downloadNano" -> activity.run(call, result) { startNanoDownload() }
             "download" -> download(store(call), call.argument<Boolean>("allowMetered") == true, result)
             "pause" -> {
-                ModelDownloadService.cancel(activity)
+                cancelDownload(store(call))
                 result.success(null)
             }
             "verify" -> {
@@ -33,12 +33,18 @@ class ModelChannel(private val activity: MainActivity) : MethodChannel.MethodCal
             "import" -> pick(store(call), result)
             "deleteOriginal" -> result.success(deleteOriginal())
             "delete" -> {
-                ModelDownloadService.cancel(activity)
                 val store = store(call)
+                cancelDownload(store)
                 ModelTransfer.queue.execute { activity.run(call, result) { deleteModel(store) } }
             }
             else -> result.notImplemented()
         }
+    }
+
+    /** Ferma il download di questo file, non quello di un altro. */
+    private fun cancelDownload(store: ModelStore) {
+        val current = if (ModelTransfer.isBusy) ModelTransfer.fileName else ModelDownloadService.scheduledFile(activity)
+        if (current == store.spec.fileName) ModelDownloadService.cancel(activity)
     }
 
     private fun store(call: MethodCall) = ModelStore(
@@ -55,7 +61,9 @@ class ModelChannel(private val activity: MainActivity) : MethodChannel.MethodCal
     private fun status(store: ModelStore): Map<String, Any?> {
         val memory = ActivityManager.MemoryInfo()
         activity.getSystemService(ActivityManager::class.java).getMemoryInfo(memory)
-        val waiting = !ModelTransfer.isBusy && ModelDownloadService.isScheduled(activity)
+        val own = ModelTransfer.fileName == store.spec.fileName
+        val transferring = own && ModelTransfer.isBusy
+        val waiting = !ModelTransfer.isBusy && ModelDownloadService.scheduledFile(activity) == store.spec.fileName
         return mapOf(
             "androidVersion" to Build.VERSION.RELEASE,
             "ramBytes" to memory.advertisedMem,
@@ -63,19 +71,28 @@ class ModelChannel(private val activity: MainActivity) : MethodChannel.MethodCal
             "hasOpenCl" to hasOpenCl,
             "metered" to activity.getSystemService(ConnectivityManager::class.java).isActiveNetworkMetered,
             "present" to store.isPresent,
-            "bytes" to if (ModelTransfer.isBusy) ModelTransfer.bytes else store.partBytes,
-            "phase" to if (waiting) "waiting" else ModelTransfer.phase.name.lowercase(),
-            "error" to ModelTransfer.errorCode,
+            "bytes" to if (transferring) ModelTransfer.bytes else store.partBytes,
+            "phase" to when {
+                waiting -> "waiting"
+                own -> ModelTransfer.phase.name.lowercase()
+                else -> "idle"
+            },
+            "error" to if (own) ModelTransfer.errorCode else null,
             "canDeleteOriginal" to (importedFrom != null),
         )
     }
 
     private fun download(store: ModelStore, allowMetered: Boolean, result: MethodChannel.Result) {
+        val other = if (ModelTransfer.isBusy) ModelTransfer.fileName else ModelDownloadService.scheduledFile(activity)
+        if (other != null && other != store.spec.fileName) {
+            // Un solo lavoro alla volta: il nuovo prenderebbe il posto di quello in attesa.
+            return result.error(EngineException.BUSY, "È in corso un altro download.", null)
+        }
         if (ModelTransfer.isBusy) return result.success(null)
         // Senza questo permesso il download funziona lo stesso, ma senza notifica.
         activity.requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), NOTIFICATIONS_REQUEST)
         store.prepare()
-        ModelTransfer.enter(ModelTransfer.Phase.IDLE, store.partBytes)
+        ModelTransfer.enter(ModelTransfer.Phase.IDLE, store.partBytes, store.spec.fileName)
         val remaining = (store.spec.sizeBytes - store.partBytes).coerceAtLeast(0)
         if (ModelDownloadService.schedule(activity, store.spec, remaining, allowMetered)) {
             result.success(null)
@@ -103,7 +120,7 @@ class ModelChannel(private val activity: MainActivity) : MethodChannel.MethodCal
         importedFrom = null
         val resolver = activity.applicationContext.contentResolver
         ModelTransfer.queue.execute {
-            ModelTransfer.enter(ModelTransfer.Phase.IMPORTING, 0)
+            ModelTransfer.enter(ModelTransfer.Phase.IMPORTING, 0, store.spec.fileName)
             val outcome = runCatching {
                 val input = resolver.openInputStream(uri)
                     ?: throw EngineException(EngineException.MODEL_MISSING, "Il file scelto non si apre.")

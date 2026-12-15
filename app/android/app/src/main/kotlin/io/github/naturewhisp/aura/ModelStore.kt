@@ -4,7 +4,7 @@ import java.io.File
 import java.io.InputStream
 import java.security.MessageDigest
 
-/** Il solo modello accettato: indirizzo, nome, dimensione e impronta arrivano dal lato Dart. */
+/** Un file accettato: indirizzo, nome, dimensione e impronta arrivano dal lato Dart. */
 data class ModelSpec(val url: String, val fileName: String, val sizeBytes: Long, val sha256: String)
 
 /** File del modello nella memoria privata dell'app: definitivo, parte scaricata e cache della GPU. */
@@ -14,6 +14,7 @@ class ModelStore(filesDir: File, private val cacheDir: File, val spec: ModelSpec
     private val importing = File(dir, spec.fileName + ".import")
     private val model = ModelFile(file, spec.sizeBytes, spec.sha256)
     val part = File(dir, spec.fileName + ".part")
+    val path: String get() = file.path
 
     /** Il file c'è ed è intero; l'impronta si controlla all'installazione e al caricamento. */
     val isPresent get() = file.length() == spec.sizeBytes

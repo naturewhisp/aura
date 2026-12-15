@@ -120,10 +120,12 @@ class _AuraAppState extends State<AuraApp> with WidgetsBindingObserver {
         widget.notifier.voiceService != null) {
       return;
     }
-    final voice = await createDesktopVoiceService(
-      isAllowed: () =>
-          widget.notifier.audioEnabled && _shellController.state.voiceEnabled,
-    );
+    bool isAllowed() =>
+        widget.notifier.audioEnabled && _shellController.state.voiceEnabled;
+    final embedded = widget.embeddedEngine;
+    final voice = embedded == null
+        ? await createDesktopVoiceService(isAllowed: isAllowed)
+        : await embedded.createVoice?.call(isAllowed: isAllowed);
     if (!mounted || widget.notifier.isShutdown) {
       await voice?.dispose();
       return;

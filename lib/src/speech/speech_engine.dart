@@ -97,6 +97,9 @@ abstract interface class SpeechEngine {
   /// Sintetizza [phonemes] con i parametri di [request].
   Future<SpeechAudio> synthesize(String phonemes, SpeechVoiceRequest request);
 
+  /// Libera la memoria del modello; il successivo `initialize()` lo ricarica.
+  Future<void> unload();
+
   /// Rilascia le risorse. Idempotente e single-flight.
   Future<void> dispose();
 }
@@ -131,6 +134,9 @@ final class SilentSpeechEngine implements SpeechEngine {
     }
     return SpeechAudio.silent(sampleRate: sampleRate);
   }
+
+  @override
+  Future<void> unload() async {}
 
   @override
   Future<void> dispose() async {

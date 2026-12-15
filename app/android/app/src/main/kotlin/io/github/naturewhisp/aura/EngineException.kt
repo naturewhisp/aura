@@ -17,5 +17,6 @@ class EngineException(val code: String, message: String, cause: Throwable? = nul
         const val NANO_MISSING = "nanoMissing"
         const val NO_SPACE = "noSpace"
         const val DOWNLOAD = "download"
+        const val BUSY = "busy"
     }
 }

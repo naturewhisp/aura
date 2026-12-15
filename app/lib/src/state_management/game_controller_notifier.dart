@@ -1088,6 +1088,8 @@ class GameControllerNotifier extends ChangeNotifier {
     _loadingLogs.clear();
     _currentStepMessage = "";
     notifyListeners();
+    // Dove serve, la voce si carica mentre l'IA pensa.
+    if (voiceService case final voice?) unawaited(voice.prepare());
 
     try {
       final currentState = gameStateNotifier.value;

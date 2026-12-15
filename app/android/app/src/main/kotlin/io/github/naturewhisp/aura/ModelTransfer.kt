@@ -12,6 +12,10 @@ object ModelTransfer {
     @Volatile var phase = Phase.IDLE
         private set
 
+    /** File a cui si riferisce lo stato: modello di gioco e voce usano lo stesso canale. */
+    @Volatile var fileName: String? = null
+        private set
+
     @Volatile var bytes = 0L
 
     @Volatile var errorCode: String? = null
@@ -19,7 +23,8 @@ object ModelTransfer {
 
     val isBusy get() = phase == Phase.DOWNLOADING || phase == Phase.VERIFYING || phase == Phase.IMPORTING
 
-    fun enter(next: Phase, startBytes: Long = bytes) {
+    fun enter(next: Phase, startBytes: Long = bytes, file: String? = fileName) {
+        fileName = file
         bytes = startBytes
         errorCode = null
         phase = next

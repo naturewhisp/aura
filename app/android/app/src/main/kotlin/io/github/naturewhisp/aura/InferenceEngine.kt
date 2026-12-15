@@ -69,9 +69,9 @@ class InferenceEngine private constructor(private val context: Context) : Compon
         }, "aura-nano-download").start()
     }
 
-    /** Elimina il modello dopo averlo tolto dalla memoria. */
+    /** Elimina un file scaricato; se è il modello in uso, prima lo toglie dalla memoria. */
     fun deleteModel(store: ModelStore) {
-        releaseE4b()
+        if (store.path == e4bPath) releaseE4b()
         store.deleteAll()
     }
 

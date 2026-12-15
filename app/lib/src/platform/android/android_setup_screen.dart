@@ -6,11 +6,7 @@ import 'package:flutter/services.dart';
 import '../mobile.dart';
 import 'android_inference_bridge.dart';
 import 'android_model_manager.dart';
-
-const _green = Color(0xFF00FF66);
-const _soft = Color(0xFF88FFB0);
-const _amber = Color(0xFFFFB000);
-const _red = Color(0xFFFF5555);
+import 'android_widgets.dart';
 
 /// Configurazione guidata su Android: telefono, motore, modello, avvio.
 class AndroidSetupScreen extends StatefulWidget {
@@ -141,22 +137,8 @@ class _AndroidSetupScreenState extends State<AndroidSetupScreen> {
   }
 
   Future<void> _download(AndroidModelStatus status) async {
-    final left = AndroidModelSpec.sizeBytes - status.bytes;
-    final allowMetered = await showDialog<bool>(
-      context: context,
-      builder: (context) => _ConfirmDialog(
-        title: status.bytes > 0 ? 'RIPRENDERE IL DOWNLOAD?' : 'SCARICARE?',
-        body: 'File: ${AndroidModelSpec.fileName}\n'
-            'Fonte: Hugging Face, ${AndroidModelSpec.repository}\n'
-            'Licenza: Apache 2.0\n'
-            'Da scaricare: ${_gb(left)} su ${_gb(AndroidModelSpec.sizeBytes)}\n\n'
-            '${status.metered ? 'ATTENZIONE: ora sei su una rete a consumo, di solito i dati mobili.' : 'Il download usa solo il Wi-Fi: se cade, aspetta e poi riprende.'}',
-        actions: [
-          (status.metered ? 'ASPETTA IL WI-FI' : 'SCARICA', false),
-          if (status.metered) ('USA I DATI MOBILI', true),
-        ],
-      ),
-    );
+    final allowMetered =
+        await confirmDownload(context, widget.models.file, status);
     if (allowMetered == null || !mounted) return;
     await _run(() => widget.models.download(allowMetered: allowMetered));
   }
@@ -164,7 +146,7 @@ class _AndroidSetupScreenState extends State<AndroidSetupScreen> {
   Future<void> _delete(AndroidModelStatus status) async {
     final confirmed = await showDialog<bool>(
       context: context,
-      builder: (_) => const _ConfirmDialog(
+      builder: (_) => const AndroidConfirmDialog(
         title: 'ELIMINARE IL MODELLO?',
         body: 'Libera lo spazio occupato da Gemma 4 E4B. '
             'Per usarlo di nuovo andrà riscaricato o importato. '
@@ -182,7 +164,7 @@ class _AndroidSetupScreenState extends State<AndroidSetupScreen> {
   Future<void> _deleteOriginal() async {
     final confirmed = await showDialog<bool>(
       context: context,
-      builder: (_) => const _ConfirmDialog(
+      builder: (_) => const AndroidConfirmDialog(
         title: 'ELIMINARE IL FILE ORIGINALE?',
         body: 'A.U.R.A. ha già la sua copia. Eliminando il file che hai scelto '
             'si liberano 3,5 GB. Non si può annullare.',
@@ -214,7 +196,8 @@ class _AndroidSetupScreenState extends State<AndroidSetupScreen> {
           child: ListView(
             padding: const EdgeInsets.all(16),
             children: [
-              const _Line('CONFIGURAZIONE DI A.U.R.A.', size: 17, bold: true),
+              const AndroidText('CONFIGURAZIONE DI A.U.R.A.',
+                  size: 17, bold: true),
               const SizedBox(height: 20),
               ..._phone(),
               const SizedBox(height: 24),
@@ -222,14 +205,15 @@ class _AndroidSetupScreenState extends State<AndroidSetupScreen> {
               ..._model(),
               if (_message != null) ...[
                 const SizedBox(height: 16),
-                _Line(_message!, color: _messageIsError ? _red : _amber),
+                AndroidText(_message!,
+                    color: _messageIsError ? androidRed : androidAmber),
               ],
               const SizedBox(height: 28),
               if (missing != null) ...[
-                _Line(missing, color: _amber),
+                AndroidText(missing, color: androidAmber),
                 const SizedBox(height: 8),
               ],
-              _Button(
+              AndroidButton(
                 'AVVIA A.U.R.A.',
                 primary: true,
                 onPressed: missing != null || _busy
@@ -238,7 +222,7 @@ class _AndroidSetupScreenState extends State<AndroidSetupScreen> {
               ),
               if (canCancel) ...[
                 const SizedBox(height: 8),
-                _Button('INDIETRO', onPressed: widget.onCancel),
+                AndroidButton('INDIETRO', onPressed: widget.onCancel),
               ],
             ],
           ),
@@ -249,23 +233,23 @@ class _AndroidSetupScreenState extends State<AndroidSetupScreen> {
 
   List<Widget> _phone() {
     final status = _status;
-    if (status == null) return const [_Line('Controllo del telefono...')];
+    if (status == null) return const [AndroidText('Controllo del telefono...')];
     final lowRam = status.ramBytes < AndroidModelManager.recommendedRamBytes;
     return [
-      const _Title('QUESTO TELEFONO'),
-      _Check(true, 'Android ${status.androidVersion}'),
-      _Check(
+      const AndroidTitle('QUESTO TELEFONO'),
+      AndroidCheck(true, 'Android ${status.androidVersion}'),
+      AndroidCheck(
           status.hasOpenCl,
           status.hasOpenCl
               ? 'GPU adatta a Gemma 4 E4B'
               : 'GPU non adatta a Gemma 4 E4B'),
-      _Check(
+      AndroidCheck(
         !lowRam,
         'Memoria ${(status.ramBytes / 1073741824).round()} GB'
         '${lowRam ? ': Gemma 4 E4B potrebbe non avviarsi (provato con 16 GB)' : ''}',
         warning: true,
       ),
-      _Check(
+      AndroidCheck(
         _nano == NanoStatus.available,
         switch (_nano) {
           null => 'Gemini Nano: controllo...',
@@ -277,15 +261,15 @@ class _AndroidSetupScreenState extends State<AndroidSetupScreen> {
         },
         warning: true,
       ),
-      _Check(true, 'Spazio libero ${_gb(status.freeBytes)}'),
+      AndroidCheck(true, 'Spazio libero ${formatSize(status.freeBytes)}'),
       if (_nano == NanoStatus.downloadable) ...[
         const SizedBox(height: 8),
-        const _Line(
+        const AndroidText(
           'Gemini Nano lo scarica e lo aggiorna Android, che ne decide anche la '
           'dimensione. Nel frattempo Gemma 4 E4B può coprire entrambi i ruoli.',
         ),
         const SizedBox(height: 8),
-        _Button(
+        AndroidButton(
           'CHIEDI AD ANDROID DI SCARICARLO',
           onPressed: _busy
               ? null
@@ -303,12 +287,12 @@ class _AndroidSetupScreenState extends State<AndroidSetupScreen> {
     if (status == null) return const [];
     final hasNano = _nano == NanoStatus.available;
     return [
-      const _Title('MOTORE DI GIOCO'),
+      const AndroidTitle('MOTORE DI GIOCO'),
       _Choice(
         title: hasNano ? 'GEMINI NANO + GEMMA 4 E4B' : 'GEMMA 4 E4B',
         badge: '★ CONSIGLIATO',
         body: 'Le risposte migliori, circa ${hasNano ? 12 : 15} secondi a '
-            'turno. Richiede un file da ${_gb(AndroidModelSpec.sizeBytes)} e '
+            'turno. Richiede un file da ${formatSize(AndroidModelSpec.sizeBytes)} e '
             '6 GB liberi.',
         selected: _selected == AndroidEngineMode.standard,
         onTap: status.hasOpenCl
@@ -340,165 +324,85 @@ class _AndroidSetupScreenState extends State<AndroidSetupScreen> {
     final enabled = !_busy;
     return [
       const SizedBox(height: 24),
-      const _Title('MODELLO GEMMA 4 E4B'),
+      const AndroidTitle('MODELLO GEMMA 4 E4B'),
       if (status.isTransferring) ...[
-        _Line(switch (status.phase) {
+        AndroidText(switch (status.phase) {
           ModelPhase.waiting =>
             'In attesa della rete. Già scaricati: $percent%',
           ModelPhase.verifying => 'Controllo del file scaricato...',
           ModelPhase.importing =>
-            'Copia e controllo: $percent% (${_gb(status.bytes)} su ${_gb(total)})',
-          _ => 'Download: $percent% (${_gb(status.bytes)} su ${_gb(total)})',
+            'Copia e controllo: $percent% (${formatSize(status.bytes)} su ${formatSize(total)})',
+          _ =>
+            'Download: $percent% (${formatSize(status.bytes)} su ${formatSize(total)})',
         }),
         const SizedBox(height: 8),
         LinearProgressIndicator(
           value: fraction,
-          color: _green,
+          color: androidGreen,
           backgroundColor: const Color(0xFF003311),
         ),
         if (status.phase != ModelPhase.importing) ...[
           const SizedBox(height: 8),
-          const _Line('Puoi uscire: il download continua con una notifica.'),
+          const AndroidText(
+              'Puoi uscire: il download continua con una notifica.'),
           const SizedBox(height: 8),
-          _Button('PAUSA',
+          AndroidButton('PAUSA',
               onPressed: enabled ? () => _run(widget.models.pause) : null),
         ],
       ] else if (status.present) ...[
-        _Check(true,
-            _busy ? 'Operazione in corso...' : 'Installato: ${_gb(total)}'),
+        AndroidCheck(
+            true,
+            _busy
+                ? 'Operazione in corso...'
+                : 'Installato: ${formatSize(total)}'),
         if (status.canDeleteOriginal) ...[
           const SizedBox(height: 8),
-          const _Line('Il file che hai importato occupa altri 3,5 GB.'),
+          const AndroidText('Il file che hai importato occupa altri 3,5 GB.'),
           const SizedBox(height: 8),
-          _Button('ELIMINA IL FILE ORIGINALE',
+          AndroidButton('ELIMINA IL FILE ORIGINALE',
               onPressed: enabled ? _deleteOriginal : null),
         ],
         const SizedBox(height: 8),
-        _Button('VERIFICA IL FILE',
+        AndroidButton('VERIFICA IL FILE',
             onPressed: enabled
                 ? () => _run(widget.models.verify, done: 'Il file è integro.')
                 : null),
         const SizedBox(height: 8),
-        _Button('ELIMINA IL MODELLO',
+        AndroidButton('ELIMINA IL MODELLO',
             onPressed: enabled ? () => _delete(status) : null),
       ] else ...[
         if (status.phase == ModelPhase.failed)
-          _Line(AndroidModelManager.errorMessage(status.error), color: _red),
+          AndroidText(AndroidModelManager.errorMessage(status.error),
+              color: androidRed),
         if (status.bytes > 0)
-          _Line('In pausa: già scaricato il $percent%.')
+          AndroidText('In pausa: già scaricato il $percent%.')
         else
-          const _Line('Scaricalo, oppure importa il file se lo hai già sul '
+          const AndroidText(
+              'Scaricalo, oppure importa il file se lo hai già sul '
               'telefono.'),
         const SizedBox(height: 8),
         if (status.missingBytes > 0) ...[
-          _Line(
-              'Servono 6 GB liberi: libera ancora ${_gb(status.missingBytes)}.',
-              color: _red),
+          AndroidText(
+              'Servono 6 GB liberi: libera ancora ${formatSize(status.missingBytes)}.',
+              color: androidRed),
           const SizedBox(height: 8),
         ],
-        _Button(status.bytes > 0 ? 'RIPRENDI IL DOWNLOAD' : 'SCARICA',
+        AndroidButton(status.bytes > 0 ? 'RIPRENDI IL DOWNLOAD' : 'SCARICA',
             onPressed: enabled && status.missingBytes == 0
                 ? () => _download(status)
                 : null),
         const SizedBox(height: 8),
-        _Button('IMPORTA UN FILE',
+        AndroidButton('IMPORTA UN FILE',
             onPressed: enabled && status.missingBytes == 0
                 ? () => _run(widget.models.import)
                 : null),
         if (status.bytes > 0) ...[
           const SizedBox(height: 8),
-          _Button('ELIMINA LA PARTE SCARICATA',
+          AndroidButton('ELIMINA LA PARTE SCARICATA',
               onPressed: enabled ? () => _delete(status) : null),
         ],
       ],
     ];
-  }
-}
-
-/// Dimensione in GB decimali, con la virgola.
-String _gb(int bytes) =>
-    '${(bytes / 1000000000).toStringAsFixed(1).replaceAll('.', ',')} GB';
-
-class _Line extends StatelessWidget {
-  final String text;
-  final Color color;
-  final double size;
-  final bool bold;
-
-  const _Line(this.text,
-      {this.color = _soft, this.size = 13, this.bold = false});
-
-  @override
-  Widget build(BuildContext context) => Text(
-        text,
-        style: TextStyle(
-          fontFamily: 'monospace',
-          color: bold ? _green : color,
-          fontSize: size,
-          height: 1.4,
-          fontWeight: bold ? FontWeight.bold : FontWeight.normal,
-        ),
-      );
-}
-
-class _Title extends StatelessWidget {
-  final String text;
-
-  const _Title(this.text);
-
-  @override
-  Widget build(BuildContext context) => Padding(
-        padding: const EdgeInsets.only(bottom: 8),
-        child: _Line(text, size: 15, bold: true),
-      );
-}
-
-/// Riga di controllo: spunta, avviso (il gioco resta possibile) o mancanza.
-class _Check extends StatelessWidget {
-  final bool ok;
-  final String text;
-  final bool warning;
-
-  const _Check(this.ok, this.text, {this.warning = false});
-
-  @override
-  Widget build(BuildContext context) => Padding(
-        padding: const EdgeInsets.symmetric(vertical: 2),
-        child: _Line(
-          ok ? '[OK] $text' : '[!] $text',
-          color: ok ? _soft : (warning ? _amber : _red),
-        ),
-      );
-}
-
-class _Button extends StatelessWidget {
-  final String label;
-  final VoidCallback? onPressed;
-  final bool primary;
-
-  const _Button(this.label, {this.onPressed, this.primary = false});
-
-  @override
-  Widget build(BuildContext context) {
-    final style = OutlinedButton.styleFrom(
-      minimumSize: const Size.fromHeight(48),
-      foregroundColor: primary ? Colors.black : _green,
-      backgroundColor: primary && onPressed != null ? _green : null,
-      disabledForegroundColor: const Color(0xFF4D9966),
-      side: BorderSide(
-          color: onPressed == null ? const Color(0xFF004D1F) : _green),
-      shape: const RoundedRectangleBorder(),
-      textStyle: const TextStyle(
-        fontFamily: 'monospace',
-        fontSize: 14,
-        fontWeight: FontWeight.bold,
-      ),
-    );
-    return OutlinedButton(
-      style: style,
-      onPressed: onPressed,
-      child: Text(label, textAlign: TextAlign.center),
-    );
   }
 }
 
@@ -528,7 +432,7 @@ class _Choice extends StatelessWidget {
         color: selected ? const Color(0xFF002B10) : const Color(0xFF001104),
         shape: RoundedRectangleBorder(
           side: BorderSide(
-            color: selected ? _green : const Color(0xFF005522),
+            color: selected ? androidGreen : const Color(0xFF005522),
             width: selected ? 2 : 1,
           ),
         ),
@@ -541,16 +445,16 @@ class _Choice extends StatelessWidget {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  _Line('${selected ? '(x)' : '( )'} $title',
+                  AndroidText('${selected ? '(x)' : '( )'} $title',
                       size: 14, bold: true),
                   const SizedBox(height: 4),
-                  _Line(badge, color: _amber, size: 12),
+                  AndroidText(badge, color: androidAmber, size: 12),
                   const SizedBox(height: 4),
-                  _Line(body),
+                  AndroidText(body),
                   if (!enabled) ...[
                     const SizedBox(height: 4),
-                    const _Line('Non disponibile su questo telefono ora.',
-                        color: _amber),
+                    const AndroidText('Non disponibile su questo telefono ora.',
+                        color: androidAmber),
                   ],
                 ],
               ),
@@ -560,36 +464,4 @@ class _Choice extends StatelessWidget {
       ),
     );
   }
-}
-
-/// Conferma con una o più scelte; «Annulla» restituisce null.
-class _ConfirmDialog extends StatelessWidget {
-  final String title;
-  final String body;
-  final List<(String, bool)> actions;
-
-  const _ConfirmDialog({
-    required this.title,
-    required this.body,
-    required this.actions,
-  });
-
-  @override
-  Widget build(BuildContext context) => AlertDialog(
-        backgroundColor: const Color(0xFF001104),
-        shape: const RoundedRectangleBorder(side: BorderSide(color: _green)),
-        title: _Line(title, size: 16, bold: true),
-        content: SingleChildScrollView(child: _Line(body)),
-        actions: [
-          for (final (label, value) in actions)
-            TextButton(
-              onPressed: () => Navigator.pop(context, value),
-              child: Text(label),
-            ),
-          TextButton(
-            onPressed: () => Navigator.pop(context),
-            child: const Text('ANNULLA'),
-          ),
-        ],
-      );
 }

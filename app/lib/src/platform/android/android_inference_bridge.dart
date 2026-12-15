@@ -117,6 +117,10 @@ final class AndroidInferenceBridge
     }
   }
 
+  /// Percorso del timbro di PANOPTICON, incluso nell'app.
+  Future<String> voiceStylePath() async =>
+      (await _invoke<String>('voiceStyle'))!;
+
   /// Annulla le risposte in corso o in attesa; i modelli restano caricati.
   void cancelGeneration() {
     if (_running == 0) return;

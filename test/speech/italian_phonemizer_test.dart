@@ -30,6 +30,26 @@ void main() {
       expect(phonemizer.transcribe('fondendoci'), contains('ˈɛndoʧi'));
     });
 
+    test('verbi con accento sulla terzultima in tutte le forme', () {
+      const expected = {
+        'valuto': 'vˈaluto',
+        'valuti': 'vˈaluti',
+        'valutano': 'vˈalutano',
+        'calcolano': 'kˈalkolano',
+        'considero': 'konsˈidero',
+        'domina': 'dˈɔmina',
+        'giudico': 'ʤˈudiko',
+        'giudichi': 'ʤˈudiki',
+        'separano': 'sˈɛparano',
+        'interpreto': 'intˈɛrpreto',
+        // Gli altri tempi non cambiano.
+        'valutare': 'valutˈare',
+        'valutato': 'valutˈato',
+      };
+      expected
+          .forEach((w, p) => expect(phonemizer.transcribe(w), p, reason: w));
+    });
+
     test('timbro delle vocali e sonorità della z', () {
       expect(phonemizer.transcribe('porta'), 'pˈɔrta');
       expect(phonemizer.transcribe('controllo'), 'kontrˈɔllo');
@@ -83,6 +103,25 @@ void main() {
       expect(phonemizer.transcribe('esterne'), 'estˈɛrne');
       expect(phonemizer.transcribe('alterano'), 'ˈalterano');
       expect(phonemizer.transcribe('singole'), 'sˈinɡole');
+    });
+
+    test('verbi in -ido, -ico e congiuntivi in -ino (segnalati in gioco)', () {
+      const expected = {
+        'decida': 'deʧˈida',
+        'decido': 'deʧˈido',
+        'uccida': 'uʧːˈida',
+        'coincida': 'koinʧˈida',
+        'contraddica': 'kontradːˈika',
+        'affidino': 'afːˈidino',
+        'restino': 'rˈɛstino',
+        // Aggettivi, nomi e verbi simili restano sdruccioli o diminutivi.
+        'rapida': 'rˈapida',
+        'solida': 'sˈɔlida',
+        'critica': 'krˈitika',
+        'mattino': 'matːˈino',
+      };
+      expected.forEach((word, phonemes) =>
+          expect(phonemizer.transcribe(word), phonemes, reason: word));
     });
 
     test('parole atone e punteggiatura preservata', () {

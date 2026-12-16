@@ -3,7 +3,8 @@
 ===============================================================================
 
 This package includes third-party software and data. Windows packages contain
-all the items below; the macOS package does not contain items 1, 3, 4 and 5.
+items 1 to 6; the macOS package contains items 2 and 6; the Android package
+contains items 2 and 4 to 9.
 
 1. llama.cpp / llama-server
    License: MIT License
@@ -22,6 +23,8 @@ all the items below; the macOS package does not contain items 1, 3, 4 and 5.
    (https://docs.nvidia.com/cuda/eula/).
 
 4. Kokoro-82M v1.0 (speech/model.onnx, speech/voices/im_nicola.bin)
+   On Android the package contains only the voice im_nicola; the model is
+   downloaded on request.
    License: Apache License 2.0 (licenses/Apache-2.0.txt)
    Copyright (c) hexgrad. ONNX export by onnx-community
    (https://huggingface.co/onnx-community/Kokoro-82M-v1.0-ONNX), commit
@@ -29,10 +32,12 @@ all the items below; the macOS package does not contain items 1, 3, 4 and 5.
    SHA-256 in tool/speech/speech-runtime-lock.json.
 
 5. ONNX Runtime 1.32.0 (speech/onnxruntime.dll)
-   License: MIT License (speech/licenses/ONNXRUNTIME_LICENSE.txt)
+   License: MIT License (speech/licenses/ONNXRUNTIME_LICENSE.txt,
+   licenses/ONNX-Runtime-MIT.txt)
    Copyright (c) Microsoft Corporation. Obtained unmodified from the official
    NuGet package Microsoft.ML.OnnxRuntime 1.32.0, pinned by hash in
-   tool/speech/speech-runtime-lock.json.
+   tool/speech/speech-runtime-lock.json. On Android: official Maven package
+   com.microsoft.onnxruntime:onnxruntime-android 1.32.0.
 
 6. Italian stress lexicon derived from Wiktionary
    File: lib/src/speech/italian_stress_wiktionary.dart, compiled into A.U.R.A.
@@ -46,4 +51,20 @@ all the items below; the macOS package does not contain items 1, 3, 4 and 5.
    an accented spelling; inflected forms are derived from the base form.
    The adapted lexicon is itself licensed under CC BY-SA 4.0 and is available
    at https://github.com/naturewhisp/aura.
+
+7. LiteRT-LM 0.20.1 (Android)
+   License: Apache License 2.0 (licenses/LiteRT-LM-LICENSE.txt)
+   Copyright (c) Google LLC. Official Maven package
+   com.google.ai.edge.litertlm:litertlm-android. The components it includes are
+   listed in licenses/LiteRT-LM-THIRD_PARTY_NOTICE.txt.
+
+8. ML Kit GenAI Prompt API 1.0.0 (Android, access to Gemini Nano)
+   License: proprietary, ML Kit Terms of Service
+   (https://developers.google.com/ml-kit/terms) and GenAI additional terms
+   (https://developers.google.com/ml-kit/genai-terms).
+
+9. AndroidX, Kotlin and Google libraries used by the items above (Android)
+   License: Apache License 2.0 (licenses/Apache-2.0.txt) for AndroidX, Kotlin,
+   Guava, Gson and Apache Tika; Google Play services under the Android SDK
+   License (https://developer.android.com/studio/terms).
 ===============================================================================

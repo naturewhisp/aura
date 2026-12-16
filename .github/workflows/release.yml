@@ -142,11 +142,51 @@ jobs:
           path: aura-v${{ steps.mac-params.outputs.version }}-macos-universal.zip
           retention-days: 5
 
+  build-android:
+    name: Android APK (arm64, da firmare)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+
+      - name: Set up Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - name: Set up Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.44.1'
+          channel: 'stable'
+          cache: true
+
+      - name: Build APK
+        shell: pwsh
+        env:
+          VERSION: ${{ inputs.version }}
+        run: |
+          Push-Location app
+          flutter pub get --enforce-lockfile
+          if ($LASTEXITCODE -ne 0) { throw "[FAIL-CLOSED] Dipendenze non risolte" }
+          Pop-Location
+          ./tool/android/build_release_apk.ps1 -Version ($env:VERSION -replace '^v', '') -OutFile "$PWD/android-unsigned/aura.apk" -DatasetSource human_playtest
+
+      - name: Upload APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: android-unsigned-apk
+          path: android-unsigned/aura.apk
+          retention-days: 5
+
   release:
     name: Build, Verify, Sign & Draft Release
     runs-on: windows-latest
     timeout-minutes: 45
-    needs: [build-macos]
+    needs: [build-macos, build-android]
 
     permissions:
       contents: write
@@ -307,6 +347,21 @@ jobs:
           }
           Write-Host "✅ Asset macOS verificato con successo in release/: $macZip ($($item.Length) bytes)" -ForegroundColor Green
 
+      - name: Download Android APK
+        uses: actions/download-artifact@v4
+        with:
+          name: android-unsigned-apk
+          path: android-unsigned/
+
+      - name: Sign Android APK
+        shell: pwsh
+        env:
+          AURA_ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          AURA_ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          $ver = "${{ steps.params.outputs.version }}"
+          .\tool\android\sign_release_apk.ps1 -Version $ver -InFile "$PWD\android-unsigned\aura.apk" -OutFile "$PWD\release\aura-v$ver-android-arm64.apk"
+
       - name: Package Standalone Release
         shell: pwsh
         env:
@@ -356,6 +411,7 @@ jobs:
               $params.RequireInstaller = $true
           }
           $params.RequireMacOsAsset = $true
+          $params.RequireAndroidApk = $true
           try {
               & .\tool\verify_release_assets.ps1 @params
           } catch {
@@ -400,7 +456,8 @@ jobs:
           $isCandidateMsg
           ## Componenti inclusi
           - **Applicazione Desktop**: Flutter Release Windows x64
-          $macComponent- **Runtime Local Inference**: llama.cpp ($llamaCppTag) multi-variante
+          $macComponent- **App Android (14 o successivo, arm64)**: ``aura-v$ver-android-arm64.apk``; i modelli si scaricano dall'app
+          - **Runtime Local Inference**: llama.cpp ($llamaCppTag) multi-variante
             - ``win-x64-cuda`` (NVIDIA CUDA 12)
             - ``win-x64-vulkan`` (Vulkan API Generic)
             - ``win-x64-cpu-avx2`` (CPU High-Performance Fallback)

@@ -60,7 +60,7 @@ disposizione dello schermo.
 | **A3 - Schermo** | Tutte le schermate comode da usare con le dita | A1 |
 | **A4 - Robustezza** | Regge interruzioni, poca memoria, calore e telefoni non adatti | A1, A2 |
 | **A4-bis - Voce** | PANOPTICON parla anche sul telefono, se lo vuoi | A2, A4 |
-| **A5 - Collaudo e APK** | APK firmato, provato da te in partite intere | tutte |
+| **A5 - Collaudo e APK** | APK firmato, provato in partite intere | tutte |
 
 A2 e A3 toccano in parte le stesse schermate, quindi si fanno una dopo l'altra. Alla fine di ogni tappa la provi sul telefono.
 
@@ -109,15 +109,23 @@ arrivo, schermo spento, app pesante aperta e chiusura forzata a metà turno.
 
 ### A5 - Collaudo e APK
 
-- La build di rilascio rinomina le classi e senza `proguard-rules.pro` Gemma chiude l'app. La regola c'è; Nano in una build di rilascio
-  è ancora da provare.
-- Licenze nell'APK: ONNX Runtime (MIT), Kokoro e il timbro `im_nicola` (Apache 2.0), oltre a LiteRT-LM.
-- Build di rilascio firmata. La chiave la crei e la custodisci tu: non entra mai nel repository.
-- APK nella procedura di rilascio esistente, bozza compresa; versioni `0.7.x`.
-- Almeno 3 partite intere giocate da te, più una lettura alla cieca se qualcosa non convince.
+- [x] La build di rilascio rinomina le classi e senza `proguard-rules.pro` Gemma chiude l'app. Con la regola Gemma e Nano rispondono, in
+  entrambe le modalità (Pixel 10 Pro, 2026-12-16).
+- [x] Licenze nell'APK, leggibili da «Privacy e licenze»: ONNX Runtime, Kokoro e il timbro `im_nicola`, LiteRT-LM, ML Kit.
+- [x] Firma e APK nella [procedura di rilascio](../RELEASE_PROCESS.md#12-apk-android), bozza compresa; versioni `0.7.x`. Provate sul PC
+  con una chiave usa e getta, non ancora su GitHub.
+- [ ] Chiave di rilascio: la crei e la custodisci tu, non entra mai nel repository.
+- [ ] Registrazione di nome e chiave presso Google: non risulta annullabile, si fa per ultima e solo con il tuo sì.
+- [ ] Clausola dei 18 anni di Gemini Nano: vedi i rischi.
+- Partite intere sulla build di rilascio: le gioca l'agente, per tua decisione del 2026-12-16 (prima erano 3 partite tue). Restano
+  prove di sviluppo, mai playtest umani.
+- [x] Tenuta, Pixel 10 Pro in Standard, 2026-12-16: 36 turni di fila con la voce, nessun errore né riavvio. Tempi stabili (1,4-1,6 s per
+  valutare, 8-10 s per rispondere), memoria intorno a 5,5 GB, batteria da 30,6 a 41,4 °C sotto carica, stato termico 1.
+- [x] Finale a ordine esplicito ([scheda](../superpowers/specs/2026-12-16-final-order-design.md)): sul Pixel varco, ordine poco
+  chiaro, ordine netto e vittoria. Vale anche su Windows, provato solo con i test.
 - Documenti aggiornati: guida all'installazione, `ARCHITECTURE.md`, TGDD e specifiche della Fase 6 superate.
 
-**Fatta quando:** installi l'APK da zero, giochi una partita fino al finale e la approvi. Poi `fase7` si unisce a `main`.
+**Fatta quando:** l'APK firmato si installa da zero, una partita arriva al finale e tu lo approvi. Poi `fase7` si unisce a `main`.
 
 ## 4. Tappa A1 in dettaglio
 
@@ -364,8 +372,8 @@ su Windows resta com'era.
 |---|---|
 | Google cambia Nano senza preavviso | 80 messaggi di controllo, da ripetere a ogni rilascio e quando i giudizi sembrano cambiati |
 | Solo il Pixel 10 Pro è provato | Lo dichiariamo; altri telefoni quando qualcuno li mette a disposizione |
-| La licenza d'uso di Nano limita qualcosa | Si leggono i termini di ML Kit GenAI prima di A5 |
-| Il gioco risulta più facile o difficile che su PC | Si vede nelle tue partite di A5; le soglie non si toccano prima |
+| La licenza d'uso di Nano limita qualcosa | Termini letti il 2026-12-16: nessun divieto di distribuire fuori dal Play Store. Vanno dichiarati i dati tecnici inviati a Google (fatto). Sono esclusi i servizi rivolti ai minori di 18 anni o che probabilmente useranno: da decidere come avvisare. Vietati molestie e insulti ad altri: PANOPTICON è ostile nella finzione, zona grigia |
+| Il gioco risulta più facile o difficile che su PC | Si vede giocando dopo il rilascio; le soglie non si toccano prima |
 | Testo E4B peggiore su Windows con llama.cpp | Non riguarda Android: con LiteRT-LM nelle prove il difetto non c'è |
 
 ## 9. Dopo questo piano

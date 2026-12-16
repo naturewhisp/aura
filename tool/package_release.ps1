@@ -225,6 +225,10 @@ if (Test-Path $expectedMacZip) {
     Write-Host "Incluso asset macOS sperimentale in release-manifest.json: aura-v$Version-macos-universal.zip" -ForegroundColor Green
 }
 
+if (Test-Path "$releaseRootDir\aura-v$Version-android-arm64.apk") {
+    $releaseManifest["androidFile"] = "aura-v$Version-android-arm64.apk"
+}
+
 $releaseManifestJson = $releaseManifest | ConvertTo-Json -Depth 5
 Set-Content -Path "$stagingDir\release-manifest.json" -Value $releaseManifestJson -Encoding UTF8
 

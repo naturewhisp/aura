@@ -5,6 +5,7 @@ import 'package:flutter/services.dart';
 
 import '../mobile.dart';
 import 'android_inference_bridge.dart';
+import 'android_licenses_screen.dart';
 import 'android_model_manager.dart';
 import 'android_widgets.dart';
 
@@ -224,6 +225,16 @@ class _AndroidSetupScreenState extends State<AndroidSetupScreen> {
                 const SizedBox(height: 8),
                 AndroidButton('INDIETRO', onPressed: widget.onCancel),
               ],
+              const SizedBox(height: 8),
+              AndroidButton(
+                'PRIVACY E LICENZE',
+                onPressed: () => Navigator.push(
+                  context,
+                  MaterialPageRoute<void>(
+                    builder: (_) => const AndroidLicensesScreen(),
+                  ),
+                ),
+              ),
             ],
           ),
         ),

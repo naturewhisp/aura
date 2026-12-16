@@ -30,12 +30,28 @@ android {
 
     buildTypes {
         release {
-            // Firma di sviluppo: la chiave di rilascio arriva con la tappa A5.
+            // Firma provvisoria: quella vera la mette tool/android/sign_release_apk.ps1,
+            // così Gradle e i suoi plugin non vedono mai la chiave.
             signingConfig = signingConfigs.getByName("debug")
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
         }
     }
 }
+
+// Licenze leggibili nell'app: quelle del repository e quelle dentro la libreria LiteRT-LM.
+val licenseSources: Configuration by configurations.creating { isTransitive = false }
+val copyLicenses by tasks.registering(Sync::class) {
+    into(layout.buildDirectory.dir("generated/aura_licenses"))
+    into("flutter_assets/licenses") {
+        from("../../../distribution/THIRD_PARTY_NOTICES.txt", "../../../distribution/licenses")
+        from(provider { zipTree(licenseSources.singleFile) }) {
+            include("LICENSE", "THIRD_PARTY_NOTICE.txt")
+            rename { "LiteRT-LM-${it.removeSuffix(".txt")}.txt" }
+        }
+    }
+}
+android.sourceSets.getByName("main").assets.srcDir(layout.buildDirectory.dir("generated/aura_licenses"))
+tasks.named("preBuild") { dependsOn(copyLicenses) }
 
 kotlin {
     compilerOptions {
@@ -49,6 +65,7 @@ flutter {
 
 dependencies {
     implementation("com.google.ai.edge.litertlm:litertlm-android:0.20.1")
+    licenseSources("com.google.ai.edge.litertlm:litertlm-android:0.20.1@aar")
     implementation("com.google.mlkit:genai-prompt:1.0.0")
     // Voce di PANOPTICON: si usa solo la libreria nativa, chiamata da Dart.
     implementation("com.microsoft.onnxruntime:onnxruntime-android:1.32.0")

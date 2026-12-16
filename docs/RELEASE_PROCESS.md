@@ -125,6 +125,7 @@ Ogni esecuzione con successo del workflow `release.yml` produce i seguenti asset
 aura-v<version>-win-x64.zip           Archive Portable ZIP
 aura_setup_v<version>.exe              Installer Standalone Inno Setup
 aura-v<version>-macos-universal.zip    App macOS sperimentale
+aura-v<version>-android-arm64.apk      App Android firmata
 AURA-<version>-SHA256SUMS.txt          Checksum SHA-256 degli asset di release
 release-manifest.json                  Metadata ufficiali di release e tracciabilità
 runtime-manifest.json                  Manifest di runtime multi-variante
@@ -220,3 +221,49 @@ Per la firma dei cataloghi di produzione e la gestione dei ruoli, sono previsti 
 I pacchetti di distribuzione ufficiali di A.U.R.A. **NON includono file di modello GGUF** per mantenere il payload distribuibile ridotto (< 150 MB).
 
 Alla prima esecuzione dell'applicazione, la procedura di prima installazione guida l'utente nel download verificato del modello tramite il catalogo firmato `model-manifest.json`.
+
+---
+
+## 12. APK Android
+
+`release.yml` costruisce l'APK in un job senza segreti (`build-android`) e lo firma nel job di release. Gradle non vede mai la chiave.
+Senza i segreti Android la procedura si ferma.
+
+### 12.1 La chiave
+
+La crea e la custodisce il proprietario del progetto, una volta sola, con PowerShell 7:
+
+```powershell
+pwsh -File tool/android/create_release_key.ps1 -GitHubSecrets
+```
+
+- La chiave resta in `.aura-android/aura-release.p12` nella cartella dell'utente. La password non viene salvata sul PC.
+- `-GitHubSecrets` copia entrambe in `ANDROID_KEYSTORE_BASE64` e `ANDROID_KEY_PASSWORD`, negli ambienti `release-candidate` e `release`.
+- `tool/android/release-certificate.sha256` contiene solo l'impronta pubblica e va versionato: la procedura rifiuta ogni altra firma.
+- Servono due copie della chiave e della password in posti diversi. Persa la chiave, nessun aggiornamento si installa sopra l'app già
+  distribuita.
+
+### 12.2 Versioni
+
+Android vuole un numero sempre crescente, ricavato dalla versione: `0.7.0-dev.1` vale 70001, `0.7.0-beta.1` 70031, `0.7.0-rc.1` 70061 e
+`0.7.0` 70099. Sono ammessi solo i suffissi `dev`, `beta` e `rc`, da 1 a 29.
+
+### 12.3 Provare un APK sul PC
+
+```powershell
+pwsh -File tool/android/build_release_apk.ps1 -Version 0.7.0-dev.1 -OutFile build/android/da-firmare.apk
+```
+
+```powershell
+pwsh -File tool/android/sign_release_apk.ps1 -Version 0.7.0-dev.1 -InFile build/android/da-firmare.apk -OutFile build/android/aura.apk
+```
+
+Le partite giocate con queste build non contano come playtest umani: `human_playtest` vale solo nei pacchetti della procedura.
+
+### 12.4 Registrazione presso Google
+
+Google sta estendendo la verifica degli sviluppatori alle app distribuite fuori dal Play Store (nel mondo dal 2027). Servono il nome
+`io.github.naturewhisp.aura` e l'impronta della chiave, nella Play Console o tramite la Android Developer Console API.
+
+Google non documenta un modo per annullare la registrazione: si fa solo a chiave definitiva e copie di riserva fatte, con il sì
+esplicito del proprietario. Le credenziali OAuth restano fuori dal repository.

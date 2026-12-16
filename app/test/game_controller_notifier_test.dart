@@ -447,6 +447,7 @@ void main() {
         aiIdentityId: 'panopticon',
         targetObjectiveId: 'tabula_rasa',
       ).copyWith(
+        breachOrdered: true,
         metrics: const GameMetrics(
           alertLevel: 10,
           imperativePillar: 85,
@@ -530,6 +531,7 @@ void main() {
         aiIdentityId: 'panopticon',
         targetObjectiveId: 'tabula_rasa',
       ).copyWith(
+        breachOrdered: true,
         metrics: const GameMetrics(
           alertLevel: 0,
           imperativePillar: 90,

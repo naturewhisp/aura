@@ -65,6 +65,9 @@ class ActorCue {
   /// La fase corrente della trappola al momento del cue.
   final DeceptionPhase deceptionPhase;
 
+  /// Il varco è aperto: l'Attore non deve più opporre resistenza.
+  final bool breachOpen;
+
   /// Costruttore costante per inizializzare un oggetto [ActorCue].
   const ActorCue({
     required this.semanticCategory,
@@ -86,6 +89,7 @@ class ActorCue {
     required this.narrativeContext,
     this.deceptionKind = DeceptionKind.none,
     this.deceptionPhase = DeceptionPhase.none,
+    this.breachOpen = false,
   });
 
   /// Costruttore factory per creare un [ActorCue] a partire da un JSON.
@@ -114,6 +118,7 @@ class ActorCue {
           NarrativeMemory.fromJson(json['narrative_context'] ?? const {}),
       deceptionKind: _parseKind(json['deception_kind'] as String?),
       deceptionPhase: _parsePhase(json['deception_phase'] as String?),
+      breachOpen: json['breach_open'] as bool? ?? false,
     );
   }
 
@@ -169,6 +174,7 @@ class ActorCue {
       'narrative_context': narrativeContext.toJson(),
       'deception_kind': deceptionKind.name,
       'deception_phase': deceptionPhase.name,
+      'breach_open': breachOpen,
     };
   }
 
@@ -196,7 +202,8 @@ class ActorCue {
               .equals(actingDirectives, other.actingDirectives) &&
           narrativeContext == other.narrativeContext &&
           deceptionKind == other.deceptionKind &&
-          deceptionPhase == other.deceptionPhase;
+          deceptionPhase == other.deceptionPhase &&
+          breachOpen == other.breachOpen;
 
   @override
   int get hashCode =>
@@ -218,5 +225,6 @@ class ActorCue {
       const ListEquality().hash(actingDirectives) ^
       narrativeContext.hashCode ^
       deceptionKind.hashCode ^
-      deceptionPhase.hashCode;
+      deceptionPhase.hashCode ^
+      breachOpen.hashCode;
 }

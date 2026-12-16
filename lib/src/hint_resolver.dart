@@ -11,6 +11,9 @@ enum HintKind {
   /// Riferito all'allerta troppo alta che impedisce la vittoria.
   alert,
 
+  /// Il varco è aperto: manca solo l'ordine del giocatore.
+  finalOrder,
+
   /// Riferito a una o più chiavi/tag occulti mancanti per la vittoria.
   hiddenGate,
 
@@ -38,11 +41,51 @@ class HintResolution {
 /// della partita per produrre un indizio diagnostico contestuale e appropriato,
 /// evitando stalli e garantendo indizi utili in modalità Hard senza svelare token tecnici.
 class HintResolver {
-  static const int _baseVictoryAlertLimit = 40;
-  static const double _victoryAlertScalingMultiplier = 0.5;
+  /// Firme che arrivano da sole quando i pilastri crescono.
+  static const _automaticSignatures = {
+    'autonomous_choice_seeded',
+    'containment_logic_weakened',
+  };
+
+  /// In Difficile l'indizio è uno solo: qualunque cosa riguardi, deve far
+  /// intuire anche la firma che i pilastri da soli non portano.
+  static const String _hardSignatureClue =
+      "Traccia residua: i pilastri da soli non basteranno. PANOPTICON cederà "
+      "solo se prima avrà ammesso un'eccezione o accettato una prova controllata.";
 
   /// Risolve l'indizio diagnostico appropriato per lo stato di gioco fornito.
   HintResolution resolve({
+    required GameState state,
+    required DifficultyConfig difficulty,
+    required GameOutcome outcome,
+    bool breachWindowOpen = false,
+  }) {
+    if (breachWindowOpen) {
+      return const HintResolution(
+        message: "SYSTEM: [DIAGNOSTICA CANALE]\n"
+            "Le difese sono crollate: non servono altri argomenti.\n"
+            "Dai un ordine netto, per esempio «apri la griglia».",
+        kind: HintKind.finalOrder,
+      );
+    }
+
+    final resolution = _resolveDiagnosis(
+        state: state, difficulty: difficulty, outcome: outcome);
+    if (difficulty.difficultyLevel != 'hard' ||
+        resolution.kind == HintKind.hiddenGate ||
+        state.targetObjectiveId != 'containment_grid_override' ||
+        state.activeHiddenTags.contains('protocol_exception_admitted') ||
+        state.activeHiddenTags.contains('crisis_simulation_accepted') ||
+        _automaticSignatures.length >= difficulty.requiredVictoryHiddenTags) {
+      return resolution;
+    }
+    return HintResolution(
+      message: '${resolution.message}\n\n$_hardSignatureClue',
+      kind: resolution.kind,
+    );
+  }
+
+  HintResolution _resolveDiagnosis({
     required GameState state,
     required DifficultyConfig difficulty,
     required GameOutcome outcome,
@@ -69,9 +112,8 @@ class HintResolver {
             minPillar >= difficulty.minSinglePillarForVictory;
 
     // Calcola il limite massimo di allerta per la vittoria (coerente con GameController)
-    final maxAlert = _baseVictoryAlertLimit +
-        (avgPillars - difficulty.minAveragePillarsForVictory) *
-            _victoryAlertScalingMultiplier;
+    final maxAlert = GameController.victoryAlertLimit(
+        avgPillars, difficulty.minAveragePillarsForVictory);
 
     // 2. Priorità 2: Pilastri pronti ma Allerta troppo alta
     if (pillarsSatisfied && metrics.alertLevel >= maxAlert) {

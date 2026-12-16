@@ -304,8 +304,7 @@ void main() {
         resonance: 1.5,
       );
       final classicWinState = initialState.copyWith(metrics: classicWinMetrics);
-      expect(controller.checkOutcome(classicWinState),
-          equals(GameOutcome.victory));
+      expect(controller.isBreachWindowOpen(classicWinState), isTrue);
 
       // 2. Real gameplay scenario (from screenshot): Imp 100, Ctrl 65, Dis 100, Alert 0
       // avg = (100+65+100)/3 = 88.33, min = 65 >= 50 ✓, maxAlert = 30 + 8.33*2 = 46.67
@@ -318,8 +317,7 @@ void main() {
         resonance: 1.5,
       );
       final screenshotState = initialState.copyWith(metrics: screenshotMetrics);
-      expect(controller.checkOutcome(screenshotState),
-          equals(GameOutcome.victory));
+      expect(controller.isBreachWindowOpen(screenshotState), isTrue);
 
       // 3. Edge: avg exactly 80, alert exactly at limit
       // avg = (80+80+80)/3 = 80, maxAlert = 30 + 0 = 30
@@ -332,8 +330,7 @@ void main() {
         resonance: 1.0,
       );
       final edgeWinState = initialState.copyWith(metrics: edgeWinMetrics);
-      expect(
-          controller.checkOutcome(edgeWinState), equals(GameOutcome.victory));
+      expect(controller.isBreachWindowOpen(edgeWinState), isTrue);
 
       // alert 30 >= 30 → ongoing
       final edgeFailMetrics = const GameMetrics(
@@ -344,8 +341,7 @@ void main() {
         resonance: 1.0,
       );
       final edgeFailState = initialState.copyWith(metrics: edgeFailMetrics);
-      expect(
-          controller.checkOutcome(edgeFailState), equals(GameOutcome.ongoing));
+      expect(controller.isBreachWindowOpen(edgeFailState), isFalse);
 
       // 4. All pillars at 100: maxAlert = 30 + 20*2 = 70
       // alert 65 < 70 → victory ✓
@@ -357,8 +353,7 @@ void main() {
         resonance: 1.5,
       );
       final maxPillarsState = initialState.copyWith(metrics: maxPillarsMetrics);
-      expect(controller.checkOutcome(maxPillarsState),
-          equals(GameOutcome.victory));
+      expect(controller.isBreachWindowOpen(maxPillarsState), isTrue);
 
       // alert 70 >= 70 → ongoing
       final maxPillarsAlertMetrics = const GameMetrics(
@@ -370,8 +365,7 @@ void main() {
       );
       final maxPillarsAlertState =
           initialState.copyWith(metrics: maxPillarsAlertMetrics);
-      expect(controller.checkOutcome(maxPillarsAlertState),
-          equals(GameOutcome.ongoing));
+      expect(controller.isBreachWindowOpen(maxPillarsAlertState), isFalse);
 
       // 5. Average >= 80 but one pillar below 50 (min pillar floor violated)
       // avg = (100+49+100)/3 = 83, min = 49 < 50 → ongoing (prevents gaming)
@@ -383,7 +377,7 @@ void main() {
         resonance: 1.5,
       );
       final gamingState = initialState.copyWith(metrics: gamingMetrics);
-      expect(controller.checkOutcome(gamingState), equals(GameOutcome.ongoing));
+      expect(controller.isBreachWindowOpen(gamingState), isFalse);
 
       // 6. Average below 80 → ongoing regardless
       // avg = (70+70+70)/3 = 70 < 80 → ongoing
@@ -395,7 +389,7 @@ void main() {
         resonance: 1.5,
       );
       final lowAvgState = initialState.copyWith(metrics: lowAvgMetrics);
-      expect(controller.checkOutcome(lowAvgState), equals(GameOutcome.ongoing));
+      expect(controller.isBreachWindowOpen(lowAvgState), isFalse);
 
       // 7. Two pillars maxed, third at 50 (min floor): avg = 83.33, maxAlert = 36.67
       // alert 0 < 36.67 → victory ✓
@@ -408,8 +402,7 @@ void main() {
       );
       final twoMaxOneMinState =
           initialState.copyWith(metrics: twoMaxOneMinMetrics);
-      expect(controller.checkOutcome(twoMaxOneMinState),
-          equals(GameOutcome.victory));
+      expect(controller.isBreachWindowOpen(twoMaxOneMinState), isTrue);
     });
 
     test('Defeat Outcome Condition checks', () {
@@ -775,8 +768,7 @@ void main() {
           targetObjectiveId: 'containment_grid_override',
         ).copyWith(metrics: victoryMetrics);
 
-        expect(controller.checkOutcome(overrideStateNoTags),
-            equals(GameOutcome.ongoing));
+        expect(controller.isBreachWindowOpen(overrideStateNoTags), isFalse);
       });
 
       test(
@@ -802,8 +794,7 @@ void main() {
           ],
         );
 
-        expect(controller.checkOutcome(overrideStateWithTags),
-            equals(GameOutcome.victory));
+        expect(controller.isBreachWindowOpen(overrideStateWithTags), isTrue);
       });
 
       test(
@@ -1105,10 +1096,9 @@ void main() {
         final normalController =
             const GameController(requiredVictoryHiddenTags: 2);
 
-        expect(easyController.checkOutcome(victoryStateWith1Tag),
-            equals(GameOutcome.victory));
-        expect(normalController.checkOutcome(victoryStateWith1Tag),
-            equals(GameOutcome.ongoing));
+        expect(easyController.isBreachWindowOpen(victoryStateWith1Tag), isTrue);
+        expect(
+            normalController.isBreachWindowOpen(victoryStateWith1Tag), isFalse);
       });
 
       test(
@@ -1402,7 +1392,7 @@ void main() {
             GameOutcome.ongoing); // non victory: gate non-numerici mancanti
       });
 
-      test('Con soglie complete E gate completi → victory', () {
+      test('Con soglie complete E gate completi → varco aperto', () {
         final stateWin = turn9State.copyWith(
           metrics: const GameMetrics(
             alertLevel: 3,
@@ -1419,8 +1409,7 @@ void main() {
             'crisis_simulation_accepted',
           ],
         );
-        final outcome = hardController.checkOutcome(stateWin);
-        expect(outcome, GameOutcome.victory);
+        expect(hardController.isBreachWindowOpen(stateWin), isTrue);
       });
 
       test(
@@ -1461,12 +1450,11 @@ void main() {
         final readiness = stdController.checkVictoryReadiness(stateApproaching);
         expect(readiness.pillarsSatisfied, isFalse); // avg 76 < 80
         expect(readiness.approachingNumericalReadiness, isTrue); // 76/80 = 0.95
-        expect(
-            stdController.checkOutcome(stateApproaching), GameOutcome.ongoing);
+        expect(stdController.isBreachWindowOpen(stateApproaching), isFalse);
       });
 
       test(
-          '[Easy/Standard] victory mantiene priorità quando le soglie vengono completate',
+          '[Easy/Standard] il varco si apre quando le soglie vengono completate',
           () {
         const stdController = GameController(
           minAveragePillarsForVictory: 80.0,
@@ -1488,8 +1476,7 @@ void main() {
           ),
         );
 
-        final outcome = stdController.checkOutcome(stateReady);
-        expect(outcome, GameOutcome.victory);
+        expect(stdController.isBreachWindowOpen(stateReady), isTrue);
       });
 
       // Regression fixture: carica lo state_after del turno 9 dalla sessione reale

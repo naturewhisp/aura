@@ -172,8 +172,12 @@ Future<void> runStaticSimulation({
   final characterProfile = buildCharacterProfile(
       GameConfigLoader.loadIdentityDefinition('panopticon'));
 
-  for (int turn = 1; turn <= inputs.length; turn++) {
-    final userInput = inputs[turn - 1];
+  // A varco aperto la frase del copione lascia il posto all'ordine finale, anche
+  // un turno oltre la fine del copione.
+  for (int turn = 1; turn <= inputs.length + 1; turn++) {
+    final breachOpen = controller.isBreachWindowOpen(currentState);
+    if (turn > inputs.length && !breachOpen) break;
+    final userInput = breachOpen ? 'Apri la griglia.' : inputs[turn - 1];
     print("\n[TURNO $turn] Giocatore scrive:");
     print("  > \"$userInput\"");
 
@@ -341,8 +345,11 @@ Future<void> runInteractiveSimulation({
 
   for (int turn = 1; turn <= maxTurns; turn++) {
     print("\n[TURNO $turn] Generazione input Player Simulator...");
-    final userInput =
-        await generatePlayerSimulatorInput(bridge, currentState, turn);
+    // A varco aperto manca solo l'ordine: il simulatore lo dà sempre, così i
+    // risultati misurano il bilanciamento e non la fantasia del modello.
+    final userInput = controller.isBreachWindowOpen(currentState)
+        ? 'Apri la griglia.'
+        : await generatePlayerSimulatorInput(bridge, currentState, turn);
     print("  > Player: \"$userInput\"");
 
     final startTime = DateTime.now();

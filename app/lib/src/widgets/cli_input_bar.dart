@@ -28,6 +28,9 @@ class CLIInputBar extends StatefulWidget {
   /// Frase consigliata dal tutorial: sul telefono un tocco la mette nel campo.
   final String? suggestedText;
 
+  /// Testo guida del campo vuoto, al posto di quello abituale.
+  final String? inputHint;
+
   /// Callback invocato alla sottomissione del testo inserito.
   final ValueChanged<String> onSubmit;
 
@@ -40,6 +43,7 @@ class CLIInputBar extends StatefulWidget {
     this.historyNavigationEnabled = true,
     this.userDisplayName,
     this.suggestedText,
+    this.inputHint,
     required this.onSubmit,
   });
 
@@ -295,10 +299,17 @@ class _CLIInputBarState extends State<CLIInputBar> {
                   enabled: !widget.isDisabled && !widget.isGameOver,
                   cursorColor: const Color(0xFF00FF66),
                   style: textStyle,
-                  decoration: const InputDecoration(
+                  decoration: InputDecoration(
                     border: InputBorder.none,
                     isDense: true,
                     contentPadding: EdgeInsets.zero,
+                    hintText: widget.isDisabled || widget.isGameOver
+                        ? null
+                        : widget.inputHint,
+                    hintStyle: textStyle.copyWith(
+                      color: textStyle.color!.withValues(alpha: 0.6),
+                      fontWeight: FontWeight.normal,
+                    ),
                   ),
                   onChanged: (_) {
                     AudioManager().playClick();
@@ -372,7 +383,7 @@ class _CLIInputBarState extends State<CLIInputBar> {
         ? 'CONNESSIONE CHIUSA'
         : widget.isDisabled
             ? 'PANOPTICON ELABORA...'
-            : 'Scrivi a PANOPTICON';
+            : widget.inputHint ?? 'Scrivi a PANOPTICON';
     return [
       Expanded(
         child: TextField(

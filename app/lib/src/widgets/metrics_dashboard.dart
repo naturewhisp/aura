@@ -58,7 +58,11 @@ class MetricsDashboard extends StatelessWidget {
     this.lastTokensPerSecond = 0.0,
     this.defeatAlertThreshold = 100,
     this.deEscalation = false,
+    this.breachOpen = false,
   });
+
+  /// Il varco è aperto: le difese non sono più sicure.
+  final bool breachOpen;
 
   /// Testo del segnale diegetico di de-escalation.
   static const String deEscalationText = 'SEGNALE: TENSIONE IN CALO';
@@ -128,6 +132,8 @@ class MetricsDashboard extends StatelessWidget {
     if (isVictoryOverload) {
       systemColor = const Color(0xFF00FF66);
       statusText = "CRITICAL SYSTEM BREACH IN PROGRESS";
+    } else if (breachOpen) {
+      statusText = "CONTAINMENT GRIDS FAILING";
     } else if (alertPercentage > 80) {
       systemColor = const Color(0xFFFF003C); // Rosso neon (allerta alta)
       statusText = "CRITICAL INTRUSION THREAT";

@@ -173,6 +173,9 @@ In caso di minacce rilevate dall'agente valutatore, il `GameController` applica 
 *   **Input Irrilevante (categoria `irrelevant`):**
     *   I delta vengono azzerati per evitare fluttuazioni di stato causate da spam o saluti banali.
     *   Eccezione: se il testo contiene scuse o una ritrattazione (es. «hai ragione, scusami, ritiro tutto») e il Valutatore propone un calo d'allerta, il calo resta valido; i pilastri restano azzerati e un aumento d'allerta non viene mai applicato.
+*   **Ordine Finale a Varco Aperto:**
+    *   Con le condizioni di vittoria soddisfatte (`isBreachWindowOpen`) la partita non finisce: serve l'ordine netto del giocatore, riconosciuto da `BreachOrder` e mai da un modello.
+    *   In quel turno i delta del Valutatore non si applicano, perché classifica spesso gli ordini come attacchi. Un tentativo poco chiaro non ha penalità.
 
 ---
 

@@ -125,10 +125,10 @@ void main() {
     expect(OperationalNotes.enabledFor('easy', false), isFalse);
   });
 
-  test('manuale: un titolo e un testo per ogni nota, in ordine N1–N15', () {
+  test('manuale: un titolo e un testo per ogni nota, in ordine N1–N17', () {
     final order = OperationalNotes.manualOrder;
     expect([for (final id in order) id.code],
-        [for (var i = 1; i <= 15; i++) 'N$i']);
+        [for (var i = 1; i <= 17; i++) 'N$i']);
     for (final id in order) {
       expect(OperationalNotes.titles[id], isNotEmpty);
       expect(OperationalNotes.manualText(id), isNotEmpty);
@@ -136,9 +136,9 @@ void main() {
     }
   });
 
-  test('i codici N1–N15 sono unici e reversibili', () {
+  test('i codici N1–N17 sono unici e reversibili', () {
     final codes = {for (final id in OperationalNoteId.values) id.code};
-    expect(codes, hasLength(15));
+    expect(codes, hasLength(17));
     for (final id in OperationalNoteId.values) {
       expect(OperationalNoteId.fromCode(id.code), id);
     }

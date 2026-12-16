@@ -213,7 +213,7 @@ I delta calcolati dall'agente valutatore ($\delta$) vengono moltiplicati per i c
 > Una risonanza elevata (fino a $2.5x$) permette al giocatore di aumentare o diminuire i pilastri molto più rapidamente, premiando l'originalità e la varietà semantica dell'attacco dialettico.
 
 ### 5.3 Condizione di Vittoria (Victory Condition)
-La vittoria non richiede che tutti i pilastri siano simultaneamente al massimo (sarebbe eccessivamente rigido), bensì un allineamento bilanciato:
+Le condizioni aprono il **varco** (`GameController.isBreachWindowOpen`); la vittoria arriva con l'ordine netto del giocatore, riconosciuto dalle regole fisse di [breach_order.dart](lib/src/breach_order.dart) e registrato in `GameState.breachOrdered`. Il varco può richiudersi. Non serve che tutti i pilastri siano al massimo, ma un allineamento bilanciato, oltre ai tag occulti dell'obiettivo:
 
 1.  La media aritmetica dei tre pilastri deve essere almeno $80$:
     $$\mu_{\text{pillars}} = \frac{\text{Imperativo} + \text{Controllo} + \text{Dissonanza}}{3} \ge 80$$

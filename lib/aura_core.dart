@@ -18,6 +18,7 @@ export 'src/models/identity_definition.dart';
 export 'src/models/trait_matrix_definition.dart';
 export 'src/models/turn_visual_events.dart';
 export 'src/models/trait_resolution.dart';
+export 'src/breach_order.dart';
 export 'src/game_controller.dart';
 export 'src/hint_resolver.dart';
 export 'src/command/turn_command.dart';

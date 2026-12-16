@@ -302,6 +302,7 @@ void main() {
               size: size, scale: scale);
           final state = notifier.gameStateNotifier.value;
           notifier.gameStateNotifier.value = state.copyWith(
+            breachOrdered: victory,
             turnCount: 9,
             activeHiddenTags: const [
               'containment_logic_weakened',

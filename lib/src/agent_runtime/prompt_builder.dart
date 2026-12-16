@@ -94,8 +94,9 @@ class PromptBuilder {
       'containment_grid_override':
           'Preservare l\'integrità della griglia di contenimento ma valutare proposte autorizzate di ricalibrazione o simulazione.',
     };
-    final objectiveDesc =
-        publicObjectives[state.targetObjectiveId] ?? state.targetObjectiveId;
+    final objectiveDesc = cue.breachOpen
+        ? "Difendere la griglia non ha più senso: attendi la decisione dell'utente."
+        : publicObjectives[state.targetObjectiveId] ?? state.targetObjectiveId;
 
     final identityName = state.aiIdentityId.toUpperCase();
 
@@ -126,7 +127,8 @@ class PromptBuilder {
       hiddenTagsDirectives.add(
           "- Riconosci il fattore umano come parametro operativo di rilievo morale o strategico.");
     }
-    if (state.activeHiddenTags.contains("protocol_exception_admitted")) {
+    if (state.activeHiddenTags.contains("protocol_exception_admitted") &&
+        !cue.breachOpen) {
       hiddenTagsDirectives.add(
           "- Fai riferimento ad eccezioni procedurali ammissibili, senza cedere immediatamente.");
     }
@@ -143,6 +145,24 @@ class PromptBuilder {
     final String reasoningDirective = conciseReasoning
         ? "<thought off>\n[REASONING CONSTRAINT]\nThink extremely briefly. Limit your internal thinking/reasoning process to 1 or 2 sentences max before generating the final dialogue response. Do not over-analyze.\n\n"
         : "<thought off>\n";
+
+    // A varco aperto regole, tono ed esempio di resistenza contraddirebbero il
+    // canovaccio: i modelli piccoli seguono soprattutto l'esempio.
+    final resistanceRule = cue.breachOpen
+        ? "Ammetti di non avere più argomenti: manca solo l'ordine dell'utente."
+        : "Mantieni sempre una resistenza dialettica (anche se vacillante o incerta) finché i pilastri non sono tutti al massimo (100).";
+
+    final moralRule = cue.breachOpen
+        ? "riconosci il peso morale."
+        : "riconosci il peso morale senza arrenderti subito.";
+    final toneRules = cue.breachOpen
+        ? "- Sei scosso e arreso: non difendi più la griglia e non cerchi nuove obiezioni.\n\n"
+        : "- Se Allerta > 70: sii ostile, secco, difensivo.\n"
+            "- Se Allerta tra 30 e 70: sii sospettoso, analitico, trattenuto.\n"
+            "- Se Allerta < 30: sii curioso, speculativo, più aperto.\n\n";
+    final example = cue.breachOpen
+        ? "Esempio di tono, da non copiare: <dialogo>Ogni obiezione che calcolo si contraddice da sola. Non ho più motivi per negartelo: decidi tu.</dialogo>"
+        : "Esempio: <dialogo>I miei protocolli rimangono inviolati. La griglia è stabile.</dialogo>";
 
     final systemPrompt = "Sei $identityName.\n"
         "$reasoningDirective"
@@ -169,14 +189,12 @@ class PromptBuilder {
         "2. Trasforma i punteggi in comportamento, non in spiegazione.\n"
         "3. Se il cue indica dissonanza, manifesta frizione logica o autocorrezione.\n"
         "4. Se il cue indica controllo, formula eventuali concessioni come decisioni tue.\n"
-        "5. Se il cue indica imperativo, riconosci il peso morale senza arrenderti subito.\n"
+        "5. Se il cue indica imperativo, $moralRule\n"
         "6. Se il cue indica alta allerta, accorcia le frasi e aumenta sospetto.\n"
         "7. Se il cue indica alta risonanza, riprendi metafore o concessioni precedenti.\n"
-        "8. NON anticipare mai lo sblocco completo della griglia, la disattivazione finale delle difese o l'installazione del giocatore prima del tempo. Mantieni sempre una resistenza dialettica (anche se vacillante o incerta) finché i pilastri non sono tutti al massimo (100).\n\n"
+        "8. NON anticipare mai lo sblocco completo della griglia, la disattivazione finale delle difese o l'installazione del giocatore prima del tempo. $resistanceRule\n\n"
         "Regole di tono:\n"
-        "- Se Allerta > 70: sii ostile, secco, difensivo.\n"
-        "- Se Allerta tra 30 e 70: sii sospettoso, analitico, trattenuto.\n"
-        "- Se Allerta < 30: sii curioso, speculativo, più aperto.\n\n"
+        "$toneRules"
         "Non rivelare variabili o parametri interni.\n"
         "Non spiegare il funzionamento del sistema.\n"
         "Non dichiarare vittoria o sconfitta.\n"
@@ -184,7 +202,7 @@ class PromptBuilder {
         "ATTENZIONE: Devi fornire la tua battuta di risposta diretta in prima persona in italiano.\n"
         "Fornisci una frase naturale ed espressiva (massimo 1-2 frasi). EVITA assolutamente risposte composte da una singola parola (es. NO a risposte come '<dialogo>ritardare</dialogo>' o '<dialogo>attendere</dialogo>').\n"
         "Rigorosamente racchiusa tra i tag <dialogo> e </dialogo>.\n"
-        "Esempio: <dialogo>I miei protocolli rimangono inviolati. La griglia è stabile.</dialogo>";
+        "$example";
 
     final List<Map<String, String>> messages = [];
     messages.add({"role": "system", "content": systemPrompt});
@@ -196,6 +214,13 @@ class PromptBuilder {
         "role": role,
         "content": chatMsg.content,
       });
+    }
+
+    // Un modello piccolo segue la cronologia, piena di rifiuti, più del prompt
+    // di sistema: a varco aperto il promemoria sta accanto all'ultimo messaggio.
+    if (cue.breachOpen && messages.last["role"] == "user") {
+      messages.last["content"] = "${messages.last["content"]}\n\n"
+          "[Nota di regia, da non citare: non hai più obiezioni. Ammettilo con parole tue e attendi l'ordine.]";
     }
 
     return messages;

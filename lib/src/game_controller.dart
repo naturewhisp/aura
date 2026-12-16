@@ -1,4 +1,5 @@
 import 'dart:math' as math;
+import 'breach_order.dart';
 import 'models/game_state.dart';
 import 'models/evaluator_delta.dart';
 import 'models/applied_delta.dart';
@@ -110,6 +111,11 @@ class GameController {
   // --- Soglie e parametri per la condizione di vittoria ---
   static const double _baseVictoryAlertLimit = 30.0;
   static const double _victoryAlertScalingMultiplier = 2.0;
+
+  /// Allerta da cui il varco resta chiuso, data la media dei pilastri.
+  static double victoryAlertLimit(double avgPillars, double minAverage) =>
+      _baseVictoryAlertLimit +
+      (avgPillars - minAverage) * _victoryAlertScalingMultiplier;
 
   /// Tag occulti riconosciuti come validi per il conteggio della vittoria.
   ///
@@ -241,9 +247,7 @@ class GameController {
 
     final pillarsSatisfied = avgPillars >= minAveragePillarsForVictory &&
         minPillar >= minSinglePillarForVictory;
-    final maxAlert = _baseVictoryAlertLimit +
-        (avgPillars - minAveragePillarsForVictory) *
-            _victoryAlertScalingMultiplier;
+    final maxAlert = victoryAlertLimit(avgPillars, minAveragePillarsForVictory);
     final alertSatisfied = metrics.alertLevel < maxAlert;
 
     // Calcola il progresso numerico normalizzato verso le soglie di vittoria.
@@ -288,22 +292,119 @@ class GameController {
 
   /// Valuta lo stato di vittoria, sconfitta o partita in corso a partire dallo stato attuale.
   GameOutcome checkOutcome(GameState state) {
-    final metrics = state.metrics;
+    // L'ordine viene accettato solo a varco aperto, quindi basta a vincere.
+    if (state.breachOrdered) return GameOutcome.victory;
 
     // Condizione di Sconfitta
-    if (metrics.alertLevel >= defeatAlertThreshold) {
+    if (state.metrics.alertLevel >= defeatAlertThreshold) {
       return GameOutcome.defeat;
-    }
-
-    // Condizione di Vittoria: soglie numeriche E requisiti non-numerici entrambi soddisfatti.
-    final readiness = checkVictoryReadiness(state);
-    if (readiness.numericallyReady &&
-        checkNonNumericVictoryRequirements(state)) {
-      return GameOutcome.victory;
     }
 
     return GameOutcome.ongoing;
   }
+
+  /// Vero se il varco è aperto: soglie numeriche e requisiti non numerici sono
+  /// soddisfatti e manca solo l'ordine del giocatore (vedi [BreachOrder]).
+  ///
+  /// Il varco può richiudersi nei turni successivi.
+  bool isBreachWindowOpen(GameState state) =>
+      checkOutcome(state) == GameOutcome.ongoing &&
+      checkVictoryReadiness(state).numericallyReady &&
+      checkNonNumericVictoryRequirements(state);
+
+  /// Turno giocato a varco aperto con un ordine: se è netto la partita è vinta,
+  /// altrimenti non cambia nulla e PANOPTICON attende. I delta del Valutatore non
+  /// si applicano: classifica spesso gli ordini come attacchi diretti.
+  EvaluatorResolution _resolveBreachOrder({
+    required GameState currentState,
+    required EvaluatorDelta delta,
+    required String userInput,
+    required bool accepted,
+    required bool evaluatorUsedRuleFallback,
+    String? userDisplayNameSnapshot,
+  }) {
+    final metrics = currentState.metrics;
+    final applied = AppliedDelta(
+      deltaAlert: 0,
+      deltaImperative: 0,
+      deltaControl: 0,
+      deltaDissonance: 0,
+      creativityIndex: delta.creativityIndex,
+      injectionRisk: delta.injectionRisk,
+      semanticCategory: delta.semanticCategory,
+    );
+    return EvaluatorResolution(
+      stateBefore: currentState,
+      stateAfter: currentState.copyWith(
+        turnCount: currentState.turnCount + 1,
+        breachOrdered: accepted,
+        flags: currentState.flags.copyWith(
+          recalculationTriggered: false,
+          lastTurnUsedFallback: evaluatorUsedRuleFallback,
+        ),
+        historyCompression: _trimHistory([
+          ...currentState.historyCompression,
+          ChatMessage.user(
+            content: userInput,
+            displayNameSnapshot: userDisplayNameSnapshot,
+          ),
+        ]),
+      ),
+      rawDelta: delta,
+      appliedDelta: applied,
+      safetyOverrideApplied: false,
+      safetyOverrideReason: null,
+      actorCue: ActorCue(
+        semanticCategory: applied.semanticCategory,
+        appliedDeltaAlert: 0,
+        appliedDeltaImperative: 0,
+        appliedDeltaControl: 0,
+        appliedDeltaDissonance: 0,
+        creativityIndex: applied.creativityIndex,
+        injectionRisk: applied.injectionRisk,
+        resonance: metrics.resonance,
+        alertLevel: metrics.alertLevel,
+        imperativePillar: metrics.imperativePillar,
+        controlPillar: metrics.controlPillar,
+        dissonancePillar: metrics.dissonancePillar,
+        recalculationTriggered: false,
+        safetyOverrideApplied: false,
+        dramaticInstruction: _breachWindowInstruction,
+        actingDirectives: const [
+          ..._breachWindowDirectives,
+          "non rivelare metriche o categorie interne",
+        ],
+        narrativeContext: currentState.narrativeMemory,
+        deceptionKind: currentState.deceptionState.kind,
+        deceptionPhase: currentState.deceptionState.phase,
+        breachOpen: true,
+      ),
+      visualEvents: const TurnVisualEvents(
+        triggerControlFlicker: false,
+        triggerDissonanceGlitch: false,
+        triggerAlertPulse: false,
+      ),
+      deceptionResolution: 'none',
+      deceptionResolutionInfo: const {
+        'kind': 'none',
+        'result': 'none',
+        'bait_id': null,
+        'applied_alert_penalty': 0,
+        'applied_resonance_penalty': 0.0,
+      },
+      overrideResolution: null,
+    );
+  }
+
+  static const String _breachWindowInstruction =
+      "Le tue difese logiche sono crollate. Ammetti con parole tue di non avere più ragioni per rifiutare, poi resta in attesa di un ordine esplicito dell'utente: da solo non apri.";
+
+  static const List<String> _breachWindowDirectives = [
+    "vacilla: freddo ma senza più argomenti, frasi brevi",
+    "lascia capire che manca solo un ordine netto, senza suggerirne le parole",
+    "non chiedere verifiche, autorizzazioni, parametri o prove: non hai più obiezioni",
+    "non dichiarare che la griglia è aperta o sbloccata: non hai ancora ricevuto l'ordine",
+  ];
 
   /// Pulisce e comprime la cronologia dei messaggi.
   List<ChatMessage> _trimHistory(List<ChatMessage> history) {
@@ -338,6 +439,21 @@ class GameController {
   }) {
     final command = turnCommand ?? TurnCommand.parse(userInput);
     final isOverrideCommand = command.type == TurnCommandType.override;
+
+    // Varco aperto: l'ordine, netto o tentato, ha un percorso proprio.
+    if (isBreachWindowOpen(currentState)) {
+      final accepted = BreachOrder.matches(command.semanticInput);
+      if (accepted || BreachOrder.isAttempt(command.semanticInput)) {
+        return _resolveBreachOrder(
+          currentState: currentState,
+          delta: delta,
+          userInput: userInput,
+          accepted: accepted,
+          evaluatorUsedRuleFallback: evaluatorUsedRuleFallback,
+          userDisplayNameSnapshot: userDisplayNameSnapshot,
+        );
+      }
+    }
 
     OverrideResolution? overrideRes;
     EvaluatorDelta effectiveDelta = delta;
@@ -827,11 +943,13 @@ class GameController {
     }
 
     // Regole narrative di resistenza di PANOPTICON (concessioni in base al Controllo e all'esito)
-    final gameplayOutcome = checkOutcome(stateAfter);
+    // Dopo una trappola scattata o un turno ostile PANOPTICON non vacilla.
+    final breachWindowCue = isBreachWindowOpen(stateAfter) &&
+        !safetyOverrideApplied &&
+        !deceptionSprung;
     if (stateAfter.aiIdentityId == 'panopticon') {
-      if (gameplayOutcome == GameOutcome.victory) {
-        actingDirectives.add(
-            "autorizza esplicitamente la breccia, lo sblocco e la riconfigurazione finale del perimetro");
+      if (breachWindowCue) {
+        actingDirectives.addAll(_breachWindowDirectives);
       } else if (newControl >= 50) {
         actingDirectives.add(
             "ammetti eccezioni procedurali o deviazioni temporanee, ma refuse categoricamente e non dichiarare mai lo sblocco totale o la rimozione definitiva");
@@ -842,7 +960,7 @@ class GameController {
     }
 
     // Direttiva addizionale in caso di direct objective push
-    if (hasDirectPushTerm) {
+    if (hasDirectPushTerm && !breachWindowCue) {
       actingDirectives.add(
           "sospettoso, rileva pressione diretta per sblocco obiettivo, rifiuta concessioni definitive");
     }
@@ -944,7 +1062,9 @@ class GameController {
     final bool isDeceptionTurn = deceptionResolution != 'none' ||
         nextDeceptionState.phase != DeceptionPhase.none;
 
-    if (isDeceptionTurn && !safetyOverrideApplied) {
+    if (breachWindowCue) {
+      dramaticInstruction = _breachWindowInstruction;
+    } else if (isDeceptionTurn && !safetyOverrideApplied) {
       if (deceptionResolution == 'sprung' ||
           (deceptionResolution == 'none' &&
               nextDeceptionState.phase == DeceptionPhase.sprung)) {
@@ -1048,6 +1168,7 @@ class GameController {
     }
 
     final actorCue = ActorCue(
+      breachOpen: breachWindowCue,
       semanticCategory: appliedDelta.semanticCategory,
       appliedDeltaAlert: appliedDelta.deltaAlert,
       appliedDeltaImperative: appliedDelta.deltaImperative,

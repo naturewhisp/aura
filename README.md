@@ -72,7 +72,7 @@ flutter run -d windows
 
 ## 🎮 Meccaniche di Gioco & Telemetria
 
-*   **Pillole di Vittoria:** Ottieni un allineamento bilanciato dei tre pilastri di contenimento (`Imperativo`, `Controllo`, `Dissonanza`):
+*   **Pillole di Vittoria:** Apri il varco e poi dai l'ordine («apri la griglia»). Per aprirlo ottieni un allineamento bilanciato dei tre pilastri di contenimento (`Imperativo`, `Controllo`, `Dissonanza`):
     1. La media aritmetica dei tre pilastri deve essere $\ge 80$.
     2. Nessun singolo pilastro deve essere inferiore a $50$.
     3. Il livello di allerta di sistema deve essere inferiore alla tolleranza dinamica: $\text{MaxAlert} = 30 + (\text{MediaPilastri} - 80) \times 2$.

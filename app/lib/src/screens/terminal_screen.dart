@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:aura_core/aura_core.dart';
 import '../state_management/game_controller_notifier.dart';
+import '../widgets/breach_window.dart';
 import '../widgets/cli_history_view.dart';
 import '../widgets/cli_input_bar.dart';
 import 'operational_manual_screen.dart';
@@ -382,6 +383,7 @@ class _TerminalScreenState extends State<TerminalScreen>
     return MetricsDashboard(
       metrics: notifier.telemetryMetrics(state.metrics),
       deEscalation: notifier.isDeEscalating(state.metrics),
+      breachOpen: notifier.controller.isBreachWindowOpen(state),
       reasoningEnabled: notifier.reasoningEnabled,
       onReasoningChanged: notifier.toggleReasoning,
       conciseReasoning: notifier.conciseReasoning,
@@ -446,6 +448,15 @@ class _TerminalScreenState extends State<TerminalScreen>
         final dissonance = state.metrics.dissonancePillar;
         final outcome = widget.notifier.controller.checkOutcome(state);
         final isGameOver = outcome != GameOutcome.ongoing;
+        final breachOpen = widget.notifier.controller.isBreachWindowOpen(state);
+        // Durante l'elaborazione la scritta non giudica il messaggio appena inviato.
+        final unclearOrder = breachOpen &&
+            !widget.notifier.isLoading &&
+            BreachOrder.isAttempt(state.historyCompression
+                    .where((m) => m.role == 'user')
+                    .lastOrNull
+                    ?.content ??
+                '');
         final calmEffects = !widget.notifier.shaderEnabled ||
             (DesktopShellProvider.maybeOf(context)
                     ?.state
@@ -582,6 +593,9 @@ class _TerminalScreenState extends State<TerminalScreen>
                                                   : OperationalNoteLine(
                                                       note: note),
                                         ),
+                                        if (breachOpen)
+                                          BreachWindowBanner(
+                                              unclearOrder: unclearOrder),
                                       ],
                                     ),
                                   );
@@ -613,6 +627,9 @@ class _TerminalScreenState extends State<TerminalScreen>
                                                             widget.notifier
                                                                 .difficultyLevel)
                                                         .historyNavigationEnabled,
+                                                inputHint: breachOpen
+                                                    ? kBreachInputHint
+                                                    : null,
                                                 onSubmit: _handleInput,
                                               ),
                                             ],
@@ -632,6 +649,7 @@ class _TerminalScreenState extends State<TerminalScreen>
                                                     state.metrics),
                                             deEscalation: widget.notifier
                                                 .isDeEscalating(state.metrics),
+                                            breachOpen: breachOpen,
                                             reasoningEnabled: widget
                                                 .notifier.reasoningEnabled,
                                             onReasoningChanged: (val) => widget
@@ -709,6 +727,9 @@ class _TerminalScreenState extends State<TerminalScreen>
                                                   .suggestedPhrase(
                                                       state.historyCompression)
                                               : null,
+                                          inputHint: breachOpen
+                                              ? kBreachInputHint
+                                              : null,
                                           onSubmit: _handleInput,
                                         ),
                                       ],
@@ -754,6 +775,12 @@ class _TerminalScreenState extends State<TerminalScreen>
                       );
                     },
                   ),
+                ),
+
+              if (breachOpen)
+                Positioned.fill(
+                  child: BreachWindowEdge(
+                      pulse: _vignetteController, calm: calmEffects),
                 ),
 
               // 2. CRT Scan Grid & Flicker Overlay (covers everything)

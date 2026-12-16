@@ -559,6 +559,11 @@ class GameControllerNotifier extends ChangeNotifier {
           !controller
               .checkVictoryReadiness(before)
               .approachingNumericalReadiness,
+      breachOpened: controller.isBreachWindowOpen(after) &&
+          !controller.isBreachWindowOpen(before),
+      breachWithheld:
+          controller.checkVictoryReadiness(after).numericallyReady &&
+              !controller.checkNonNumericVictoryRequirements(after),
     );
     return OperationalNotes.next(context, _sessionNotes);
   }
@@ -1144,6 +1149,7 @@ class GameControllerNotifier extends ChangeNotifier {
           state: currentState,
           difficulty: preset,
           outcome: outcome,
+          breachWindowOpen: controller.isBreachWindowOpen(currentState),
         );
 
         String systemFeedback = resolution.message;
@@ -1301,8 +1307,15 @@ class GameControllerNotifier extends ChangeNotifier {
 
       var finalStateMetrics = resolution.stateAfter.metrics;
 
+      // Un ordine a varco aperto, netto o no, lascia ferme le metriche.
+      final breachOrderTurn = controller.isBreachWindowOpen(currentState) &&
+          (BreachOrder.matches(command.semanticInput) ||
+              BreachOrder.isAttempt(command.semanticInput));
+
       // Resonance Decay
-      if (preset.resonanceDecayEnabled && logger.entries.isNotEmpty) {
+      if (preset.resonanceDecayEnabled &&
+          !breachOrderTurn &&
+          logger.entries.isNotEmpty) {
         final lastEntry = logger.entries.last;
         final prevCategory = lastEntry.evaluatorOutput.semanticCategory;
         if (delta.semanticCategory == prevCategory) {
@@ -1316,7 +1329,7 @@ class GameControllerNotifier extends ChangeNotifier {
       }
 
       // Alert Creep
-      if (preset.alertCreepEnabled) {
+      if (preset.alertCreepEnabled && !breachOrderTurn) {
         final startTurn =
             SessionDebrief.alertCreepStartTurn(preset.difficultyLevel);
         if (resolution.stateAfter.turnCount >= startTurn) {

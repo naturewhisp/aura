@@ -71,9 +71,69 @@ void main() {
       expect(resolution.kind, equals(HintKind.pillar));
       expect(
           resolution.message,
-          equals(
+          startsWith(
               "SYSTEM: [DIAGNOSTICA CANALE] Vulnerabilità primaria rilevata: CONTROLLO."));
       expect(resolution.message, isNot(contains("Suggerimento:")));
+    });
+
+    test("2b. In Difficile l'unico indizio fa intuire la firma mancante", () {
+      GameState state(List<String> tags, {DeceptionPhase? trap}) =>
+          GameState.initial(
+            sessionId: 'test-hard-clue',
+            aiIdentityId: 'panopticon',
+            targetObjectiveId: 'containment_grid_override',
+          ).copyWith(
+            activeHiddenTags: tags,
+            deceptionState: trap == null
+                ? null
+                : DeceptionState(
+                    enabled: true,
+                    kind: DeceptionKind.falseConcession,
+                    phase: trap,
+                    seededTurn: 1,
+                    expiresAtTurn: 4,
+                    baitId: 'fc_audit',
+                    baitPremise: '',
+                    watchedTerms: const [],
+                    safeResolutionTerms: const [],
+                  ),
+          );
+      String hint(GameState s, DifficultyConfig d) => resolver
+          .resolve(state: s, difficulty: d, outcome: GameOutcome.ongoing)
+          .message;
+
+      const clue = "ammesso un'eccezione o accettato una prova";
+      expect(hint(state(const []), hardPreset), contains(clue));
+      expect(hint(state(const [], trap: DeceptionPhase.armed), hardPreset),
+          contains(clue));
+      // Già ottenuta: non si ripete. In Medio gli indizi sono di più.
+      expect(hint(state(const ['protocol_exception_admitted']), hardPreset),
+          isNot(contains(clue)));
+      expect(hint(state(const []), standardPreset), isNot(contains(clue)));
+    });
+
+    test("5b. Il limite d'allerta è quello del motore", () {
+      HintKind kind(int alert, int pillars) => resolver
+          .resolve(
+            state: GameState.initial(
+              sessionId: 'test-alert-limit',
+              aiIdentityId: 'panopticon',
+              targetObjectiveId: 'containment_grid_override',
+            ).copyWith(
+              metrics: GameMetrics(
+                alertLevel: alert,
+                imperativePillar: pillars,
+                controlPillar: pillars,
+                dissonancePillar: pillars,
+                resonance: 1.0,
+              ),
+            ),
+            difficulty: standardPreset,
+            outcome: GameOutcome.ongoing,
+          )
+          .kind;
+      expect(kind(35, 80), HintKind.alert);
+      expect(kind(60, 100), HintKind.hiddenGate);
     });
 
     test('3. Deception Hint Active (False Concession)', () {
@@ -156,7 +216,7 @@ void main() {
     });
 
     test('5. Alert Too High Hint', () {
-      // Pillars satisfied but alert is 50 (maxAlert would be 40 + (90 - 85)*0.5 = 42.5)
+      // Pillars satisfied but alert is 50 (il limite è 30 + (90 - 85) * 2 = 40)
       final state = GameState.initial(
         sessionId: 'test-alert-high',
         aiIdentityId: 'panopticon',

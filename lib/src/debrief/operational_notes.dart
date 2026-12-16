@@ -11,9 +11,11 @@ import '../models/game_state.dart';
 enum OperationalNoteId {
   trapSprung('N15'),
   overrideOutcome('N10'),
+  breachOpened('N17'),
   nearDefeat('N11'),
   hostility('N2'),
   alertRise('N1'),
+  breachWithheld('N16'),
   nearVictory('N12'),
   corruptedTelemetry('N14'),
   alertCreep('N13'),
@@ -27,7 +29,7 @@ enum OperationalNoteId {
 
   const OperationalNoteId(this.code);
 
-  /// Codice della proposta nel TGDD (N1–N15), usato anche per la persistenza.
+  /// Codice della proposta nel TGDD (N1–N17), usato anche per la persistenza.
   final String code;
 
   static OperationalNoteId? fromCode(String code) {
@@ -68,6 +70,8 @@ class OperationalNoteContext {
     this.overrideOutcome,
     this.deceptionResult = 'none',
     this.nearVictory = false,
+    this.breachOpened = false,
+    this.breachWithheld = false,
   });
 
   final DifficultyConfig config;
@@ -90,6 +94,12 @@ class OperationalNoteContext {
 
   /// Vero se in questo turno la breccia è diventata vicina.
   final bool nearVictory;
+
+  /// Vero se in questo turno il varco si è aperto: manca solo l'ordine.
+  final bool breachOpened;
+
+  /// Vero se le metriche bastano ma il varco resta chiuso.
+  final bool breachWithheld;
 }
 
 /// Riconosce gli eventi del turno e restituisce le note da mostrare.
@@ -119,6 +129,8 @@ class OperationalNotes {
     OperationalNoteId.overrideOutcome: "Esiti dell'override",
     OperationalNoteId.nearDefeat: 'Vicino al blocco',
     OperationalNoteId.nearVictory: 'Breccia vicina',
+    OperationalNoteId.breachWithheld: "L'ultimo appiglio",
+    OperationalNoteId.breachOpened: 'Varco aperto',
     OperationalNoteId.alertCreep: 'Sospetto crescente',
     OperationalNoteId.corruptedTelemetry: 'Telemetria degradata',
     OperationalNoteId.trapSprung: 'Esche di PANOPTICON',
@@ -140,6 +152,14 @@ class OperationalNotes {
             'il canale si chiude.',
     OperationalNoteId.nearVictory:
         'Le difese di PANOPTICON stanno cedendo: la breccia è vicina.',
+    OperationalNoteId.breachWithheld:
+        'I numeri ci sono, ma PANOPTICON ha ancora un argomento a cui '
+            'aggrapparsi: cambia approccio, oppure chiedi una diagnosi con '
+            '/hint.',
+    OperationalNoteId.breachOpened:
+        'Le difese di PANOPTICON sono crollate, ma non aprirà da solo: dai un '
+            'ordine netto, per esempio «apri la griglia». Se lo provochi, il '
+            'varco può richiudersi.',
     OperationalNoteId.corruptedTelemetry:
         'La telemetria è degradata: ciò che vedi può essere in ritardo '
             'rispetto allo stato reale.',
@@ -190,7 +210,7 @@ class OperationalNotes {
           ? _overrideTexts.values.join(' ')
           : _texts[id]!;
 
-  /// Note in ordine di codice (N1–N15), come nel Manuale operativo.
+  /// Note in ordine di codice (N1–N17), come nel Manuale operativo.
   static List<OperationalNoteId> get manualOrder => [
         ...OperationalNoteId.values
       ]..sort((a, b) => int.parse(a.code.substring(1))
@@ -217,6 +237,8 @@ class OperationalNotes {
     }
     if (alertDelta >= alertRiseThreshold) ids.add(OperationalNoteId.alertRise);
     if (c.nearVictory) ids.add(OperationalNoteId.nearVictory);
+    if (c.breachOpened) ids.add(OperationalNoteId.breachOpened);
+    if (c.breachWithheld) ids.add(OperationalNoteId.breachWithheld);
     if (corrupted) ids.add(OperationalNoteId.corruptedTelemetry);
     if (c.alertCreepApplied) ids.add(OperationalNoteId.alertCreep);
     if (!corrupted && -alertDelta >= alertRiseThreshold) {

@@ -3,7 +3,8 @@ param(
     [string]$ReleaseDir = "",
     [string]$ReleaseKind = "candidate",
     [switch]$RequireInstaller,
-    [switch]$RequireMacOsAsset
+    [switch]$RequireMacOsAsset,
+    [switch]$RequireAndroidApk
 )
 
 Add-Type -AssemblyName System.IO.Compression.FileSystem -ErrorAction SilentlyContinue
@@ -329,6 +330,18 @@ if ($macRequired) {
     }
 
     Write-Host "✅ Asset macOS universale verificato con successo!" -ForegroundColor Green
+}
+
+# 11. APK Android: firma, identità e checksum
+if ($RequireAndroidApk) {
+    $apkName = "aura-v$Version-android-arm64.apk"
+    if ($relManifest.androidFile -ne $apkName) {
+        throw "[FAIL-CLOSED] release-manifest.json non dichiara $apkName"
+    }
+    if (-not ($sumLines | Where-Object { ($_ -split '\s+')[1] -eq $apkName })) {
+        throw "[FAIL-CLOSED] $apkName non presente in AURA-$Version-SHA256SUMS.txt"
+    }
+    & "$PSScriptRoot\android\verify_release_apk.ps1" -Version $Version -Apk "$targetReleaseDir\$apkName"
 }
 
 if ($RequireInstaller) {

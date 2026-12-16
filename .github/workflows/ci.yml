@@ -2,9 +2,9 @@ name: CI Validation
 
 on:
   push:
-    branches: [ main, fase6 ]
+    branches: [ main, fase6, fase7 ]
   pull_request:
-    branches: [ main, fase6 ]
+    branches: [ main, fase6, fase7 ]
   workflow_dispatch:
 
 permissions:
@@ -62,4 +62,34 @@ jobs:
       - name: Run Actionlint Workflow Linter
         uses: raven-actions/actionlint@v2
 
+  android-build:
+    name: Android Build (APK debug arm64, test JVM)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
 
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+
+      - name: Set up Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - name: Set up Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.44.1'
+          channel: 'stable'
+          cache: true
+
+      - name: Build APK
+        working-directory: app
+        run: |
+          flutter pub get --enforce-lockfile
+          flutter build apk --debug --target-platform android-arm64
+
+      - name: Kotlin Unit Tests
+        working-directory: app/android
+        run: ./gradlew :app:testDebugUnitTest

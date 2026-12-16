@@ -788,5 +788,17 @@ void main() {
       // Consume pending boot sequence timers to avoid test leak errors
       await tester.pump(const Duration(seconds: 3));
     });
+
+    test('in secondo piano la musica tace e al rientro rispetta le preferenze',
+        () async {
+      final manager = AudioManager();
+      await manager.setBackgrounded(true);
+      expect(manager.shouldPlayMusic, isFalse);
+      await manager.setMusicEnabled(false);
+      await manager.setBackgrounded(false);
+      expect(manager.shouldPlayMusic, isFalse);
+      await manager.setMusicEnabled(true);
+      expect(manager.shouldPlayMusic, isTrue);
+    });
   });
 }

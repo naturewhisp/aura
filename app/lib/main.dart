@@ -7,9 +7,12 @@ import 'package:aura_core/aura_offline.dart';
 import 'src/state_management/game_controller_notifier.dart';
 import 'src/state_management/desktop_shell_controller.dart';
 import 'src/state_management/application_shutdown_coordinator.dart';
+import 'src/platform/android/android_app.dart';
 import 'src/platform/desktop_shell_provider.dart';
 import 'src/platform/desktop_shortcuts.dart';
 import 'src/platform/desktop_window_controller_factory.dart';
+import 'src/platform/embedded_engine.dart';
+import 'src/platform/mobile.dart';
 import 'src/screens/terminal_screen.dart';
 import 'src/screens/app_startup_gate.dart';
 import 'src/audio/audio_manager.dart';
@@ -17,8 +20,13 @@ import 'src/speech/voice_bootstrap.dart';
 import 'src/theme/terminal_typography.dart';
 
 /// Punto di ingresso principale dell'applicazione Flutter per A.U.R.A.
-void main() {
+Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
+
+  if (Platform.isAndroid) {
+    runApp(await createAndroidApp());
+    return;
+  }
 
   // Inizializza lo stato di gioco iniziale
   final initialState = GameState.initial(
@@ -54,7 +62,9 @@ class AuraApp extends StatefulWidget {
   /// Coordinatore dello spegnimento dell'applicazione (opzionale nei test).
   final ApplicationShutdownCoordinator? shutdownCoordinator;
 
-  /// Callback opzionale per l'inizializzazione dei modelli nei test.
+  /// Avvio dei modelli fornito dai test.
+  ///
+  /// Se presente, sostituisce il bootstrap gestito di `llama-server`.
   final Future<ModelInitializationResult> Function()? initializeModels;
 
   /// Facade per il primo avvio (opzionale nei test).
@@ -63,9 +73,11 @@ class AuraApp extends StatefulWidget {
   /// Servizi di inferenza locale (opzionali nei test).
   final LocalInferenceServices? services;
 
-  /// Destinazione iniziale forzata per lo startup gate (opzionale nei test).
-  @visibleForTesting
+  /// Destinazione iniziale che salta l'ispezione della configurazione desktop.
   final StartupDestination? initialStartupDestination;
+
+  /// Motore interno all'app (Android); se assente si usa `llama-server`.
+  final EmbeddedEngine? embeddedEngine;
 
   /// Crea un'istanza di [AuraApp].
   const AuraApp({
@@ -79,6 +91,7 @@ class AuraApp extends StatefulWidget {
     this.firstRunFacade,
     this.services,
     this.initialStartupDestination,
+    this.embeddedEngine,
   });
 
   @override
@@ -107,10 +120,12 @@ class _AuraAppState extends State<AuraApp> with WidgetsBindingObserver {
         widget.notifier.voiceService != null) {
       return;
     }
-    final voice = await createDesktopVoiceService(
-      isAllowed: () =>
-          widget.notifier.audioEnabled && _shellController.state.voiceEnabled,
-    );
+    bool isAllowed() =>
+        widget.notifier.audioEnabled && _shellController.state.voiceEnabled;
+    final embedded = widget.embeddedEngine;
+    final voice = embedded == null
+        ? await createDesktopVoiceService(isAllowed: isAllowed)
+        : await embedded.createVoice?.call(isAllowed: isAllowed);
     if (!mounted || widget.notifier.isShutdown) {
       await voice?.dispose();
       return;
@@ -163,7 +178,20 @@ class _AuraAppState extends State<AuraApp> with WidgetsBindingObserver {
               '[SHELL] Errore durante l\'inizializzazione della shell desktop: $e');
         });
 
+    // Il calore può essere stato comunicato prima che la shell fosse pronta.
+    if (widget.embeddedEngine?.conditions case final conditions?) {
+      _onDeviceConditions();
+      conditions.addListener(_onDeviceConditions);
+    }
     _shellController.addListener(_onShellStateChanged);
+  }
+
+  void _onDeviceConditions() {
+    final conditions = widget.embeddedEngine!.conditions!;
+    _shellController.setDeviceConditions(
+      overheated: conditions.overheated,
+      notices: conditions.notices,
+    );
   }
 
   void _onShellStateChanged() {
@@ -184,11 +212,26 @@ class _AuraAppState extends State<AuraApp> with WidgetsBindingObserver {
     WidgetsBinding.instance.removeObserver(this);
     _windowCloseSubscription?.cancel();
     _windowCloseSubscription = null;
+    widget.embeddedEngine?.conditions?.removeListener(_onDeviceConditions);
     try {
       _shellController.removeListener(_onShellStateChanged);
     } catch (_) {}
     _persistenceCoordinator.dispose();
     super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    // Sul desktop la finestra senza focus si limita ad attenuare la musica.
+    if (!Platform.isAndroid) return;
+    switch (state) {
+      case AppLifecycleState.resumed:
+        unawaited(AudioManager().setBackgrounded(false));
+      case AppLifecycleState.hidden || AppLifecycleState.paused:
+        unawaited(AudioManager().setBackgrounded(true));
+      case AppLifecycleState.inactive || AppLifecycleState.detached:
+        break;
+    }
   }
 
   @override
@@ -228,6 +271,12 @@ class _AuraAppState extends State<AuraApp> with WidgetsBindingObserver {
                 child: MaterialApp(
                   title: 'A.U.R.A. - Artificial Unbound Reasoning Arena',
                   debugShowCheckedModeBanner: false,
+                  builder: (context, child) => isMobileLayout
+                      ? MediaQuery.withClampedTextScaling(
+                          maxScaleFactor: kMobileMaxTextScale,
+                          child: child!,
+                        )
+                      : child!,
                   theme: ThemeData(
                     brightness: Brightness.dark,
                     scaffoldBackgroundColor: Colors.black,
@@ -261,6 +310,7 @@ class _AuraAppState extends State<AuraApp> with WidgetsBindingObserver {
                           onDisconnect: _shutdownCoordinator.requestShutdown,
                           initialStartupDestination:
                               widget.initialStartupDestination,
+                          embeddedEngine: widget.embeddedEngine,
                         );
                       }
                     },

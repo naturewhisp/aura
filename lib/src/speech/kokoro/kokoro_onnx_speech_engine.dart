@@ -25,6 +25,9 @@ class KokoroEngineFiles {
   final String voicePath;
 
   /// Libreria nativa di ONNX Runtime (`onnxruntime.dll` su Windows).
+  ///
+  /// Un nome senza cartella (`libonnxruntime.so` su Android) indica una libreria
+  /// distribuita con l'app, che il sistema trova da sé.
   final String onnxRuntimeLibraryPath;
 }
 
@@ -51,6 +54,7 @@ final class KokoroOnnxSpeechEngine implements SpeechEngine {
   final Map<int, Completer<Object?>> _pending = {};
   int _nextRequestId = 0;
   Future<void>? _initializing;
+  Future<void>? _unloading;
   Future<void>? _disposing;
   bool _disposed = false;
 
@@ -68,10 +72,17 @@ final class KokoroOnnxSpeechEngine implements SpeechEngine {
         'Il motore è già stato rilasciato.',
       ));
     }
-    return _initializing ??= _start().catchError((Object e) {
+    return _initializing ??= _startAfterUnload();
+  }
+
+  Future<void> _startAfterUnload() async {
+    try {
+      await _unloading;
+      await _start();
+    } catch (_) {
       _initializing = null;
-      throw e;
-    });
+      rethrow;
+    }
   }
 
   Future<void> _start() async {
@@ -81,7 +92,9 @@ final class KokoroOnnxSpeechEngine implements SpeechEngine {
       files.onnxRuntimeLibraryPath: 'libreria ONNX Runtime',
     };
     for (final e in names.entries) {
-      if (!File(e.key).existsSync()) {
+      final isSystemLibrary = e.key == files.onnxRuntimeLibraryPath &&
+          !e.key.contains(RegExp(r'[/\\]'));
+      if (!isSystemLibrary && !File(e.key).existsSync()) {
         throw SpeechEngineException(
           SpeechEngineFailureCode.assetMissing,
           'File della voce mancante: ${e.value}.',
@@ -175,9 +188,35 @@ final class KokoroOnnxSpeechEngine implements SpeechEngine {
   }
 
   @override
+  Future<void> unload() {
+    final starting = _initializing;
+    if (_disposed || starting == null) {
+      return _unloading ?? Future<void>.value();
+    }
+    _initializing = null;
+    return _unloading ??= _unload(starting).whenComplete(() {
+      _unloading = null;
+    });
+  }
+
+  Future<void> _unload(Future<void> starting) async {
+    try {
+      await starting;
+    } catch (_) {
+      // Un avvio fallito non lascia nulla da liberare.
+    }
+    await _shutdown();
+  }
+
+  @override
   Future<void> dispose() {
     _disposed = true;
-    return _disposing ??= _shutdown();
+    return _disposing ??= _disposeEngine();
+  }
+
+  Future<void> _disposeEngine() async {
+    await _unloading;
+    await _shutdown();
   }
 
   Future<void> _shutdown() async {

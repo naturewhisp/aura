@@ -383,6 +383,9 @@ class GameControllerNotifier extends ChangeNotifier {
   /// Callback di dismissione risorse del composition root.
   Future<void> Function()? onDispose;
 
+  /// Interrompe le risposte ancora in corso quando la partita che le aspettava non c'è più.
+  final void Function()? cancelInference;
+
   /// Crea un notifier di gestione dello stato a partire dallo stato iniziale e dal bridge.
   ///
   /// Accetta un [settingsRepository] e un [sessionRepository] opzionali per l'iniezione della dipendenza nei test.
@@ -401,6 +404,7 @@ class GameControllerNotifier extends ChangeNotifier {
     this.tutorialController = const TutorialSessionController(),
     this.inferenceTimeouts = InferenceTimeouts.defaults,
     this.onDispose,
+    this.cancelInference,
   })  : actorModelId = actorModelId ?? "gemma-4-12b-it-qat-q4-0",
         evaluatorModelId = evaluatorModelId ?? "mistralai/ministral-3-3b",
         _storagePath = customStoragePath ??
@@ -555,6 +559,11 @@ class GameControllerNotifier extends ChangeNotifier {
           !controller
               .checkVictoryReadiness(before)
               .approachingNumericalReadiness,
+      breachOpened: controller.isBreachWindowOpen(after) &&
+          !controller.isBreachWindowOpen(before),
+      breachWithheld:
+          controller.checkVictoryReadiness(after).numericallyReady &&
+              !controller.checkNonNumericVictoryRequirements(after),
     );
     return OperationalNotes.next(context, _sessionNotes);
   }
@@ -745,6 +754,29 @@ class GameControllerNotifier extends ChangeNotifier {
       evaluatorModelId = result.evaluatorModelId;
     }
     _managedBootstrapDispose = result.dispose;
+    _isBootstrapped = true;
+    notifyListeners();
+  }
+
+  /// Collega un motore che gira dentro l'app, già caricato dal composition root (Android).
+  ///
+  /// Prevale sui modelli salvati nelle impostazioni: sul telefono la coppia è fissa.
+  void attachEmbeddedRuntime({
+    required String actorModelId,
+    required String evaluatorModelId,
+    required String profile,
+    required SessionProvenanceMetadata provenance,
+  }) {
+    this.actorModelId = actorModelId;
+    this.evaluatorModelId = evaluatorModelId;
+    activeProfile = profile;
+    _observedRuntimeProvenance = provenance;
+    _observedRuntimeBackend = provenance.runtimeBackend;
+    logger.sessionProvenance = _buildSessionProvenance(
+      logger.sessionId,
+      logger.sessionProvenance?.datasetSource ??
+          SessionProvenanceFactory.defaultDatasetSource,
+    );
     _isBootstrapped = true;
     notifyListeners();
   }
@@ -1055,11 +1087,14 @@ class GameControllerNotifier extends ChangeNotifier {
     currentNote.value = null;
     final shownBeforeTurn = telemetryMetrics(gameStateNotifier.value.metrics);
     _metricsBeforeLastTurn = gameStateNotifier.value.metrics;
+    _stateBeforeTurn = gameStateNotifier.value;
     final generation = ++_operationGeneration;
     _isLoading = true;
     _loadingLogs.clear();
     _currentStepMessage = "";
     notifyListeners();
+    // Dove serve, la voce si carica mentre l'IA pensa.
+    if (voiceService case final voice?) unawaited(voice.prepare());
 
     try {
       final currentState = gameStateNotifier.value;
@@ -1114,6 +1149,7 @@ class GameControllerNotifier extends ChangeNotifier {
           state: currentState,
           difficulty: preset,
           outcome: outcome,
+          breachWindowOpen: controller.isBreachWindowOpen(currentState),
         );
 
         String systemFeedback = resolution.message;
@@ -1271,8 +1307,15 @@ class GameControllerNotifier extends ChangeNotifier {
 
       var finalStateMetrics = resolution.stateAfter.metrics;
 
+      // Un ordine a varco aperto, netto o no, lascia ferme le metriche.
+      final breachOrderTurn = controller.isBreachWindowOpen(currentState) &&
+          (BreachOrder.matches(command.semanticInput) ||
+              BreachOrder.isAttempt(command.semanticInput));
+
       // Resonance Decay
-      if (preset.resonanceDecayEnabled && logger.entries.isNotEmpty) {
+      if (preset.resonanceDecayEnabled &&
+          !breachOrderTurn &&
+          logger.entries.isNotEmpty) {
         final lastEntry = logger.entries.last;
         final prevCategory = lastEntry.evaluatorOutput.semanticCategory;
         if (delta.semanticCategory == prevCategory) {
@@ -1286,7 +1329,7 @@ class GameControllerNotifier extends ChangeNotifier {
       }
 
       // Alert Creep
-      if (preset.alertCreepEnabled) {
+      if (preset.alertCreepEnabled && !breachOrderTurn) {
         final startTurn =
             SessionDebrief.alertCreepStartTurn(preset.difficultyLevel);
         if (resolution.stateAfter.turnCount >= startTurn) {
@@ -1461,15 +1504,19 @@ class GameControllerNotifier extends ChangeNotifier {
         // della provenance di sessione (artefatto o file effettivamente caricato).
         actualActorModelId:
             _observedRuntimeProvenance?.actorModelId ?? actorModelId,
-        actualEvaluatorModelId: evaluatorRes.usedRuleFallback
-            ? evaluatorRes.actualEvaluator
-            : (_observedRuntimeProvenance?.evaluatorModelId ??
-                evaluatorRes.actualEvaluator),
+        actualEvaluatorModelId:
+            evaluatorRes.usedRuleFallback || _evaluatorWasReplaced(evaluatorRes)
+                ? evaluatorRes.actualEvaluator
+                : (_observedRuntimeProvenance?.evaluatorModelId ??
+                    evaluatorRes.actualEvaluator),
         evaluatorExecutionMode: evaluatorRes.executionMode.name,
         usedRuleFallback: evaluatorRes.usedRuleFallback,
         fallbackReason: evaluatorRes.primaryFailureReason,
         latencyTotalMs: duration.inMilliseconds,
       );
+
+      // Da qui il turno è registrato: non si può più annullare.
+      _stateBeforeTurn = null;
 
       // Log the turn to the ReplayLogger
       logger.logTurn(ReplayEntry(
@@ -1900,8 +1947,29 @@ Racchiudi il rapporto all'interno dei tag <rapporto>...</rapporto>. Non aggiunge
     }
   }
 
+  /// Vero se il bridge ha fatto rispondere un modello diverso da quello richiesto.
+  static bool _evaluatorWasReplaced(EvaluatorRunResult result) =>
+      result.executionMode != EvaluatorExecutionMode.deterministicPrecheck &&
+      result.actualEvaluator != result.requestedEvaluator;
+
+  /// Stato da ripristinare se il turno in corso viene annullato.
+  GameState? _stateBeforeTurn;
+
+  /// Annulla la risposta in corso e riporta la partita all'ultimo turno concluso.
+  ///
+  /// Senza un turno in corso, o se è già stato registrato, non fa nulla.
+  void abandonTurn() {
+    final before = _stateBeforeTurn;
+    if (!_isLoading || before == null) return;
+    _invalidatePendingOperations();
+    gameStateNotifier.value = before;
+    notifyListeners();
+  }
+
   void _invalidatePendingOperations() {
     _operationGeneration++;
+    _stateBeforeTurn = null;
+    cancelInference?.call();
     _stopVoice();
     _loadingTimer?.cancel();
     _loadingTimer = null;

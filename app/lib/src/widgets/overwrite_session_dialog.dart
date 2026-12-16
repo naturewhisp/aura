@@ -36,6 +36,7 @@ class OverwriteSessionDialog extends StatelessWidget {
     );
 
     return AlertDialog(
+      scrollable: true,
       backgroundColor: const Color(0xFF000A02),
       shape: const RoundedRectangleBorder(
         side: BorderSide(color: amber, width: 1.5),

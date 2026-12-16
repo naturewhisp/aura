@@ -5,6 +5,8 @@ import 'package:audioplayers/audioplayers.dart';
 import 'package:aura_core/aura_offline.dart';
 import 'package:flutter/foundation.dart';
 
+import '../audio/audio_manager.dart';
+
 /// Riproduzione dei blocchi di voce, separata per poterla sostituire nei test.
 abstract interface class VoicePlaybackBackend {
   /// Riproduce [wav] e completa quando l'audio è finito o è stato fermato.
@@ -41,6 +43,10 @@ final class AudioplayersVoiceBackend implements VoicePlaybackBackend {
     _done = _player.onPlayerComplete.listen((_) {
       if (!playing.isCompleted) playing.complete();
     });
+    // Il player della voce nasce prima che AudioManager imposti la regola comune.
+    if (Platform.isAndroid && _next == 1) {
+      await _player.setAudioContext(androidAudioContext);
+    }
     await _player.play(DeviceFileSource(file.path));
     await playing.future;
     await _done?.cancel();
@@ -143,6 +149,7 @@ class VoiceService {
     required bool Function() isAllowed,
     required Future<void> Function(bool ducked) setDucked,
     bool assetsAvailable = true,
+    this.loadsAhead = false,
     SpeechTextPlanner? planner,
   })  : _engine = engine,
         _playback = playback,
@@ -160,6 +167,9 @@ class VoiceService {
   final Future<void> Function(bool ducked) _setDucked;
   final SpeechTextPlanner _planner;
 
+  /// Vero dove il caricamento del modello si sente: [prepare] lo anticipa.
+  final bool loadsAhead;
+
   /// Stato corrente della voce.
   final ValueNotifier<VoiceStatus> status;
 
@@ -169,8 +179,9 @@ class VoiceService {
   /// della chat riceva il nuovo messaggio, così la vista sa già che deve seguirla.
   final ValueNotifier<VoiceReveal?> reveal = ValueNotifier(null);
 
-  /// Intervallo di aggiornamento dell'avanzamento durante un blocco.
-  static const Duration revealTick = Duration(milliseconds: 40);
+  /// Intervallo di aggiornamento dell'avanzamento durante un blocco: circa un
+  /// fotogramma, così le lettere compaiono a distanza regolare.
+  static const Duration revealTick = Duration(milliseconds: 16);
 
   int _generation = 0;
   bool _ducked = false;
@@ -178,6 +189,38 @@ class VoiceService {
   Future<void>? _disposing;
 
   bool get isAvailable => status.value != VoiceStatus.unavailable;
+
+  /// Segnala che i file della voce sono arrivati o sono stati tolti.
+  Future<void> setAvailable(bool available) async {
+    if (_disposed || available == isAvailable) return;
+    if (available) {
+      status.value = VoiceStatus.idle;
+    } else {
+      await unload();
+      if (!_disposed) status.value = VoiceStatus.unavailable;
+    }
+  }
+
+  /// Carica il modello mentre l'IA sta ancora rispondendo; non lancia mai.
+  Future<void> prepare() async {
+    if (!loadsAhead || _disposed || !isAvailable || !_isAllowed()) return;
+    try {
+      await _engine.initialize();
+    } on SpeechEngineException catch (_) {
+      // Lo segnalerà [speak], che riprova.
+    }
+  }
+
+  /// Tace e libera la memoria del modello; la battuta successiva lo ricarica.
+  Future<void> unload() async {
+    if (_disposed) return;
+    await stop();
+    try {
+      await _engine.unload();
+    } catch (_) {
+      debugPrint('[VOICE] Memoria della voce non liberata.');
+    }
+  }
 
   /// Pronuncia [displayText], il testo mostrato a schermo della battuta.
   ///
@@ -218,8 +261,12 @@ class VoiceService {
         final audio = await _engine.synthesize(chunks[i].phonemes,
             system == null ? direction.request : direction.systemRequest!);
         if (generation != _generation) return null;
+        // Dove la sintesi è lenta si toglie anche il silenzio iniziale.
+        final trimmed = i == 0 && loadsAhead
+            ? VoiceEffectChain.trimLeadingSilence(audio)
+            : audio;
         final shaped = VoiceEffectChain.apply(
-            audio, system == null ? direction.effects : system.effects);
+            trimmed, system == null ? direction.effects : system.effects);
         final cue = system != null && system.cue
             ? VoiceEffectChain.systemCue(sampleRate: shaped.sampleRate).samples
             : Float32List(0);

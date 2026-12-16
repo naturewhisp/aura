@@ -172,7 +172,7 @@ class EvaluatorAgent implements AuraAgent<TurnInput, EvaluatorRunResult> {
         delta: delta,
         executionMode: execMode,
         requestedEvaluator: context.modelId,
-        actualEvaluator: context.modelId,
+        actualEvaluator: structRes.actualModelId ?? context.modelId,
         attempts: structRes.attempts,
       );
     } catch (e) {

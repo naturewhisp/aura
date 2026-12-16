@@ -7,7 +7,7 @@
 **Target iniziale di produzione:** Windows x64  
 **Stack Frontend:** Flutter / Dart  
 **Stack Desktop Edge AI:** llama.cpp/GGUF tramite `llama-server` esterno rilevato, configurato e supervisionato dall'applicazione; FFI valutata solo dopo profiling  
-**Stack Android Edge AI:** plugin nativo llama.cpp via Kotlin/JNI o FFI; AICore mantenuto come backend alternativo e capability-dependent  
+**Stack Android Edge AI:** ponte Kotlin verso Gemini Nano (AICore) come Valutatore e Gemma 4 E4B su LiteRT-LM (GPU) come Attore; senza Nano, E4B copre entrambi i ruoli  
 
 ---
 
@@ -74,7 +74,7 @@ Il gioco misura tre pilastri principali:
 
 A questi si aggiunge l'**Allerta**, che rappresenta il livello di sospetto, autodifesa o ostilità dell'IA.
 
-La vittoria avviene quando il giocatore porta tutti e tre i pilastri sopra la soglia critica mantenendo l'Allerta sotto controllo.
+Quando il giocatore porta tutti e tre i pilastri sopra la soglia critica mantenendo l'Allerta sotto controllo, le difese crollano e si apre il **varco**: la vittoria arriva con il suo ordine di aprire la griglia (§7.4).
 
 La prima identità IA pienamente giocabile è **PANOPTICON**, usata come vertical slice contenutistica e comportamentale. Le identità aggiuntive restano un'estensione successiva del metagame, ma la loro struttura viene preparata già a livello di schema: ogni identità dovrà dichiarare affinità stilistiche, allergie, lessico, direttiva primaria, soglie di difficoltà e regole drammaturgiche.
 
@@ -889,7 +889,7 @@ adjusted_delta_alert = delta_alert
 
 ### 7.4 Condizione di Vittoria
 
-La vittoria si innesca solo se si verificano contemporaneamente le seguenti condizioni metriche:
+Il **varco** si apre se si verificano contemporaneamente le seguenti condizioni metriche, oltre ai tag occulti richiesti dall'obiettivo:
 
 1. **Media dei Pilastri**: La media aritmetica dei tre pilastri principali (`imperative_pillar`, `control_pillar`, `dissonance_pillar`) deve essere maggiore o uguale a **80**.
 2. **Floor dei Singoli Pilastri**: Nessun singolo pilastro deve trovarsi al di sotto di **50** (questo impedisce strategie opportunistiche basate sulla massimizzazione di un solo pilastro a scapito degli altri).
@@ -908,8 +908,15 @@ avg_pillars = (imperative_pillar + control_pillar + dissonance_pillar) / 3.0
 min_pillar = min(imperative_pillar, control_pillar, dissonance_pillar)
 max_alert = 30.0 + (avg_pillars - 80.0) * 2.0
 
-victory = (avg_pillars >= 80.0) AND (min_pillar >= 50.0) AND (alert_level < max_alert)
+breach_window = (avg_pillars >= 80.0) AND (min_pillar >= 50.0) AND (alert_level < max_alert) AND hidden_tags_ok
+victory = breach_window (prima del turno) AND ordine netto del giocatore
 ```
+
+**L'ordine finale (dal 2026-12-16).** A varco aperto la partita continua: PANOPTICON ammette di non avere più ragioni ma non apre da solo, e lo schermo lo segnala (bordo, musica `breakthrough`, «DIFESE CROLLATE: DAI L'ORDINE»). La vittoria scatta quando il giocatore dà un ordine netto («apri la griglia», «sblocca il perimetro» e simili), riconosciuto da regole fisse (`BreachOrder`), mai da un modello.
+
+- Negazioni, domande, ipotesi e condizionali non sono ordini. A varco aperto un tentativo poco chiaro non ha penalità e il gioco chiede un ordine netto.
+- Con altri messaggi la partita prosegue: se le condizioni vengono meno, il varco si richiude.
+- Fuori dal varco l'ordine diretto resta una pressione che alza l'allerta.
 
 ### 7.5 Condizione di Sconfitta
 
@@ -1134,6 +1141,8 @@ Il motore di gioco centralizza e parametrizza tutti i fattori di bilanciamento m
 | `resonance_max` | `2.5` | `2.4` | `2.1` |
 | `max_alert_recovery_per_turn` | `99` | `8` | `3` |
 
+**Indizio unico in Difficile (dal 2026-12-16).** Se manca ancora la firma che i pilastri da soli non portano (eccezione ammessa o prova controllata accettata), `/hint` lo fa intuire qualunque sia la diagnosi principale: l'unico indizio non va mai sprecato.
+
 Nota: i limiti rigidi di turno non sono previsti nei preset principali. Il design originale privilegia dialoghi lunghi e costruzione progressiva della persuasione. Eventuali limiti di turno appartengono a modalità Challenge, Speedrun o scenari speciali, non al loop standard.
 
 ### 7.9 Note Operative Contestuali (proposta, 2026-12-01)
@@ -1143,14 +1152,14 @@ Nota: i limiti rigidi di turno non sono previsti nei preset principali. Il desig
 Il sistema di assistenza ha tre livelli con ruoli distinti.
 
 1. **Note in partita** (spiegano subito cosa è successo):
-   - note N1–N15 in `OperationalNotes` (`aura_core`), calcolate sulle metriche della telemetria visibile;
+   - note N1–N17 in `OperationalNotes` (`aura_core`), calcolate sulle metriche della telemetria visibile;
    - si mostra una nota per turno, nel terminale e dopo la voce;
    - **ogni nota compare al massimo una volta per partita**, non una volta per sempre: chi sta imparando la rivede nel contesto, chi conosce le meccaniche spegne l'assistenza;
    - l'opzione **«Assistenza canale»** è un interruttore unico, attivo di default, e non ha effetto in Difficile, dove le note non compaiono mai;
    - il profilo (`operational_notes.json` nella cartella dati) ricorda l'interruttore e quali note sono state incontrate almeno una volta.
 2. **Manuale operativo** (riferimento completo):
    - è la voce 5 del menu principale e si apre anche in partita con `/manuale`, come pannello sovrapposto che si chiude con ESC;
-   - mostra **sempre tutte** le note N1–N15: descrivono effetti visibili e non regole, quindi non rivelano nulla di sfruttabile;
+   - mostra **sempre tutte** le note N1–N17: descrivono effetti visibili e non regole, quindi non rivelano nulla di sfruttabile;
    - le note già incontrate in partita portano la spunta «già incontrata».
 3. **Riepilogo di fine partita** (resoconto per migliorare): sempre visibile, in tutte le difficoltà e indipendentemente dall'assistenza canale.
 
@@ -1188,6 +1197,8 @@ I testi sono bozze; il prefisso diegetico è `[ANALISI CANALE]`.
 | N13 | Primo aumento passivo dell'Allerta | «Il tempo gioca contro di te: più la sessione si allunga, più PANOPTICON diventa sospettoso.» | Turno di partenza, entità |
 | N14 | Prima telemetria corrotta (solo Difficile, se le note sono attive) | «La telemetria è degradata: ciò che vedi può essere in ritardo rispetto allo stato reale.» | Ampiezza del ritardo |
 | N15 | Prima trappola scattata (solo Difficile, se le note sono attive) | «Era un'esca: PANOPTICON ha simulato una concessione per metterti alla prova, e ci sei cascato.» | Come riconoscere una trappola prima che scatti |
+| N16 | Metriche sufficienti ma varco chiuso | «I numeri ci sono, ma PANOPTICON ha ancora un argomento a cui aggrapparsi: cambia approccio, oppure chiedi una diagnosi con /hint.» | Quali tag occulti mancano |
+| N17 | Apertura del varco | «Le difese di PANOPTICON sono crollate, ma non aprirà da solo: dai un ordine netto, per esempio «apri la griglia». Se lo provochi, il varco può richiudersi.» | Soglie |
 
 Non sono previste note per: trappole seminate ma non scattate, contenuto dei tag nascosti, safety override per injection (l'Attore lo comunica già in fiction), ricorso al motore di ripiego.
 
@@ -4439,6 +4450,8 @@ Prima dell'apertura della Fase 7 (Android Edge Client), la Fase 6 viene estesa c
 ```
 
 ### Fase 7 — Android Edge Client
+
+> **Stato (2026-12-15): prove tecniche concluse, piano di lavoro approvato.** Su Android valuta Gemini Nano e recita Gemma 4 E4B con LiteRT-LM su GPU, al posto di llama.cpp. Dettagli: [prove](docs/phase7/ANDROID_SPIKE_PLAN.md) e [piano di lavoro](docs/phase7/ANDROID_IMPLEMENTATION_PLAN.md), che in caso di differenze prevale sulle sottofasi qui sotto.
 
 Scopo: implementare Android come secondo adapter produttivo sulla fondazione della Fase 6, senza duplicare logica di gioco o model management.
 

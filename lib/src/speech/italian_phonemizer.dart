@@ -7,9 +7,39 @@ part 'italian_stress_wiktionary.dart';
 class _OwnLexicon {
   const _OwnLexicon(this.extra);
   final Map<String, String> extra;
-  String? operator [](String w) => _stressLexicon[w] ?? extra[w];
+  String? operator [](String w) =>
+      _stressLexicon[w] ?? _verbStress[w] ?? extra[w];
   bool containsKey(String w) => this[w] != null;
 }
+
+const _plainVowels = {
+  'à': 'a',
+  'è': 'e',
+  'é': 'e',
+  'ì': 'i',
+  'ò': 'o',
+  'ó': 'o',
+  'ù': 'u',
+};
+
+/// Forme del presente dei verbi elencati: grafia senza accenti → con accento.
+/// Wiktionary riporta quasi solo il lemma, e le regole leggerebbero «valùtano».
+final Map<String, String> _verbStress = {
+  for (final stem in _stressedIVerbs)
+    for (final ending in const ['o', 'i', 'a', 'e', 'ano', 'ono'])
+      _unaccented('$stem$ending'): '$stem$ending',
+  for (final stem in _subjunctiveInoVerbs)
+    _unaccented('${stem}ino'): '${stem}ino',
+  for (final stem in _sdruccioloVerbs)
+    for (final ending in const ['o', 'i', 'a', 'ano', 'ino'])
+      // «giudico» ma «giudichi»: davanti alla «i» la c e la g restano dure.
+      if ('$stem${RegExp(r'[cg]$').hasMatch(stem) && ending[0] == 'i' ? 'h' : ''}$ending'
+          case final form)
+        _unaccented(form): form,
+};
+
+String _unaccented(String w) =>
+    w.replaceAllMapped(RegExp('[àèéìòóù]'), (m) => _plainVowels[m[0]]!);
 
 class _Seg {
   _Seg(this.s, this.n, this.a);

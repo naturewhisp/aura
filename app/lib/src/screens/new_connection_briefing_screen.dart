@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:aura_core/aura_core.dart';
 import 'package:aura_app/src/state_management/game_controller_notifier.dart';
 import 'package:aura_app/src/audio/audio_manager.dart';
+import '../platform/mobile.dart';
 
 /// Schermata di briefing e selezione della connessione per l'avvio di una nuova partita.
 class NewConnectionBriefingScreen extends StatefulWidget {
@@ -45,7 +46,10 @@ class _NewConnectionBriefingScreenState
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         // Header
-        _buildBorderHeader("BRIEFING DI CONNESSIONE"),
+        if (isMobileLayout)
+          MobileHeader(title: "BRIEFING DI CONNESSIONE", onBack: widget.onBack)
+        else
+          _buildBorderHeader("BRIEFING DI CONNESSIONE"),
         const SizedBox(height: 16.0),
 
         const Text(
@@ -57,7 +61,7 @@ class _NewConnectionBriefingScreenState
             fontWeight: FontWeight.bold,
           ),
         ),
-        const SizedBox(height: 24.0),
+        SizedBox(height: isMobileLayout ? 12.0 : 24.0),
 
         // Main content (Left: Difficulties, Right: Dossier)
         Expanded(
@@ -291,7 +295,7 @@ class _NewConnectionBriefingScreenState
           ),
         ),
 
-        const SizedBox(height: 24.0),
+        SizedBox(height: isMobileLayout ? 12.0 : 24.0),
 
         // Footer buttons
         Wrap(
@@ -299,11 +303,12 @@ class _NewConnectionBriefingScreenState
           spacing: 12.0,
           runSpacing: 12.0,
           children: [
-            _buildRetroButton(
-              key: const Key('btn_briefing_back'),
-              label: "< INDIETRO",
-              onPressed: widget.onBack,
-            ),
+            if (!isMobileLayout)
+              _buildRetroButton(
+                key: const Key('btn_briefing_back'),
+                label: "< INDIETRO",
+                onPressed: widget.onBack,
+              ),
             _buildRetroButton(
               key: const Key('btn_briefing_start'),
               label: "AVVIA CONNESSIONE >",
@@ -476,13 +481,20 @@ class _NewConnectionBriefingScreenState
         onPressed();
       },
       child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 20.0, vertical: 10.0),
+        width: isMobileLayout ? double.infinity : null,
+        constraints: isMobileLayout
+            ? const BoxConstraints(minHeight: kMobileTapSize)
+            : null,
+        padding: isMobileLayout
+            ? const EdgeInsets.symmetric(horizontal: 12.0, vertical: 14.0)
+            : const EdgeInsets.symmetric(horizontal: 20.0, vertical: 10.0),
         decoration: BoxDecoration(
           border: Border.all(color: buttonColor, width: 1.5),
           color: const Color(0xFF001105),
         ),
         child: Text(
           label.toUpperCase(),
+          textAlign: isMobileLayout ? TextAlign.center : null,
           style: TextStyle(
             fontFamily: 'monospace',
             color: buttonColor,

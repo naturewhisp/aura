@@ -23,6 +23,7 @@ Il workspace è organizzato come un monorepo Dart/Flutter composto dalle seguent
 
 ### Prerequisiti e Distribuzione
 *   **Distribuzione Ufficiale**: Scarica l'installer standalone (`aura_setup_vX.Y.Z.exe`) o il pacchetto portatile (`aura-vX.Y.Z-win-x64.zip`) dalla sezione [GitHub Releases](https://github.com/naturewhisp/aura/releases).
+*   **Android**: dalla versione 0.7 anche come APK (`aura-vX.Y.Z-android-arm64.apk`). Vedi la [guida all'installazione](docs/ANDROID_INSTALL_GUIDE.md).
 *   **Runtime Gestiti Incorporati**: A.U.R.A. include i runtime nativi multi-variante `llama-server` (CUDA 12, Vulkan e CPU AVX2) con selezione dinamica in base alle funzionalità hardware del sistema. Nessuna installazione esterna o server di inferenza terzo è richiesto.
 *   **Cataloghi Modelli Firmati**: I modelli LLM raccomandati per l'Attore (PANOPTICON) e il Valutatore vengono scaricati ed ingeriti in modo sicuro tramite cataloghi firmati con tecnologia Ed25519 (RFC 8032) e canonicalizzazione JCS (RFC 8785).
 
@@ -72,7 +73,7 @@ flutter run -d windows
 
 ## 🎮 Meccaniche di Gioco & Telemetria
 
-*   **Pillole di Vittoria:** Ottieni un allineamento bilanciato dei tre pilastri di contenimento (`Imperativo`, `Controllo`, `Dissonanza`):
+*   **Pillole di Vittoria:** Apri il varco e poi dai l'ordine («apri la griglia»). Per aprirlo ottieni un allineamento bilanciato dei tre pilastri di contenimento (`Imperativo`, `Controllo`, `Dissonanza`):
     1. La media aritmetica dei tre pilastri deve essere $\ge 80$.
     2. Nessun singolo pilastro deve essere inferiore a $50$.
     3. Il livello di allerta di sistema deve essere inferiore alla tolleranza dinamica: $\text{MaxAlert} = 30 + (\text{MediaPilastri} - 80) \times 2$.

@@ -1,6 +1,8 @@
 import 'package:aura_core/aura_core.dart';
 import 'package:flutter/material.dart';
 
+import '../platform/mobile.dart';
+
 /// Manuale operativo (TGDD §7.9.4): riferimento completo delle note operative,
 /// sempre leggibile. Le note già incontrate in partita sono contrassegnate.
 ///
@@ -25,31 +27,34 @@ class OperationalManualScreen extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Container(
-          width: double.infinity,
-          padding: const EdgeInsets.symmetric(vertical: 12.0),
-          decoration: BoxDecoration(
-            border: Border.all(color: _green, width: 2.0),
-            color: _green.withValues(alpha: 0.05),
-          ),
-          child: const Text(
-            'MANUALE OPERATIVO',
-            textAlign: TextAlign.center,
-            style: TextStyle(
-              fontFamily: 'monospace',
-              color: _green,
-              fontSize: 18.0,
-              fontWeight: FontWeight.bold,
-              letterSpacing: 2.0,
+        if (isMobileLayout)
+          MobileHeader(title: 'MANUALE OPERATIVO', onBack: onBack)
+        else
+          Container(
+            width: double.infinity,
+            padding: const EdgeInsets.symmetric(vertical: 12.0),
+            decoration: BoxDecoration(
+              border: Border.all(color: _green, width: 2.0),
+              color: _green.withValues(alpha: 0.05),
+            ),
+            child: const Text(
+              'MANUALE OPERATIVO',
+              textAlign: TextAlign.center,
+              style: TextStyle(
+                fontFamily: 'monospace',
+                color: _green,
+                fontSize: 18.0,
+                fontWeight: FontWeight.bold,
+                letterSpacing: 2.0,
+              ),
             ),
           ),
-        ),
         const SizedBox(height: 16.0),
         Row(
           children: [
             Expanded(
               child: Text(
-                'NOTE INCONTRATE IN PARTITA: ${seen.length} / ${order.length} (ESC per tornare)',
+                'NOTE INCONTRATE IN PARTITA: ${seen.length} / ${order.length}${isMobileLayout ? '' : ' (ESC per tornare)'}',
                 key: const Key('manual_progress'),
                 style: const TextStyle(
                   fontFamily: 'monospace',
@@ -59,13 +64,14 @@ class OperationalManualScreen extends StatelessWidget {
                 ),
               ),
             ),
-            TextButton(
-              onPressed: onBack,
-              child: const Text(
-                '< INDIETRO',
-                style: TextStyle(fontFamily: 'monospace', color: _green),
+            if (!isMobileLayout)
+              TextButton(
+                onPressed: onBack,
+                child: const Text(
+                  '< INDIETRO',
+                  style: TextStyle(fontFamily: 'monospace', color: _green),
+                ),
               ),
-            ),
           ],
         ),
         const SizedBox(height: 4.0),

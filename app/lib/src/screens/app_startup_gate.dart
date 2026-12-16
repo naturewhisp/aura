@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:aura_core/aura_offline.dart';
+import '../platform/embedded_engine.dart';
 import '../state_management/game_controller_notifier.dart';
 import '../state_management/ui_failure_message.dart';
 import 'boot_menu_screen.dart';
@@ -27,9 +28,11 @@ class AppStartupGate extends StatefulWidget {
   /// Callback di disconnessione inoltrato al [BootMenuScreen] (spegnimento coordinato).
   final Future<void> Function()? onDisconnect;
 
-  /// Destinazione forzata per i test unit/widget (opzionale).
-  @visibleForTesting
+  /// Destinazione che salta l'ispezione della configurazione (test).
   final StartupDestination? initialStartupDestination;
+
+  /// Motore interno all'app (Android); se assente si usa `llama-server`.
+  final EmbeddedEngine? embeddedEngine;
 
   const AppStartupGate({
     super.key,
@@ -40,6 +43,7 @@ class AppStartupGate extends StatefulWidget {
     this.initializeModels,
     this.onDisconnect,
     this.initialStartupDestination,
+    this.embeddedEngine,
   });
 
   @override
@@ -68,6 +72,15 @@ class _AppStartupGateState extends State<AppStartupGate> {
       return;
     }
 
+    if (widget.embeddedEngine != null) {
+      if (widget.notifier.isBootstrapped) {
+        _destination = StartupDestination.boot;
+      } else {
+        _resolveEmbeddedEngine();
+      }
+      return;
+    }
+
     _services = widget.services ?? widget.notifier.resolvedInferenceServices;
 
     // Ritorno dal terminale: runtime già avviato e servizi già risolti, nessuna
@@ -85,6 +98,21 @@ class _AppStartupGateState extends State<AppStartupGate> {
     return _services ??= LocalInferenceServiceProvider.create(
       environment: AuraCliEnvironment.fromPlatform(),
     );
+  }
+
+  Future<void> _resolveEmbeddedEngine() async {
+    bool configured;
+    try {
+      configured = await widget.embeddedEngine!.isConfigured();
+    } catch (_) {
+      // La configurazione guidata mostra lo stato e permette di rimediare.
+      configured = false;
+    }
+    if (!mounted) return;
+    setState(() {
+      _destination =
+          configured ? StartupDestination.boot : StartupDestination.onboarding;
+    });
   }
 
   Future<void> _resolveStartup() async {
@@ -194,6 +222,13 @@ class _AppStartupGateState extends State<AppStartupGate> {
         );
 
       case StartupDestination.onboarding:
+        final engine = widget.embeddedEngine;
+        if (engine != null) {
+          return engine.buildSetup(
+            onComplete: () =>
+                setState(() => _destination = StartupDestination.boot),
+          );
+        }
         final services = _effectiveServices();
         final facade = widget.firstRunFacade ?? services.firstRunFacade;
         return FirstRunModelSetupScreen(
@@ -212,8 +247,12 @@ class _AppStartupGateState extends State<AppStartupGate> {
         return BootMenuScreen(
           notifier: widget.notifier,
           dependencyService: depService,
-          initializeModels: widget.initializeModels,
-          firstRunFacade: widget.firstRunFacade ?? services.firstRunFacade,
+          initializeModels:
+              widget.embeddedEngine?.initialize ?? widget.initializeModels,
+          // Con un motore dichiarato la procedura guidata desktop non si applica.
+          firstRunFacade: widget.firstRunFacade ??
+              (widget.embeddedEngine == null ? services.firstRunFacade : null),
+          embeddedEngine: widget.embeddedEngine,
           inferenceFacade: services.inferenceFacade,
           services: services,
           onDisconnect: widget.onDisconnect,

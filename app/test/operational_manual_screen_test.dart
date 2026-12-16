@@ -15,7 +15,7 @@ void main() {
         ),
       ),
     ));
-    expect(find.text('NOTE INCONTRATE IN PARTITA: 1 / 15 (ESC per tornare)'),
+    expect(find.text('NOTE INCONTRATE IN PARTITA: 1 / 17 (ESC per tornare)'),
         findsOneWidget);
     expect(
         find.text(OperationalNotes.manualText(OperationalNoteId.pillarMoved)),

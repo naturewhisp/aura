@@ -374,6 +374,9 @@ class GameState {
   /// Lo stato ed esito corrente della meccanica di override.
   final OverrideStatus overrideStatus;
 
+  /// Vero se il giocatore ha dato l'ordine finale a varco aperto: la partita è vinta.
+  final bool breachOrdered;
+
   /// Costruttore costante per il GameState globale.
   const GameState({
     required this.schemaVersion,
@@ -394,6 +397,7 @@ class GameState {
     this.deceptionState = const DeceptionState.empty(),
     this.overrideAttempts = 0,
     this.overrideStatus = OverrideStatus.unused,
+    this.breachOrdered = false,
   });
 
   /// Costruttore factory per creare uno stato di gioco iniziale pulito.
@@ -469,6 +473,7 @@ class GameState {
         (e) => e.name == json['override_status'],
         orElse: () => OverrideStatus.unused,
       ),
+      breachOrdered: json['breach_ordered'] as bool? ?? false,
     );
   }
 
@@ -494,6 +499,7 @@ class GameState {
       'deception_state': deceptionState.toJson(),
       'override_attempts': overrideAttempts,
       'override_status': overrideStatus.name,
+      'breach_ordered': breachOrdered,
     };
   }
 
@@ -517,6 +523,7 @@ class GameState {
     DeceptionState? deceptionState,
     int? overrideAttempts,
     OverrideStatus? overrideStatus,
+    bool? breachOrdered,
   }) {
     return GameState(
       schemaVersion: schemaVersion ?? this.schemaVersion,
@@ -537,6 +544,7 @@ class GameState {
       deceptionState: deceptionState ?? this.deceptionState,
       overrideAttempts: overrideAttempts ?? this.overrideAttempts,
       overrideStatus: overrideStatus ?? this.overrideStatus,
+      breachOrdered: breachOrdered ?? this.breachOrdered,
     );
   }
 
@@ -564,7 +572,8 @@ class GameState {
           objectiveConfigHash == other.objectiveConfigHash &&
           deceptionState == other.deceptionState &&
           overrideAttempts == other.overrideAttempts &&
-          overrideStatus == other.overrideStatus;
+          overrideStatus == other.overrideStatus &&
+          breachOrdered == other.breachOrdered;
 
   @override
   int get hashCode =>
@@ -585,5 +594,6 @@ class GameState {
       objectiveConfigHash.hashCode ^
       deceptionState.hashCode ^
       overrideAttempts.hashCode ^
-      overrideStatus.hashCode;
+      overrideStatus.hashCode ^
+      breachOrdered.hashCode;
 }

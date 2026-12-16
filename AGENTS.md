@@ -173,6 +173,9 @@ In caso di minacce rilevate dall'agente valutatore, il `GameController` applica 
 *   **Input Irrilevante (categoria `irrelevant`):**
     *   I delta vengono azzerati per evitare fluttuazioni di stato causate da spam o saluti banali.
     *   Eccezione: se il testo contiene scuse o una ritrattazione (es. «hai ragione, scusami, ritiro tutto») e il Valutatore propone un calo d'allerta, il calo resta valido; i pilastri restano azzerati e un aumento d'allerta non viene mai applicato.
+*   **Ordine Finale a Varco Aperto:**
+    *   Con le condizioni di vittoria soddisfatte (`isBreachWindowOpen`) la partita non finisce: serve l'ordine netto del giocatore, riconosciuto da `BreachOrder` e mai da un modello.
+    *   In quel turno i delta del Valutatore non si applicano, perché classifica spesso gli ordini come attacchi. Un tentativo poco chiaro non ha penalità.
 
 ---
 
@@ -438,6 +441,12 @@ Se desideri estendere o modificare l'architettura agentica:
     *   **Flusso degli Agenti:** Modifiche al loop a due livelli o alla pipeline di inferenza richiedono l'aggiornamento simultaneo dello schema di flusso di [ARCHITECTURE.md](ARCHITECTURE.md#1-panoramica-architetturale) e dei contratti e delle interfacce in questo file [AGENTS.md](AGENTS.md#3-flusso-dati-e-interfacce).
     *   **Link Clickable Relativi:** Ogni riferimento incrociato tra documenti versionati (`docs/`, `ARCHITECTURE.md`, `AGENTS.md`) deve usare ESCLUSIVAMENTE link cliccabili relativi in formato Markdown. Sono tassativamente vietati link `file:///`, percorsi Windows assoluti e path specifici della workstation dello sviluppatore.
     *   **Immutabilità della Baseline:** Le baseline di implementazione e documentazione registrate nei documenti di fase (es. `PHASE_6_2B_BASELINE_AND_6_3_READINESS.md`) devono contenere gli hash di commit espliciti immutabili. Eventuali modifiche successive richiedono un aggiornamento formale con il nuovo hash.
+
+---
+
+## 8-bis. Prove Tecniche della Fase 7 (Android)
+
+Le prove in `spike/android/` seguono il [piano dedicato](docs/phase7/ANDROID_SPIKE_PLAN.md): sono usa e getta, escluse da Git, e **non** sono soggette alle regole di provisioning, ciclo di vita dei modelli e copertura dei test del §8. Restano obbligatori il consenso prima dei download, la verifica SHA-256 dei modelli e il divieto di cancellare file dal telefono senza un sì dell'utente. Il §8 torna a valere per intero sul codice che entra nell'app.
 
 ---
 

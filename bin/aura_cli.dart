@@ -318,6 +318,10 @@ Opzioni Managed llama-server:
       renderTurnMetrics(delta);
 
       final gameOutcome = controller.checkOutcome(state);
+      if (controller.isBreachWindowOpen(state)) {
+        print(TermColor.paint("\n[VARCO APERTO] Difese crollate: dai l'ordine.",
+            TermColor.green));
+      }
 
       String actorResponse = "";
       if (gameOutcome == GameOutcome.ongoing) {

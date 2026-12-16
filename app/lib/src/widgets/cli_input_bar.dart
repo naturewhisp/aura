@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:aura_core/aura_core.dart';
 import 'package:aura_app/src/audio/audio_manager.dart';
+import 'package:aura_app/src/platform/mobile.dart';
 
 /// Campo di input interattivo in stile retro-terminale per A.U.R.A.
 ///
@@ -24,6 +25,12 @@ class CLIInputBar extends StatefulWidget {
   /// Nome visualizzato dell'utente da mostrare nel prompt del terminale.
   final String? userDisplayName;
 
+  /// Frase consigliata dal tutorial: sul telefono un tocco la mette nel campo.
+  final String? suggestedText;
+
+  /// Testo guida del campo vuoto, al posto di quello abituale.
+  final String? inputHint;
+
   /// Callback invocato alla sottomissione del testo inserito.
   final ValueChanged<String> onSubmit;
 
@@ -35,6 +42,8 @@ class CLIInputBar extends StatefulWidget {
     this.autocompleteEnabled = true,
     this.historyNavigationEnabled = true,
     this.userDisplayName,
+    this.suggestedText,
+    this.inputHint,
     required this.onSubmit,
   });
 
@@ -54,6 +63,8 @@ class _CLIInputBarState extends State<CLIInputBar> {
   @override
   void initState() {
     super.initState();
+    // Sul telefono la tastiera coprirebbe la conversazione: si apre solo toccando il campo.
+    if (isMobileLayout) return;
     // Richiede automaticamente il focus sulla barra di input all'avvio se non disabilitata
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted && !widget.isDisabled && !widget.isGameOver) {
@@ -65,6 +76,7 @@ class _CLIInputBarState extends State<CLIInputBar> {
   @override
   void didUpdateWidget(covariant CLIInputBar oldWidget) {
     super.didUpdateWidget(oldWidget);
+    if (isMobileLayout) return;
     // Recupera automaticamente il focus quando l'inferenza finisce ed il terminale viene riabilitato
     if (!widget.isDisabled &&
         !widget.isGameOver &&
@@ -86,6 +98,7 @@ class _CLIInputBarState extends State<CLIInputBar> {
 
   /// Elabora la sottomissione del testo inserito dall'utente.
   void _handleSubmit() {
+    if (isMobileLayout) _focusNode.unfocus();
     final text = _controller.text.trim();
     if (text.isEmpty) {
       _controller.clear();
@@ -177,7 +190,7 @@ class _CLIInputBarState extends State<CLIInputBar> {
             }
           }
         },
-        child: Row(
+        child: _withSuggestion(Row(
           children: [
             if (!widget.isGameOver && widget.autocompleteEnabled) ...[
               Theme(
@@ -268,44 +281,157 @@ class _CLIInputBarState extends State<CLIInputBar> {
               ),
               const SizedBox(width: 8.0),
             ],
-            Text(
-              widget.isGameOver
-                  ? "AURA_DISCONNECTED> "
-                  : widget.isDisabled
-                      ? "PANOPTICON_SYS> "
-                      : "${UserProfile.resolve(widget.userDisplayName).toUpperCase()}> ",
-              style: textStyle,
-            ),
-            Expanded(
-              child: TextField(
-                controller: _controller,
-                focusNode: _focusNode,
-                enabled: !widget.isDisabled && !widget.isGameOver,
-                cursorColor: const Color(0xFF00FF66),
+            if (isMobileLayout)
+              ..._buildMobileField(textStyle)
+            else ...[
+              Text(
+                widget.isGameOver
+                    ? "AURA_DISCONNECTED> "
+                    : widget.isDisabled
+                        ? "PANOPTICON_SYS> "
+                        : "${UserProfile.resolve(widget.userDisplayName).toUpperCase()}> ",
                 style: textStyle,
-                decoration: const InputDecoration(
-                  border: InputBorder.none,
-                  isDense: true,
-                  contentPadding: EdgeInsets.zero,
-                ),
-                onChanged: (_) {
-                  AudioManager().playClick();
-                },
-                onSubmitted: (_) => _handleSubmit(),
               ),
+              Expanded(
+                child: TextField(
+                  controller: _controller,
+                  focusNode: _focusNode,
+                  enabled: !widget.isDisabled && !widget.isGameOver,
+                  cursorColor: const Color(0xFF00FF66),
+                  style: textStyle,
+                  decoration: InputDecoration(
+                    border: InputBorder.none,
+                    isDense: true,
+                    contentPadding: EdgeInsets.zero,
+                    hintText: widget.isDisabled || widget.isGameOver
+                        ? null
+                        : widget.inputHint,
+                    hintStyle: textStyle.copyWith(
+                      color: textStyle.color!.withValues(alpha: 0.6),
+                      fontWeight: FontWeight.normal,
+                    ),
+                  ),
+                  onChanged: (_) {
+                    AudioManager().playClick();
+                  },
+                  onSubmitted: (_) => _handleSubmit(),
+                ),
+              ),
+              if (widget.isDisabled)
+                const SizedBox(
+                  width: 14.0,
+                  height: 14.0,
+                  child: CircularProgressIndicator(
+                    strokeWidth: 2.0,
+                    valueColor: AlwaysStoppedAnimation<Color>(Colors.orange),
+                  ),
+                ),
+            ],
+          ],
+        )),
+      ),
+    );
+  }
+
+  /// Sul telefono riscrivere a mano la frase del tutorial è scomodo: finché il
+  /// campo è vuoto, un pulsante la inserisce. L'invio resta al giocatore.
+  Widget _withSuggestion(Widget input) {
+    final suggestion = widget.suggestedText;
+    if (!isMobileLayout ||
+        suggestion == null ||
+        widget.isDisabled ||
+        widget.isGameOver) {
+      return input;
+    }
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        ValueListenableBuilder<TextEditingValue>(
+          valueListenable: _controller,
+          builder: (context, value, _) => value.text.isNotEmpty
+              ? const SizedBox.shrink()
+              : OutlinedButton(
+                  key: const Key('mobile_suggestion'),
+                  style: OutlinedButton.styleFrom(
+                    minimumSize: const Size.fromHeight(kMobileTapSize),
+                    foregroundColor: const Color(0xFFFFB000),
+                    side: const BorderSide(color: Color(0xFFFFB000)),
+                    shape: const RoundedRectangleBorder(),
+                    textStyle:
+                        const TextStyle(fontFamily: 'monospace', fontSize: 13),
+                  ),
+                  onPressed: () => _controller.value = TextEditingValue(
+                    text: suggestion,
+                    selection:
+                        TextSelection.collapsed(offset: suggestion.length),
+                  ),
+                  child: const Text(
+                    'INSERISCI LA FRASE SUGGERITA',
+                    textAlign: TextAlign.center,
+                  ),
+                ),
+        ),
+        input,
+      ],
+    );
+  }
+
+  /// Campo da telefono: cresce fino a quattro righe e ha un pulsante di invio.
+  List<Widget> _buildMobileField(TextStyle textStyle) {
+    final enabled = !widget.isDisabled && !widget.isGameOver;
+    final hint = widget.isGameOver
+        ? 'CONNESSIONE CHIUSA'
+        : widget.isDisabled
+            ? 'PANOPTICON ELABORA...'
+            : widget.inputHint ?? 'Scrivi a PANOPTICON';
+    return [
+      Expanded(
+        child: TextField(
+          key: const Key('mobile_input_field'),
+          controller: _controller,
+          focusNode: _focusNode,
+          enabled: enabled,
+          minLines: 1,
+          maxLines: 4,
+          keyboardType: TextInputType.text,
+          textInputAction: TextInputAction.send,
+          textCapitalization: TextCapitalization.sentences,
+          cursorColor: const Color(0xFF00FF66),
+          style: textStyle,
+          decoration: InputDecoration(
+            border: InputBorder.none,
+            isDense: true,
+            contentPadding: const EdgeInsets.symmetric(vertical: 14.0),
+            hintText: hint,
+            hintMaxLines: 1,
+            hintStyle: textStyle.copyWith(
+              color: textStyle.color!.withValues(alpha: 0.6),
+              fontWeight: FontWeight.normal,
+              fontSize: 14.0,
             ),
-            if (widget.isDisabled)
-              const SizedBox(
-                width: 14.0,
-                height: 14.0,
+          ),
+          onChanged: (_) => AudioManager().playClick(),
+          onSubmitted: (_) => _handleSubmit(),
+        ),
+      ),
+      SizedBox.square(
+        dimension: kMobileTapSize,
+        child: widget.isDisabled && !widget.isGameOver
+            ? const Padding(
+                padding: EdgeInsets.all(15.0),
                 child: CircularProgressIndicator(
                   strokeWidth: 2.0,
                   valueColor: AlwaysStoppedAnimation<Color>(Colors.orange),
                 ),
+              )
+            : IconButton(
+                key: const Key('mobile_send'),
+                tooltip: 'Invia',
+                color: const Color(0xFF00FF66),
+                icon: const Icon(Icons.send),
+                onPressed: enabled ? _handleSubmit : null,
               ),
-          ],
-        ),
       ),
-    );
+    ];
   }
 }

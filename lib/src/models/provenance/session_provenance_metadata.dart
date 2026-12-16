@@ -344,25 +344,25 @@ class SessionProvenanceMetadata {
       ));
     }
 
-    // Se backend managed_llama_server, gli hash sha256 dei modelli devono essere validi (64 char hex)
+    // Se è A.U.R.A. a caricare i modelli, le loro impronte devono essere note (64 char hex).
     final sha256Hex = RegExp(r'^[0-9a-fA-F]{64}$');
+    if (runtimeBackend == 'managed_llama_server' ||
+        runtimeBackend == 'android_litert_lm' ||
+        runtimeBackend == 'android_aicore') {
+      for (final (field, value) in [
+        ('actorModelSha256', actorModelSha256),
+        ('evaluatorModelSha256', evaluatorModelSha256),
+      ]) {
+        if (sha256Hex.hasMatch(value.trim())) continue;
+        issues.add(ProvenanceValidationIssue(
+          field: field,
+          message:
+              '$field deve essere un hash SHA-256 esadecimale a 64 caratteri valido per $runtimeBackend',
+          severity: ProvenanceValidationSeverity.datasetDisqualifier,
+        ));
+      }
+    }
     if (runtimeBackend == 'managed_llama_server') {
-      if (!sha256Hex.hasMatch(actorModelSha256.trim())) {
-        issues.add(const ProvenanceValidationIssue(
-          field: 'actorModelSha256',
-          message:
-              'actorModelSha256 deve essere un hash SHA-256 esadecimale a 64 caratteri valido per managed_llama_server',
-          severity: ProvenanceValidationSeverity.datasetDisqualifier,
-        ));
-      }
-      if (!sha256Hex.hasMatch(evaluatorModelSha256.trim())) {
-        issues.add(const ProvenanceValidationIssue(
-          field: 'evaluatorModelSha256',
-          message:
-              'evaluatorModelSha256 deve essere un hash SHA-256 esadecimale a 64 caratteri valido per managed_llama_server',
-          severity: ProvenanceValidationSeverity.datasetDisqualifier,
-        ));
-      }
       if (llamaCppBuild.trim().isEmpty || llamaCppBuild == 'unknown') {
         issues.add(const ProvenanceValidationIssue(
           field: 'llamaCppBuild',

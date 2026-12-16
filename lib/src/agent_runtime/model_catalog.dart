@@ -276,6 +276,38 @@ class ModelCatalog {
       supportsStructuredOutput: true,
       preferredBackend: "llama_cpp",
     ));
+    // Modelli Android: Gemini Nano è gestito da AICore, E4B gira con LiteRT-LM.
+    // E4B copre anche il Valutatore se Nano manca, ma lo decide l'app Android:
+    // qui resta consigliato solo come Attore per non cambiare il router desktop.
+    catalog.registerEntry(const ModelCatalogEntry(
+      modelId: "gemini-nano",
+      name: "Gemini Nano (AICore)",
+      source: "google",
+      format: "aicore",
+      platforms: ["android"],
+      parameterClass: "unknown",
+      quantization: "unknown",
+      recommendedAgents: ["evaluator"],
+      capabilities: ["score_user_input", "produce_json_delta"],
+      supportsGrammar: false,
+      supportsStructuredOutput: false,
+      preferredBackend: "aicore",
+    ));
+    catalog.registerEntry(const ModelCatalogEntry(
+      modelId: "gemma-4-e4b-it",
+      name: "Gemma 4 E4B IT (LiteRT-LM)",
+      source: "litert-community",
+      format: "litertlm",
+      platforms: ["android"],
+      parameterClass: "e4b",
+      quantization: "unknown",
+      minRamGb: 16,
+      recommendedAgents: ["actor"],
+      capabilities: ["generate_character_response", "instruction_following"],
+      supportsGrammar: false,
+      supportsStructuredOutput: false,
+      preferredBackend: "litert_lm",
+    ));
     return catalog;
   }
 }

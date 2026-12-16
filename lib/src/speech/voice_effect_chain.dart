@@ -30,6 +30,18 @@ abstract final class VoiceEffectChain {
     return SpeechAudio(samples: out, sampleRate: sampleRate);
   }
 
+  /// Toglie il silenzio che il modello lascia prima della prima parola.
+  ///
+  /// [keepMs] di margine evitano di tagliare consonanti deboli.
+  static SpeechAudio trimLeadingSilence(SpeechAudio audio, {int keepMs = 50}) {
+    final first = audio.samples.indexWhere((v) => v.abs() >= 0.01);
+    final from = first - keepMs * audio.sampleRate ~/ 1000;
+    if (from <= 0) return audio;
+    return SpeechAudio(
+        samples: Float32List.sublistView(audio.samples, from),
+        sampleRate: audio.sampleRate);
+  }
+
   /// Distorsione digitale: ripete ogni campione [hold] volte e riduce la
   /// risoluzione a [bits] bit (0 = risoluzione invariata).
   static void _digitize(Float64List x, int hold, int bits) {

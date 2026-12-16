@@ -10,6 +10,7 @@ import '../../speech/voice_bootstrap.dart';
 import '../../speech/voice_service.dart';
 import '../../state_management/game_controller_notifier.dart';
 import '../embedded_engine.dart';
+import 'android_adult_gate.dart';
 import 'android_inference_bridge.dart';
 import 'android_model_manager.dart';
 import 'android_setup_screen.dart';
@@ -62,6 +63,11 @@ Future<AuraApp> createAndroidApp({AndroidInferenceBridge? bridge}) async {
     cancelInference: engine.cancelGeneration,
     inferenceTimeouts: _noAgentTimeouts,
   );
+  Future<bool> engineReady() async => switch (choice.mode) {
+        AndroidEngineMode.standard => (await models.status()).present,
+        AndroidEngineMode.nanoOnly => true,
+        null => false,
+      };
   return AuraApp(
     notifier: notifier,
     embeddedEngine: EmbeddedEngine(
@@ -74,11 +80,7 @@ Future<AuraApp> createAndroidApp({AndroidInferenceBridge? bridge}) async {
           ? 'PREPARAZIONE DI GEMMA 4 E4B. LA PRIMA VOLTA RICHIEDE CIRCA UN '
               'MINUTO, POI POCHI SECONDI.'
           : null,
-      isConfigured: () async => switch (choice.mode) {
-        AndroidEngineMode.standard => (await models.status()).present,
-        AndroidEngineMode.nanoOnly => true,
-        null => false,
-      },
+      isConfigured: () async => choice.adultConfirmed && await engineReady(),
       initialize: () => startAndroidEngines(
         engine: engine,
         notifier: notifier,
@@ -107,15 +109,26 @@ Future<AuraApp> createAndroidApp({AndroidInferenceBridge? bridge}) async {
       },
       buildVoiceFiles: (voice) =>
           AndroidVoiceFiles(files: voiceFiles, voice: voice),
-      buildSetup: ({required onComplete, onCancel}) => AndroidSetupScreen(
-        models: models,
-        initialMode: choice.mode,
-        onComplete: (mode) {
-          choice.save(mode);
-          onComplete();
-        },
-        onCancel: onCancel,
-      ),
+      buildSetup: ({required onComplete, onCancel}) {
+        Widget setup() => AndroidSetupScreen(
+              models: models,
+              initialMode: choice.mode,
+              onComplete: (mode) {
+                choice.save(mode);
+                onComplete();
+              },
+              onCancel: onCancel,
+            );
+        if (choice.adultConfirmed) return setup();
+        return AndroidAdultGate(
+          onConfirm: () {
+            choice.confirmAdult();
+            return engineReady();
+          },
+          onReady: onComplete,
+          setupBuilder: (_) => setup(),
+        );
+      },
     ),
   );
 }
@@ -139,15 +152,21 @@ void _listenForHeat(DeviceConditions conditions) {
   });
 }
 
-/// Motore scelto dal giocatore, conservato nella cartella dell'app.
+/// Motore scelto e maggiore età dichiarata, conservati nella cartella dell'app.
 ///
 /// Un file assente o illeggibile equivale a nessuna scelta: si torna alla configurazione.
 final class AndroidEngineChoice {
   final File _file;
+  final File _adultFile;
   AndroidEngineMode? mode;
 
   AndroidEngineChoice(String dataDirectory)
-      : _file = File('$dataDirectory/android_engine_mode.txt');
+      : _file = File('$dataDirectory/android_engine_mode.txt'),
+        _adultFile = File('$dataDirectory/android_adult_confirmed.txt');
+
+  bool get adultConfirmed => _adultFile.existsSync();
+
+  void confirmAdult() => _adultFile.writeAsStringSync('1', flush: true);
 
   void load() {
     try {

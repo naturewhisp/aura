@@ -33,6 +33,7 @@ void main() {
     nano = true;
     present = true;
     File('${dir.path}/android_engine_mode.txt').writeAsStringSync('standard');
+    File('${dir.path}/android_adult_confirmed.txt').writeAsStringSync('1');
     messenger.setMockMethodCallHandler(modelChannel, (call) async {
       calls.add(call);
       return switch (call.method) {
@@ -353,6 +354,39 @@ void main() {
       expect(completed, isTrue);
       expect(File('${dir.path}/android_engine_mode.txt').readAsStringSync(),
           'standard');
+    });
+
+    testWidgets("senza conferma dell'età non si configura né si gioca",
+        (tester) async {
+      File('${dir.path}/android_engine_mode.txt').deleteSync();
+      final adult = File('${dir.path}/android_adult_confirmed.txt')
+        ..deleteSync();
+      final engine = (await tester.runAsync(createAndroidApp))!.embeddedEngine!;
+      await tester.pumpWidget(MaterialApp(
+        home: engine.buildSetup(onComplete: () {}),
+      ));
+      expect(find.byType(AndroidSetupScreen), findsNothing);
+      await tester.tap(find.text('HO ALMENO 18 ANNI'));
+      await tester.pump();
+      await tester.pump();
+      expect(adult.existsSync(), isTrue);
+      expect(find.byType(AndroidSetupScreen), findsOneWidget);
+    });
+
+    testWidgets("con il motore già scelto, dopo la conferma si gioca",
+        (tester) async {
+      File('${dir.path}/android_engine_mode.txt').writeAsStringSync('nanoOnly');
+      File('${dir.path}/android_adult_confirmed.txt').deleteSync();
+      final engine = (await tester.runAsync(createAndroidApp))!.embeddedEngine!;
+      expect(await engine.isConfigured(), isFalse);
+      var completed = false;
+      await tester.pumpWidget(MaterialApp(
+        home: engine.buildSetup(onComplete: () => completed = true),
+      ));
+      await tester.tap(find.text('HO ALMENO 18 ANNI'));
+      await tester.pump();
+      expect(completed, isTrue);
+      expect(await engine.isConfigured(), isTrue);
     });
 
     testWidgets('tornando dalla partita non ricarica i modelli',

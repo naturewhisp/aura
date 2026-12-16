@@ -2,6 +2,7 @@
 
 ## Cosa serve
 
+- Avere almeno 18 anni: lo chiedono le condizioni di Google per Gemini Nano. L'app lo fa confermare al primo avvio.
 - Android 14 o successivo, processore arm64.
 - Per la modalità consigliata: GPU adatta a Gemma 4 E4B, 6 GB liberi e un file di 3,5 GB da scaricare dall'app.
 - Per la modalità veloce: un telefono con Gemini Nano. Nessun file da scaricare.

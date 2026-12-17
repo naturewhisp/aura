@@ -30,6 +30,9 @@ final Map<String, String> _verbStress = {
       _unaccented('$stem$ending'): '$stem$ending',
   for (final stem in _subjunctiveInoVerbs)
     _unaccented('${stem}ino'): '${stem}ino',
+  for (final stem in _iareVerbs)
+    for (final ending in const ['iano', 'ino'])
+      _unaccented('$stem$ending'): '$stem$ending',
   for (final stem in _sdruccioloVerbs)
     for (final ending in const ['o', 'i', 'a', 'ano', 'ino'])
       // «giudico» ma «giudichi»: davanti alla «i» la c e la g restano dure.
@@ -280,8 +283,7 @@ class ItalianPhonemizer {
     if (_lex.containsKey(w)) return _lex[w]!;
     final p = _w2(w);
     final m = _ton.firstMatch(p);
-    if (m == null || (_own.containsKey(w) && RegExp('[éó]').hasMatch(_own[w]!)))
-      return p;
+    if (m == null || RegExp('[éó]').hasMatch(_own[w] ?? w)) return p;
     if ('éó'.contains(w[w.length - 1])) return p;
     final gl = m.group(1)!, v = m.group(2)!, tail = p.substring(m.end);
     final nd = RegExp('[aeiouɛɔ]').allMatches(tail).length;
@@ -370,6 +372,21 @@ class ItalianPhonemizer {
     'queste', 'quelle', 'poche', 'molte', 'lunghe', 'ordinate', 'serrate',
   };
 
+  static final _participle = RegExp(r'([aiu]t|tt|rt|st|[aeiou]s)o$');
+
+  /// Lettura di [w] suggerita dalle parole vicine (vedi [_homographs]).
+  static String _inContext(String previous, String w, String next) {
+    final h = _homographs[w];
+    if (h == null || !h.after.contains(previous)) return w;
+    // «ha subito risposto» è l'avverbio, «ha subito un attacco» il participio.
+    if (w == 'subito' &&
+        !next.startsWith('quest') &&
+        _participle.hasMatch(next)) {
+      return w;
+    }
+    return h.reading;
+  }
+
   String transcribe(String t) {
     t = t
         .toLowerCase()
@@ -379,16 +396,31 @@ class ItalianPhonemizer {
         .replaceAllMapped(_elidedC, (m) => '${m[1]}ci');
     final b = StringBuffer();
     var previousWord = '';
-    for (final m in _tok.allMatches(t)) {
-      final x = m.group(0)!;
+    final tokens = [for (final m in _tok.allMatches(t)) m.group(0)!];
+    for (var k = 0; k < tokens.length; k++) {
+      final x = tokens[k];
       final isWord = RegExp('[a-zàèéìòóù]').hasMatch(x[0]);
       if (isWord && x == 'file') {
         // «il file» (informatico) si legge all'inglese; «le file» (righe) all'italiana.
         b.write(_feminineBeforeFile.contains(previousWord) ? 'fˈile' : 'fˈaɪl');
       } else {
-        b.write(isWord ? _word(x) : x.replaceAll("'", ''));
+        final next =
+            k + 2 < tokens.length && tokens[k + 1] == ' ' ? tokens[k + 2] : '';
+        b.write(isWord
+            ? _word(_inContext(previousWord, x, next))
+            : x.replaceAll("'", ''));
       }
-      if (isWord) previousWord = x;
+      if (isWord) {
+        if (!_betweenAuxiliary.contains(x) ||
+            !_auxiliaries.contains(previousWord)) {
+          previousWord = x;
+        }
+      } else if (x == "'") {
+        previousWord = "$previousWord'";
+      } else if (x.trim().isNotEmpty) {
+        // La punteggiatura separa: «non, capitano» non è «non càpitano».
+        previousWord = '';
+      }
     }
     return b
         .toString()

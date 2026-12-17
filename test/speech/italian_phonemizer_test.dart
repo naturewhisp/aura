@@ -114,14 +114,81 @@ void main() {
         'contraddica': 'kontradːˈika',
         'affidino': 'afːˈidino',
         'restino': 'rˈɛstino',
+        'propaghino': 'propˈaɡino',
+        'indaghino': 'indˈaɡino',
+        'segnino': 'sˈeɲino',
+        'comincino': 'komˈinʧino',
+        'investighino': 'invˈɛstiɡino',
+        'analizzino': 'analˈiʣːino',
+        'chiamino': 'kjˈamino',
+        'comunichino': 'komˈunikino',
+        'soffochino': 'sˈɔfːokino',
+        'soffocano': 'sˈɔfːokano',
+        'appoggiano': 'apːˈɔʤːano',
+        'cominciano': 'komˈinʧano',
+        'suonino': 'swˈɔnino',
+        'stiano': 'stˈiano',
+        'diano': 'dˈiano',
+        'affermi': 'afːˈermi',
+        'abbiano': 'ˈabːjano',
+        'vengano': 'vˈɛnɡano',
+        // Parole comuni con la stessa grafia di un verbo.
+        'ancora': 'ankˈora',
+        'capito': 'kapˈito',
+        'capitano': 'kapitˈano',
+        'rubino': 'rubˈino',
+        'italiano': 'italjˈano',
         // Aggettivi, nomi e verbi simili restano sdruccioli o diminutivi.
         'rapida': 'rˈapida',
         'solida': 'sˈɔlida',
         'critica': 'krˈitika',
         'mattino': 'matːˈino',
+        'tacchino': 'takːˈino',
+        'cammino': 'kammˈino',
+        'destino': 'destˈino',
       };
       expected.forEach((word, phonemes) =>
           expect(phonemizer.transcribe(word), phonemes, reason: word));
+    });
+
+    test('parole scritte uguali, lette secondo la parola vicina', () {
+      const expected = {
+        'il capitano': 'kapitˈano',
+        'non capitano': 'kˈapitano',
+        'non, capitano': 'kapitˈano',
+        'un violino': 'vjolˈino',
+        'che violino': 'vˈiolino',
+        "l'ancora": 'ˈankora',
+        'non ancora': 'ankˈora',
+        'mi capita': 'kˈapita',
+        "l'ho capita": 'kapˈita',
+        'rispondi subito': 'sˈubito',
+        'ha subito un attacco': 'subˈito',
+        'ha subito questo attacco': 'subˈito',
+        'ha subito risposto': 'sˈubito',
+        'hai già subito un danno': 'subˈito',
+        'non ha mai subito perdite': 'subˈito',
+        'il danno subito': 'subˈito',
+        'i danni subiti': 'subˈiti',
+        'subito dopo': 'sˈubito',
+        'un premio molto ambito': 'ambˈito',
+        'il percorso seguito': 'seɡwˈito',
+        'sono stato seguito': 'seɡwˈito',
+        'in seguito': 'sˈɛɡwito',
+        'ho seguito': 'seɡwˈito',
+        'i tuoi desideri': 'dezidˈɛri',
+        'se desideri': 'dezˈideri',
+        'una decade': 'dˈɛkade',
+        'il perdono': 'perdˈono',
+        'non perdono': 'perdˈono',
+        'si perdono': 'pˈɛrdono',
+        'il tuo compito': 'kˈompito',
+        'i compiti': 'kˈompiti',
+        'in questo ambito': 'ˈambito',
+      };
+      expected.forEach((text, word) => expect(
+          ' ${phonemizer.transcribe(text)} ', contains(word),
+          reason: text));
     });
 
     test('parole atone e punteggiatura preservata', () {

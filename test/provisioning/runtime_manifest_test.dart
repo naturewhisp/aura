@@ -510,8 +510,6 @@ void main() {
       skip: !Platform.isWindows
           ? 'Richiede host Windows per CPUID nativo x86/Windows'
           : null,
-      // Avvia PowerShell davvero, più volte: su un runner lento serve margine.
-      timeout: const Timeout(Duration(minutes: 3)),
     );
 
     test(

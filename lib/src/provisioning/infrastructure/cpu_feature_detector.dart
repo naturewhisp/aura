@@ -1,12 +1,7 @@
-import 'dart:async';
-import 'dart:convert' show Utf8Decoder;
-import 'dart:io' as io show Platform, Process;
+import 'dart:ffi';
 
-/// Avvia il processo esterno che legge CPUID; sostituibile nei test.
-typedef CpuProbeProcessStarter = Future<io.Process> Function(
-  String executable,
-  List<String> arguments,
-);
+/// Legge le capacità del processore; sostituibile nei test.
+typedef CpuCapabilityProbe = NativeCpuCapabilitySnapshot Function();
 
 /// DTO contenente lo snapshot immutabile delle feature CPUID e dello stato XCR0.
 final class NativeCpuCapabilitySnapshot {
@@ -66,184 +61,126 @@ abstract interface class CpuFeatureDetector {
   Future<Set<String>> detectCpuFeatures();
 }
 
-/// Implementazione predefinita per l'ambiente Windows basata su CPUID nativo ed XGETBV (Fail-Closed).
+/// Implementazione predefinita per Windows x64: esegue CPUID e XGETBV nel
+/// processo dell'app (fail-closed).
+///
+/// Non avvia altri programmi: PowerShell, usato in precedenza, su un PC lento
+/// poteva superare ogni attesa e far scartare tutte le varianti del runtime.
 final class DefaultCpuFeatureDetector implements CpuFeatureDetector {
-  const DefaultCpuFeatureDetector({
-    this.probeTimeout = const Duration(seconds: 20),
-    this.maxAttempts = 2,
-    CpuProbeProcessStarter processStarter = io.Process.start,
-  })  : assert(maxAttempts > 0),
-        _processStarter = processStarter;
+  const DefaultCpuFeatureDetector({CpuCapabilityProbe probe = _probeWindowsX64})
+      : _probe = probe;
 
-  /// Durata massima di un tentativo. È volutamente ampia: con la baseline
-  /// fail-closed tutte le varianti del runtime, che richiedono AVX2, vengono
-  /// scartate, quindi un PC solo lento non deve superarla.
-  final Duration probeTimeout;
-
-  /// Tentativi totali quando il processo non risponde entro [probeTimeout].
-  final int maxAttempts;
-
-  final CpuProbeProcessStarter _processStarter;
+  final CpuCapabilityProbe _probe;
 
   @override
   Future<Set<String>> detectCpuFeatures() async {
-    if (!io.Platform.isWindows) {
+    try {
+      return classifyCpuFeatures(_probe());
+    } catch (_) {
       return classifyCpuFeatures(NativeCpuCapabilitySnapshot.baseline());
     }
-
-    try {
-      const script = r'''
-$code = @"
-using System;
-using System.Runtime.InteropServices;
-
-public class NativeCpuCheck {
-    [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
-    private delegate void CpuIdDelegate(int level, int subLevel, int[] output);
-
-    [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
-    private delegate void XGetBvDelegate(int index, int[] output);
-
-    private static readonly byte[] CpuIdCode64 = new byte[] {
-        0x53,                   // push rbx
-        0x89, 0xC8,             // mov eax, ecx
-        0x89, 0xD1,             // mov ecx, edx
-        0x0F, 0xA2,             // cpuid
-        0x41, 0x89, 0x00,       // mov [r8], eax
-        0x41, 0x89, 0x58, 0x04, // mov [r8+4], ebx
-        0x41, 0x89, 0x48, 0x08, // mov [r8+8], ecx
-        0x41, 0x89, 0x50, 0x0C, // mov [r8+12], edx
-        0x5B,                   // pop rbx
-        0xC3                    // ret
-    };
-
-    private static readonly byte[] XGetBvCode64 = new byte[] {
-        0x53,                   // push rbx
-        0x49, 0x89, 0xD0,       // mov r8, rdx (salva il puntatore output prima che xgetbv sovrascriva rdx)
-        0x31, 0xC9,             // xor ecx, ecx (ecx = 0 per XCR0)
-        0x0F, 0x01, 0xD0,       // xgetbv (restituisce edx:eax)
-        0x41, 0x89, 0x00,       // mov [r8], eax (XCR0 low 32 bit)
-        0x41, 0x89, 0x50, 0x04, // mov [r8+4], edx (XCR0 high 32 bit)
-        0x5B,                   // pop rbx
-        0xC3                    // ret
-    };
-
-    [DllImport("kernel32.dll", SetLastError = true)]
-    private static extern IntPtr VirtualAlloc(IntPtr lpAddress, UIntPtr dwSize, uint flAllocationType, uint flProtect);
-
-    [DllImport("kernel32.dll", SetLastError = true)]
-    private static extern bool VirtualFree(IntPtr lpAddress, UIntPtr dwSize, uint dwFreeType);
-
-    public static string Probe() {
-        IntPtr cpuidPtr = IntPtr.Zero;
-        IntPtr xgetbvPtr = IntPtr.Zero;
-        try {
-            cpuidPtr = VirtualAlloc(IntPtr.Zero, (UIntPtr)CpuIdCode64.Length, 0x3000, 0x40);
-            if (cpuidPtr == IntPtr.Zero) return "FAIL";
-            Marshal.Copy(CpuIdCode64, 0, cpuidPtr, CpuIdCode64.Length);
-            CpuIdDelegate cpuid = (CpuIdDelegate)Marshal.GetDelegateForFunctionPointer(cpuidPtr, typeof(CpuIdDelegate));
-
-            int[] res1 = new int[4];
-            cpuid(1, 0, res1);
-            bool fma = (res1[2] & (1 << 12)) != 0;
-            bool osxsave = (res1[2] & (1 << 27)) != 0;
-            bool avx1 = (res1[2] & (1 << 28)) != 0;
-
-            int[] res7 = new int[4];
-            cpuid(7, 0, res7);
-            bool avx2 = (res7[1] & (1 << 5)) != 0;
-
-            int xcr0Low = 0;
-            if (osxsave) {
-                xgetbvPtr = VirtualAlloc(IntPtr.Zero, (UIntPtr)XGetBvCode64.Length, 0x3000, 0x40);
-                if (xgetbvPtr != IntPtr.Zero) {
-                    Marshal.Copy(XGetBvCode64, 0, xgetbvPtr, XGetBvCode64.Length);
-                    XGetBvDelegate xgetbv = (XGetBvDelegate)Marshal.GetDelegateForFunctionPointer(xgetbvPtr, typeof(XGetBvDelegate));
-                    int[] xcr0 = new int[2];
-                    xgetbv(0, xcr0);
-                    xcr0Low = xcr0[0];
-                }
-            }
-
-            return string.Format("AVX1:{0},AVX2:{1},FMA:{2},OSXSAVE:{3},XCR0:{4}", avx1, avx2, fma, osxsave, xcr0Low);
-        } catch {
-            return "FAIL";
-        } finally {
-            if (xgetbvPtr != IntPtr.Zero) {
-                VirtualFree(xgetbvPtr, UIntPtr.Zero, 0x8000);
-            }
-            if (cpuidPtr != IntPtr.Zero) {
-                VirtualFree(cpuidPtr, UIntPtr.Zero, 0x8000);
-            }
-        }
-    }
+  }
 }
-"@
-Add-Type -TypeDefinition $code
-[NativeCpuCheck]::Probe()
-''';
 
-      for (var attempt = 0; attempt < maxAttempts; attempt++) {
-        try {
-          final out = await _runProbe(script);
-          if (out == null) break;
-          return classifyCpuFeatures(_parseProbeOutput(out.trim()));
-        } on TimeoutException {
-          // Processo bloccato e già terminato: si ritenta.
-        }
-      }
-    } catch (_) {
-      // Fail-closed in caso di errore nell'esecuzione del processore
-    }
+/// `void cpuid(int leaf, int subleaf, uint32* out)`: out = eax, ebx, ecx, edx.
+const _cpuidCode = [
+  0x53, //                   push rbx
+  0x89, 0xC8, //             mov eax, ecx
+  0x89, 0xD1, //             mov ecx, edx
+  0x0F, 0xA2, //             cpuid
+  0x41, 0x89, 0x00, //       mov [r8], eax
+  0x41, 0x89, 0x58, 0x04, // mov [r8+4], ebx
+  0x41, 0x89, 0x48, 0x08, // mov [r8+8], ecx
+  0x41, 0x89, 0x50, 0x0C, // mov [r8+12], edx
+  0x5B, //                   pop rbx
+  0xC3, //                   ret
+];
 
-    return classifyCpuFeatures(NativeCpuCapabilitySnapshot.baseline());
+/// `void xgetbv0(int unused, uint32* out)`: out = XCR0 basso, XCR0 alto.
+const _xgetbvCode = [
+  0x49, 0x89, 0xD0, //       mov r8, rdx (xgetbv sovrascrive rdx)
+  0x31, 0xC9, //             xor ecx, ecx
+  0x0F, 0x01, 0xD0, //       xgetbv
+  0x41, 0x89, 0x00, //       mov [r8], eax
+  0x41, 0x89, 0x50, 0x04, // mov [r8+4], edx
+  0xC3, //                   ret
+];
+
+const _pageSize = 4096;
+const _xgetbvOffset = 64;
+const _memCommitReserve = 0x3000;
+const _memRelease = 0x8000;
+const _pageReadWrite = 0x04;
+const _pageExecuteRead = 0x20;
+
+NativeCpuCapabilitySnapshot _probeWindowsX64() {
+  // Il codice macchina vale solo per Windows x64.
+  if (Abi.current() != Abi.windowsX64) {
+    return NativeCpuCapabilitySnapshot.baseline();
   }
 
-  /// Esegue la lettura e ne restituisce l'output, o `null` se il processo
-  /// fallisce. Allo scadere di [probeTimeout] termina il processo e lancia
-  /// [TimeoutException].
-  Future<String?> _runProbe(String script) async {
-    final process = await _processStarter(
-      'powershell',
-      ['-NoProfile', '-Command', script],
-    );
-    final out = StringBuffer();
-    final outDone = Completer<void>();
-    final outSub = process.stdout
-        .transform(const Utf8Decoder(allowMalformed: true))
-        .listen(out.write, onDone: outDone.complete, onError: (_) {});
-    final errSub = process.stderr.listen((_) {}, onError: (_) {});
-    try {
-      final exitCode = await Future.wait([process.exitCode, outDone.future])
-          .timeout(probeTimeout)
-          .then((r) => r.first as int);
-      return exitCode == 0 ? out.toString() : null;
-    } on TimeoutException {
-      process.kill();
-      rethrow;
-    } finally {
-      unawaited(outSub.cancel());
-      unawaited(errSub.cancel());
-    }
-  }
+  final kernel32 = DynamicLibrary.open('kernel32.dll');
+  final virtualAlloc = kernel32.lookupFunction<
+      Pointer<Uint8> Function(Pointer<Void>, IntPtr, Uint32, Uint32),
+      Pointer<Uint8> Function(Pointer<Void>, int, int, int)>('VirtualAlloc');
+  final virtualProtect = kernel32.lookupFunction<
+      Int32 Function(Pointer<Uint8>, IntPtr, Uint32, Pointer<Uint32>),
+      int Function(
+          Pointer<Uint8>, int, int, Pointer<Uint32>)>('VirtualProtect');
+  final virtualFree = kernel32.lookupFunction<
+      Int32 Function(Pointer<Uint8>, IntPtr, Uint32),
+      int Function(Pointer<Uint8>, int, int)>('VirtualFree');
 
-  NativeCpuCapabilitySnapshot _parseProbeOutput(String output) {
-    if (output.startsWith('FAIL') || !output.contains('AVX1:')) {
+  final code =
+      virtualAlloc(nullptr, _pageSize, _memCommitReserve, _pageReadWrite);
+  final data =
+      virtualAlloc(nullptr, _pageSize, _memCommitReserve, _pageReadWrite);
+  try {
+    if (code == nullptr || data == nullptr) {
       return NativeCpuCapabilitySnapshot.baseline();
     }
-    final parts = Map<String, String>.fromEntries(
-      output.split(',').map((p) {
-        final kv = p.split(':');
-        return MapEntry(kv[0], kv.length > 1 ? kv[1] : '');
-      }),
-    );
+    final bytes = code.asTypedList(_pageSize);
+    bytes.setAll(0, _cpuidCode);
+    bytes.setAll(_xgetbvOffset, _xgetbvCode);
+    final out = data.cast<Uint32>();
+    // La pagina non è mai scrivibile ed eseguibile insieme.
+    if (virtualProtect(code, _pageSize, _pageExecuteRead, out) == 0) {
+      return NativeCpuCapabilitySnapshot.baseline();
+    }
+
+    final cpuid = code
+        .cast<NativeFunction<Void Function(Int32, Int32, Pointer<Uint32>)>>()
+        .asFunction<void Function(int, int, Pointer<Uint32>)>();
+    final xgetbv = (code + _xgetbvOffset)
+        .cast<NativeFunction<Void Function(Int32, Pointer<Uint32>)>>()
+        .asFunction<void Function(int, Pointer<Uint32>)>();
+
+    cpuid(0, 0, out);
+    final maxLeaf = out[0];
+    cpuid(1, 0, out);
+    final leaf1Ecx = out[2];
+    var leaf7Ebx = 0;
+    if (maxLeaf >= 7) {
+      cpuid(7, 0, out);
+      leaf7Ebx = out[1];
+    }
+    // Senza OSXSAVE l'istruzione XGETBV farebbe terminare il processo.
+    final osxsave = leaf1Ecx & (1 << 27) != 0;
+    var xcr0Low = 0;
+    if (osxsave) {
+      xgetbv(0, out);
+      xcr0Low = out[0];
+    }
 
     return NativeCpuCapabilitySnapshot(
-      avxBit: parts['AVX1']?.toUpperCase() == 'TRUE',
-      avx2Bit: parts['AVX2']?.toUpperCase() == 'TRUE',
-      fmaBit: parts['FMA']?.toUpperCase() == 'TRUE',
-      osxsaveBit: parts['OSXSAVE']?.toUpperCase() == 'TRUE',
-      xcr0Low: int.tryParse(parts['XCR0'] ?? '0') ?? 0,
+      avxBit: leaf1Ecx & (1 << 28) != 0,
+      avx2Bit: leaf7Ebx & (1 << 5) != 0,
+      fmaBit: leaf1Ecx & (1 << 12) != 0,
+      osxsaveBit: osxsave,
+      xcr0Low: xcr0Low,
     );
+  } finally {
+    if (code != nullptr) virtualFree(code, 0, _memRelease);
+    if (data != nullptr) virtualFree(data, 0, _memRelease);
   }
 }

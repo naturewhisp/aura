@@ -223,6 +223,124 @@ void main() {
     });
   });
 
+  group('UpdateManifestVerifier: rifiuti aggiuntivi', () {
+    Future<void> expectMalformedPatch(
+      void Function(Map<String, dynamic> payload) patch,
+    ) async {
+      final envelope = await signUpdateManifest(_manifest(), seed);
+      patch(envelope['signedPayload'] as Map<String, dynamic>);
+      await expectFailure(
+        () => verifierWith(_releaseKeyId).verify(envelope),
+        UpdateCheckFailure.malformedManifest,
+      );
+    }
+
+    test('nomi riservati di Windows, con o senza estensione', () async {
+      for (final name in ['CON', 'con.exe', 'Nul.apk', 'COM1.txt', 'lpt9']) {
+        await expectMalformedPatch(
+          (p) => (p['packages'] as List).first['fileName'] = name,
+        );
+      }
+    });
+
+    test('nomi che finiscono con punto o spazio o iniziano con spazio',
+        () async {
+      for (final name in ['a.exe.', 'a.exe ', ' a.exe']) {
+        await expectMalformedPatch(
+          (p) => (p['packages'] as List).first['fileName'] = name,
+        );
+      }
+    });
+
+    test('nomi con caratteri non validi su Windows', () async {
+      for (final name in [
+        'a<b.exe',
+        'a>b.exe',
+        'a"b.exe',
+        'a|b.exe',
+        'a?b.exe',
+        'a*b.exe'
+      ]) {
+        await expectMalformedPatch(
+          (p) => (p['packages'] as List).first['fileName'] = name,
+        );
+      }
+    });
+
+    test('version con spazi ai margini', () async {
+      for (final v in [' 0.7.1', '0.7.1 ']) {
+        await expectMalformedPatch((p) => p['version'] = v);
+      }
+    });
+
+    test('schemaVersion diversa da 1.0', () async {
+      await expectMalformedPatch((p) => p['schemaVersion'] = '2.0');
+    });
+
+    test('versione firmata correttamente ma non SemVer valida', () async {
+      final envelope = await signUpdateManifest(
+        _manifest(version: 'v0.7.1'),
+        seed,
+      );
+      await expectFailure(
+        () => verifierWith(_releaseKeyId).verify(envelope),
+        UpdateCheckFailure.malformedManifest,
+      );
+    });
+
+    test("signatureAlgorithm diverso da ed25519-v1", () async {
+      final envelope = await signUpdateManifest(
+        UpdateManifest(
+          signatureAlgorithm: 'rsa-v1',
+          keyId: _releaseKeyId,
+          version: '0.7.1',
+          releaseKind: UpdateReleaseKind.official,
+          sourceCommit: 'unknown',
+          issuedAt: '2026-12-21T10:00:00Z',
+          packages: const [],
+        ),
+        seed,
+      );
+      await expectFailure(
+        () => verifierWith(_releaseKeyId).verify(envelope),
+        UpdateCheckFailure.badSignature,
+      );
+    });
+
+    test("chiave fidata con algoritmo diverso", () async {
+      final envelope = await signUpdateManifest(_manifest(), seed);
+      final verifier = UpdateManifestVerifier(
+        trustStore: InMemoryCatalogTrustStore.fromKeys([
+          CatalogPublicKey(
+            keyId: _releaseKeyId,
+            algorithm: 'altro-algoritmo',
+            rawKeyBytes: publicKey,
+          ),
+        ]),
+      );
+      await expectFailure(
+        () => verifier.verify(envelope),
+        UpdateCheckFailure.badSignature,
+      );
+    });
+
+    test('candidate firmato con chiave fidata né di rilascio né di sviluppo',
+        () async {
+      final envelope = await signUpdateManifest(
+        _manifest(
+          keyId: 'chiave-terza',
+          version: '0.7.1-rc.1',
+          kind: UpdateReleaseKind.candidate,
+        ),
+        seed,
+      );
+      await expectFailure(
+        () => verifierWith('chiave-terza').verify(envelope),
+        UpdateCheckFailure.keyNotAllowedForKind,
+      );
+    });
+  });
+
   group('ReleaseVersionComparer.compareVersionStrings', () {
     test('ordine SemVer con pre-release', () {
       expect(

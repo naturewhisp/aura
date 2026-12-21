@@ -59,6 +59,8 @@ enum UpdatePackagePlatform {
   }
 }
 
+final RegExp _reservedNames = RegExp(r'^(CON|PRN|AUX|NUL|COM[1-9]|LPT[1-9])$');
+
 final RegExp _sha256Pattern = RegExp(r'^[0-9a-f]{64}$');
 
 /// Un file scaricabile della versione, con impronta e dimensione attese.
@@ -87,6 +89,12 @@ final class UpdatePackage {
     if (name == '.' || name.contains('..')) return false;
     if (name.contains('/') || name.contains('\\')) return false;
     if (name.contains(':')) return false;
+    if (name.endsWith('.') || name.endsWith(' ')) return false;
+    for (final ch in const ['<', '>', '"', '|', '?', '*']) {
+      if (name.contains(ch)) return false;
+    }
+    final stem = name.split('.').first.trim().toUpperCase();
+    if (_reservedNames.hasMatch(stem)) return false;
     for (final unit in name.codeUnits) {
       if (unit < 0x20 || unit == 0x7f) return false;
     }
@@ -165,6 +173,7 @@ final class UpdateManifest {
         keyId is! String ||
         keyId.isEmpty ||
         version is! String ||
+        version.trim() != version ||
         kind == null ||
         sourceCommit is! String ||
         sourceCommit.isEmpty ||

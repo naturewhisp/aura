@@ -30,6 +30,20 @@ final class ReleaseVersionComparer {
     return _ParsedSemVer.tryParse(versionStr) != null;
   }
 
+  /// Confronta due stringhe di versione SemVer 2.0.0 (`> 0` se [a] è più recente).
+  /// Lancia [ProvisioningException] se una delle due non è valida.
+  static int compareVersionStrings(String a, String b) {
+    final parsedA = _ParsedSemVer.tryParse(a);
+    final parsedB = _ParsedSemVer.tryParse(b);
+    if (parsedA == null || parsedB == null) {
+      throw ProvisioningException(
+        reason: ProvisioningFailureReason.invalidCatalog,
+        message: 'Versione SemVer non valida nel confronto tra versioni.',
+      );
+    }
+    return parsedA.compareTo(parsedB);
+  }
+
   /// Confronta la release corrente con una release candidata dal catalogo.
   /// Restituisce:
   /// - `> 0` se [candidate] è un aggiornamento idoneo rispetto a [current].

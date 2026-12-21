@@ -187,3 +187,5 @@ export 'src/provisioning/domain/download_progress.dart';
 export 'src/provisioning/domain/download_result.dart';
 export 'src/provisioning/domain/download_cancellation_token.dart';
 export 'src/provisioning/infrastructure/artifact_download_engine.dart';
+export 'src/updates/update_manifest.dart';
+export 'src/updates/update_manifest_verifier.dart';

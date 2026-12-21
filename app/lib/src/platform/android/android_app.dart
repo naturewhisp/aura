@@ -48,6 +48,8 @@ Future<AuraApp> createAndroidApp({AndroidInferenceBridge? bridge}) async {
     onResume: () => setForeground(true),
     onHide: () => setForeground(false),
   );
+  final updateVerifier =
+      UpdateManifestVerifier(trustStore: BundledCatalogTrustStore());
   final notifier = GameControllerNotifier(
     initialState: GameState.initial(
       sessionId: 'app-session-${DateTime.now().millisecondsSinceEpoch}',
@@ -62,6 +64,11 @@ Future<AuraApp> createAndroidApp({AndroidInferenceBridge? bridge}) async {
     },
     cancelInference: engine.cancelGeneration,
     inferenceTimeouts: _noAgentTimeouts,
+    updateChecker: UpdateChecker(
+      transport: IoUpdateHttpTransport(),
+      verifier: updateVerifier,
+    ),
+    updateVerifier: updateVerifier,
   );
   Future<bool> engineReady() async => switch (choice.mode) {
         AndroidEngineMode.standard => (await models.status()).present,

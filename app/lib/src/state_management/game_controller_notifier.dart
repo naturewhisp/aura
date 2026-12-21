@@ -17,6 +17,7 @@ import 'package:aura_app/src/settings/settings_repository.dart';
 import 'flutter_asset_config_source.dart';
 import 'ui_failure_message.dart';
 import 'package:aura_app/src/tutorial/tutorial_session_controller.dart';
+import 'package:aura_app/src/updates/update_schedule.dart';
 
 /// Fasi dell'avanzamento dell'inferenza rappresentate nel carosello di caricamento dell'interfaccia utente.
 enum InferenceStep {
@@ -383,6 +384,38 @@ class GameControllerNotifier extends ChangeNotifier {
   /// Callback di dismissione risorse del composition root.
   Future<void> Function()? onDispose;
 
+  /// Cerca la versione nuova; se `null` non si controlla mai.
+  final UpdateChecker? _updateChecker;
+
+  /// Riverifica l'aggiornamento conservato all'avvio, senza rete.
+  final UpdateManifestVerifier? _updateVerifier;
+
+  /// Versione installata, confrontata con quelle pubblicate.
+  final String _installedVersion;
+
+  /// Versione installata (`unknown` sulle build di sviluppo).
+  String get installedVersion => _installedVersion;
+
+  /// Se il controllo degli aggiornamenti è acceso.
+  bool updateCheckEnabled = true;
+
+  /// Se l'avviso sul controllo degli aggiornamenti è già stato mostrato.
+  bool updateNoticeSeen = false;
+
+  /// Data (ISO-8601 UTC) dell'ultimo controllo riuscito.
+  String? _updateLastCheckAt;
+
+  /// Versione nuova trovata. Si conserva su disco (busta firmata e pagina) e
+  /// all'avvio si riverifica prima di mostrarla.
+  UpdateAvailable? availableUpdate;
+
+  /// Busta firmata (JSON grezzo) e pagina dell'aggiornamento conservato.
+  String? _updateFoundEnvelope;
+  String? _updateFoundPageUrl;
+
+  bool _updateCheckInFlight = false;
+  bool _updateCheckStarted = false;
+
   /// Interrompe le risposte ancora in corso quando la partita che le aspettava non c'è più.
   final void Function()? cancelInference;
 
@@ -405,7 +438,13 @@ class GameControllerNotifier extends ChangeNotifier {
     this.inferenceTimeouts = InferenceTimeouts.defaults,
     this.onDispose,
     this.cancelInference,
-  })  : actorModelId = actorModelId ?? "gemma-4-12b-it-qat-q4-0",
+    UpdateChecker? updateChecker,
+    UpdateManifestVerifier? updateVerifier,
+    String installedVersion = SessionProvenanceFactory.defaultAppVersion,
+  })  : _updateChecker = updateChecker,
+        _updateVerifier = updateVerifier,
+        _installedVersion = installedVersion,
+        actorModelId = actorModelId ?? "gemma-4-12b-it-qat-q4-0",
         evaluatorModelId = evaluatorModelId ?? "mistralai/ministral-3-3b",
         _storagePath = customStoragePath ??
             ((Platform.environment.containsKey('FLUTTER_TEST') ||
@@ -635,6 +674,11 @@ class GameControllerNotifier extends ChangeNotifier {
       defaultDifficulty: defaultDifficulty,
       userCustomizedModels: _userCustomizedModels,
       userDisplayName: userDisplayName,
+      updateCheckEnabled: updateCheckEnabled,
+      updateLastCheckAt: _updateLastCheckAt,
+      updateNoticeSeen: updateNoticeSeen,
+      updateFoundEnvelope: _updateFoundEnvelope,
+      updateFoundPageUrl: _updateFoundPageUrl,
     );
   }
 
@@ -656,6 +700,11 @@ class GameControllerNotifier extends ChangeNotifier {
     defaultDifficulty = settings.defaultDifficulty;
     difficultyLevel = settings.defaultDifficulty;
     userDisplayName = settings.userDisplayName;
+    updateCheckEnabled = settings.updateCheckEnabled;
+    _updateLastCheckAt = settings.updateLastCheckAt;
+    updateNoticeSeen = settings.updateNoticeSeen;
+    _updateFoundEnvelope = settings.updateFoundEnvelope;
+    _updateFoundPageUrl = settings.updateFoundPageUrl;
   }
 
   // ---------------------------------------------------------------------------
@@ -675,6 +724,7 @@ class GameControllerNotifier extends ChangeNotifier {
       }
 
       _applySettings(settings);
+      unawaited(_restoreFoundUpdate());
 
       await AudioManager().setAudioEnabled(audioEnabled);
       debugPrint(
@@ -1010,6 +1060,11 @@ class GameControllerNotifier extends ChangeNotifier {
 
       // Carica prima le impostazioni utente salvate
       await loadSettings();
+      // Il motore è già avviato: il controllo parte senza ritardare nulla.
+      if (!_updateCheckStarted) {
+        _updateCheckStarted = true;
+        unawaited(checkForUpdatesIfDue());
+      }
 
       final loadedModels = await bridge.discoverModels();
       if (loadedModels.isEmpty) {
@@ -1055,6 +1110,117 @@ class GameControllerNotifier extends ChangeNotifier {
     conciseReasoning = value;
     unawaited(saveSettings());
     notifyListeners();
+  }
+
+  /// Accende o spegne il controllo degli aggiornamenti.
+  ///
+  /// Spegnendolo si scarta anche l'aggiornamento già trovato.
+  Future<void> toggleUpdateCheck(bool value) async {
+    updateCheckEnabled = value;
+    if (!value) {
+      availableUpdate = null;
+      _updateFoundEnvelope = null;
+      _updateFoundPageUrl = null;
+    }
+    notifyListeners();
+    await saveSettings();
+  }
+
+  /// Segna come mostrato l'avviso sul controllo degli aggiornamenti.
+  void markUpdateNoticeSeen() {
+    if (updateNoticeSeen) return;
+    updateNoticeSeen = true;
+    unawaited(saveSettings());
+    notifyListeners();
+  }
+
+  /// Rimette in vista l'aggiornamento trovato in una sessione precedente.
+  ///
+  /// Nessuna rete: riverifica la firma della busta conservata, che la pagina
+  /// sia quella del repository ufficiale e che la versione sia ancora più
+  /// nuova e ammessa dal canale. Altrimenti scarta quanto conservato.
+  Future<void> _restoreFoundUpdate() async {
+    final raw = _updateFoundEnvelope;
+    final page = _updateFoundPageUrl;
+    if (raw == null && page == null) return;
+    UpdateAvailable? restored;
+    final verifier = _updateVerifier;
+    if (raw != null &&
+        page != null &&
+        verifier != null &&
+        updateCheckEnabled &&
+        _installedVersion != 'unknown' &&
+        isOfficialReleasePageUrl(page)) {
+      try {
+        final decoded = jsonDecode(raw);
+        final manifest = await verifier.verify(decoded);
+        if (isUpdateAllowed(
+          installedVersion: _installedVersion,
+          version: manifest.version,
+        )) {
+          restored = UpdateAvailable(
+            manifest,
+            page,
+            Map<String, dynamic>.from(decoded as Map),
+          );
+        }
+      } catch (_) {
+        restored = null;
+      }
+    }
+    if (_disposed) return;
+    // Un controllo di rete concluso nel frattempo ha la precedenza.
+    if (availableUpdate != null || _updateFoundEnvelope != raw) return;
+    if (restored != null && updateCheckEnabled) {
+      availableUpdate = restored;
+    } else {
+      _updateFoundEnvelope = null;
+      _updateFoundPageUrl = null;
+      await saveSettings();
+    }
+    notifyListeners();
+  }
+
+  /// Controlla se esiste una versione nuova, al massimo una volta ogni 24 ore.
+  ///
+  /// Non fa nulla se il controllo è spento, se la versione è di sviluppo o se
+  /// un controllo è già in corso. La data si aggiorna solo se il controllo
+  /// riesce; l'aggiornamento trovato si conserva su disco insieme alla data.
+  Future<void> checkForUpdatesIfDue({DateTime? now}) async {
+    final checker = _updateChecker;
+    if (checker == null || !updateCheckEnabled || _updateCheckInFlight) return;
+    if (_installedVersion == 'unknown') return;
+    final moment = now ?? DateTime.now();
+    if (!isUpdateCheckDue(lastCheckAt: _updateLastCheckAt, now: moment)) {
+      return;
+    }
+    _updateCheckInFlight = true;
+    try {
+      final result = await checker.check(installedVersion: _installedVersion);
+      debugPrint('[UPDATES] Controllo concluso: ${switch (result) {
+        UpdateAvailable() => 'disponibile',
+        UpToDate() => 'aggiornato',
+        UpdateCheckFailed(:final reason) => 'fallito (${reason.name})',
+      }}');
+      if (_disposed || !updateCheckEnabled) return;
+      switch (result) {
+        case UpdateAvailable():
+          availableUpdate = result;
+          _updateFoundEnvelope = jsonEncode(result.envelope);
+          _updateFoundPageUrl = result.pageUrl;
+        case UpToDate():
+          availableUpdate = null;
+          _updateFoundEnvelope = null;
+          _updateFoundPageUrl = null;
+        case UpdateCheckFailed():
+          return;
+      }
+      _updateLastCheckAt = moment.toUtc().toIso8601String();
+      await saveSettings();
+      notifyListeners();
+    } finally {
+      _updateCheckInFlight = false;
+    }
   }
 
   /// Attiva/disattiva lo shader CRT per gli effetti di sfarfallio e distorsione.

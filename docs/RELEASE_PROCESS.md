@@ -131,6 +131,7 @@ release-manifest.json                  Metadata ufficiali di release e tracciabi
 runtime-manifest.json                  Manifest di runtime multi-variante
 audio-manifest.json                    Manifest degli asset audio di release
 model-manifest.json                    Catalogo dei modelli firmato (Ed25519 envelope)
+update-manifest.json                   Elenco firmato dei pacchetti installabili (aggiornamenti)
 SBOM.spdx.json                         Software Bill of Materials (SPDX 2.3 JSON)
 THIRD_PARTY_NOTICES.txt                Avvisi di terze parti e licenze incluse
 ```
@@ -143,6 +144,18 @@ Nel file `release-manifest.json` vengono registrati:
   "sourceBranch": "<github.ref_name>"
 }
 ```
+
+### 6.1 `update-manifest.json`
+
+Elenco firmato che l'app legge per sapere se esiste una versione nuova (vedi [specifica degli aggiornamenti](superpowers/specs/2026-12-21-aggiornamenti-design.md)).
+Contiene versione, tipo (`official` o `candidate`), commit sorgente, data e, per ogni pacchetto installabile (installer Windows, APK),
+nome, dimensione e SHA-256. Lo firma `tool/updates/sign_update_manifest.dart` con la stessa chiave Ed25519 e la stessa canonicalizzazione
+JCS del catalogo dei modelli, con `keyId` e algoritmo dentro la parte firmata.
+
+- **Chiave per tipo:** un elenco `official` è valido solo se firmato con `aura-catalog-release-2026-01`; un `candidate` anche con `aura-catalog-development-2026-01`.
+- **Cosa verifica `tool/verify_release_assets.ps1`:** firma e trust store (stesso dell'app), versione e tipo uguali a quelli richiesti,
+  nome, dimensione e SHA-256 dei pacchetti uguali ai file presenti, e la presenza dell'installer e dell'APK quando sono richiesti.
+  Se manca o non torna, il rilascio si ferma.
 
 ---
 
@@ -187,6 +200,12 @@ Una volta superato il collaudo manuale:
 
 > [!IMPORTANT]
 > **Nessun Rebuild**: Gli asset pubblicati sono esattamente quelli caricati durante la fase di Draft. Nessuna nuova build o rigenerazione viene eseguita.
+
+### 8.1 Release candidate come pre-release
+
+Una candidate (`-rc.N`) che ha superato il collaudo in bozza si pubblica come **pre-release**: al punto 4 si spunta anche **Set as a pre-release**
+(da riga di comando `gh release edit <tag> --draft=false --prerelease`), sempre con il sì esplicito dell'utente. Così non diventa mai
+«l'ultima release» di GitHub e il link fisso `releases/latest` continua a indicare l'ultima versione ufficiale. Chi ha una RC vede la RC successiva e la versione ufficiale corrispondente o più recente; chi ha una versione ufficiale non vede mai una RC.
 
 ---
 

@@ -240,5 +240,108 @@ void main() {
         expect(a, isNot(equals(b)));
       });
     });
+
+    group('aggiornamenti', () {
+      test('valori predefiniti', () {
+        final s = AppSettings.defaults();
+        expect(s.updateCheckEnabled, isTrue);
+        expect(s.updateLastCheckAt, isNull);
+        expect(s.updateNoticeSeen, isFalse);
+      });
+
+      test('andata e ritorno JSON', () {
+        final s = AppSettings.defaults().copyWith(
+          updateCheckEnabled: false,
+          updateLastCheckAt: '2026-12-21T10:00:00Z',
+          updateNoticeSeen: true,
+        );
+        final json = s.toJson();
+        expect(json['update_check_enabled'], isFalse);
+        expect(json['update_last_check_at'], '2026-12-21T10:00:00Z');
+        expect(json['update_notice_seen'], isTrue);
+        expect(AppSettings.fromJson(json), equals(s));
+      });
+
+      test('file vecchio senza le chiavi usa i predefiniti', () {
+        final s = AppSettings.fromJson(<String, dynamic>{
+          'audio_enabled': false,
+        });
+        expect(s.updateCheckEnabled, isTrue);
+        expect(s.updateLastCheckAt, isNull);
+        expect(s.updateNoticeSeen, isFalse);
+      });
+
+      test('tipo sbagliato lancia FormatException', () {
+        expect(
+          () => AppSettings.fromJson({'update_check_enabled': 'si'}),
+          throwsFormatException,
+        );
+        expect(
+          () => AppSettings.fromJson({'update_last_check_at': 5}),
+          throwsFormatException,
+        );
+        expect(
+          () => AppSettings.fromJson({'update_notice_seen': 1}),
+          throwsFormatException,
+        );
+      });
+
+      test('copyWith(updateLastCheckAt: null) azzera, omesso conserva', () {
+        final s = AppSettings.defaults()
+            .copyWith(updateLastCheckAt: '2026-12-21T10:00:00Z');
+        expect(s.copyWith(updateNoticeSeen: true).updateLastCheckAt,
+            '2026-12-21T10:00:00Z');
+        expect(s.copyWith(updateLastCheckAt: null).updateLastCheckAt, isNull);
+      });
+
+      test('una data vuota letta dal file vale null', () {
+        final s = AppSettings.fromJson({'update_last_check_at': ''});
+        expect(s.updateLastCheckAt, isNull);
+      });
+
+      test('aggiornamento trovato: JSON, copyWith e valori vuoti', () {
+        expect(
+            AppSettings.defaults()
+                .toJson()
+                .containsKey('update_found_envelope'),
+            isFalse);
+        expect(
+            AppSettings.defaults()
+                .toJson()
+                .containsKey('update_found_page_url'),
+            isFalse);
+        final s = AppSettings.defaults().copyWith(
+          updateFoundEnvelope: '{"a":1}',
+          updateFoundPageUrl: 'https://github.com/naturewhisp/aura/releases/x',
+        );
+        final json = s.toJson();
+        expect(json['update_found_envelope'], '{"a":1}');
+        expect(json['update_found_page_url'],
+            'https://github.com/naturewhisp/aura/releases/x');
+        expect(AppSettings.fromJson(json), equals(s));
+        expect(
+            s.copyWith(updateNoticeSeen: true).updateFoundEnvelope, '{"a":1}');
+        final cleared =
+            s.copyWith(updateFoundEnvelope: null, updateFoundPageUrl: null);
+        expect(cleared.updateFoundEnvelope, isNull);
+        expect(cleared.updateFoundPageUrl, isNull);
+        expect(
+            AppSettings.fromJson({'update_found_envelope': ''})
+                .updateFoundEnvelope,
+            isNull);
+        expect(() => AppSettings.fromJson({'update_found_page_url': 5}),
+            throwsFormatException);
+        expect(() => s.copyWith(updateFoundEnvelope: 5), throwsArgumentError);
+      });
+
+      test('uguaglianza considera i campi degli aggiornamenti', () {
+        final a = AppSettings.defaults();
+        expect(a, isNot(equals(a.copyWith(updateFoundEnvelope: 'x'))));
+        expect(a, isNot(equals(a.copyWith(updateFoundPageUrl: 'x'))));
+        expect(a, isNot(equals(a.copyWith(updateCheckEnabled: false))));
+        expect(a, isNot(equals(a.copyWith(updateNoticeSeen: true))));
+        expect(a, isNot(equals(a.copyWith(updateLastCheckAt: 'x'))));
+      });
+    });
   });
 }

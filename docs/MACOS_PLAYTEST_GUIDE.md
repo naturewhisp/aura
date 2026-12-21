@@ -107,6 +107,8 @@ Se disponi già di `llama.cpp` (ad esempio installato via Homebrew con `brew ins
 
 ---
 
+> **Aggiornamenti:** su macOS A.U.R.A. si limita ad avvisare. Con «Controlla aggiornamenti» acceso nelle impostazioni, una volta al giorno cerca una versione nuova e mostra una riga nel menu; l'[ultima versione ufficiale](https://github.com/naturewhisp/aura/releases/latest) è sempre raggiungibile dalle impostazioni. L'installazione resta manuale.
+
 ### Passo 5: Condivisione del Replay Log per il Dataset LoRA
 
 Uno degli scopi primari del tuo test su Mac è la raccolta di log ad alta precisione scientifica. A.U.R.A. registra automaticamente ogni mossa e include i dettagli tecnici della tua macchina (senza raccogliere dati personali o IP).

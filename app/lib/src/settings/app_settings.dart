@@ -36,6 +36,23 @@ final class AppSettings {
   /// Il nome visualizzato personalizzato dell'utente (opzionale, null per default "Tu").
   final String? userDisplayName;
 
+  /// Se il controllo degli aggiornamenti è acceso.
+  final bool updateCheckEnabled;
+
+  /// Data (ISO-8601 UTC) dell'ultimo controllo riuscito; `null` se mai fatto.
+  /// Memorizzata così com'è: la validazione spetta a chi la usa.
+  final String? updateLastCheckAt;
+
+  /// Se l'avviso sul controllo degli aggiornamenti è già stato mostrato.
+  final bool updateNoticeSeen;
+
+  /// Busta firmata (JSON grezzo) dell'aggiornamento trovato, così come
+  /// ricevuta; si riverifica a ogni avvio prima di mostrarla.
+  final String? updateFoundEnvelope;
+
+  /// Pagina della release a cui rimanda l'aggiornamento trovato.
+  final String? updateFoundPageUrl;
+
   /// Crea un'istanza di [AppSettings] con tutti i campi obbligatori.
   const AppSettings({
     required this.evaluatorModelId,
@@ -47,6 +64,11 @@ final class AppSettings {
     required this.defaultDifficulty,
     required this.userCustomizedModels,
     this.userDisplayName,
+    this.updateCheckEnabled = true,
+    this.updateLastCheckAt,
+    this.updateNoticeSeen = false,
+    this.updateFoundEnvelope,
+    this.updateFoundPageUrl,
   });
 
   /// Restituisce le impostazioni predefinite di fabbrica.
@@ -110,6 +132,12 @@ final class AppSettings {
         AppSettings.defaults().userCustomizedModels,
       ),
       userDisplayName: _readOptionalString(json, 'user_display_name'),
+      updateCheckEnabled: _readBool(json, 'update_check_enabled', true),
+      updateLastCheckAt: _readOptionalRawString(json, 'update_last_check_at'),
+      updateNoticeSeen: _readBool(json, 'update_notice_seen', false),
+      updateFoundEnvelope:
+          _readOptionalRawString(json, 'update_found_envelope'),
+      updateFoundPageUrl: _readOptionalRawString(json, 'update_found_page_url'),
     );
   }
 
@@ -130,6 +158,13 @@ final class AppSettings {
       'default_difficulty': defaultDifficulty,
       'user_customized_models': userCustomizedModels,
       if (normName != null) 'user_display_name': normName,
+      'update_check_enabled': updateCheckEnabled,
+      if (updateLastCheckAt != null) 'update_last_check_at': updateLastCheckAt,
+      'update_notice_seen': updateNoticeSeen,
+      if (updateFoundEnvelope != null)
+        'update_found_envelope': updateFoundEnvelope,
+      if (updateFoundPageUrl != null)
+        'update_found_page_url': updateFoundPageUrl,
     };
   }
 
@@ -147,6 +182,11 @@ final class AppSettings {
     String? defaultDifficulty,
     bool? userCustomizedModels,
     Object? userDisplayName = _unset,
+    bool? updateCheckEnabled,
+    Object? updateLastCheckAt = _unset,
+    bool? updateNoticeSeen,
+    Object? updateFoundEnvelope = _unset,
+    Object? updateFoundPageUrl = _unset,
   }) {
     final String? nextUserDisplayName;
     if (identical(userDisplayName, _unset)) {
@@ -159,6 +199,24 @@ final class AppSettings {
       throw ArgumentError('userDisplayName deve essere String? o null.');
     }
 
+    final String? nextUpdateLastCheckAt;
+    if (identical(updateLastCheckAt, _unset)) {
+      nextUpdateLastCheckAt = this.updateLastCheckAt;
+    } else if (updateLastCheckAt == null) {
+      nextUpdateLastCheckAt = null;
+    } else if (updateLastCheckAt is String) {
+      nextUpdateLastCheckAt = updateLastCheckAt;
+    } else {
+      throw ArgumentError('updateLastCheckAt deve essere String? o null.');
+    }
+
+    String? optionalString(Object? value, Object? current, String name) {
+      if (identical(value, _unset)) return current as String?;
+      if (value == null) return null;
+      if (value is String) return value;
+      throw ArgumentError('$name deve essere String? o null.');
+    }
+
     return AppSettings(
       evaluatorModelId: evaluatorModelId ?? this.evaluatorModelId,
       actorModelId: actorModelId ?? this.actorModelId,
@@ -169,6 +227,13 @@ final class AppSettings {
       defaultDifficulty: defaultDifficulty ?? this.defaultDifficulty,
       userCustomizedModels: userCustomizedModels ?? this.userCustomizedModels,
       userDisplayName: nextUserDisplayName,
+      updateCheckEnabled: updateCheckEnabled ?? this.updateCheckEnabled,
+      updateLastCheckAt: nextUpdateLastCheckAt,
+      updateNoticeSeen: updateNoticeSeen ?? this.updateNoticeSeen,
+      updateFoundEnvelope: optionalString(
+          updateFoundEnvelope, this.updateFoundEnvelope, 'updateFoundEnvelope'),
+      updateFoundPageUrl: optionalString(
+          updateFoundPageUrl, this.updateFoundPageUrl, 'updateFoundPageUrl'),
     );
   }
 
@@ -189,7 +254,12 @@ final class AppSettings {
         other.audioEnabled == audioEnabled &&
         other.defaultDifficulty == defaultDifficulty &&
         other.userCustomizedModels == userCustomizedModels &&
-        other.userDisplayName == userDisplayName;
+        other.userDisplayName == userDisplayName &&
+        other.updateCheckEnabled == updateCheckEnabled &&
+        other.updateLastCheckAt == updateLastCheckAt &&
+        other.updateNoticeSeen == updateNoticeSeen &&
+        other.updateFoundEnvelope == updateFoundEnvelope &&
+        other.updateFoundPageUrl == updateFoundPageUrl;
   }
 
   @override
@@ -203,6 +273,11 @@ final class AppSettings {
         defaultDifficulty,
         userCustomizedModels,
         userDisplayName,
+        updateCheckEnabled,
+        updateLastCheckAt,
+        updateNoticeSeen,
+        updateFoundEnvelope,
+        updateFoundPageUrl,
       );
 
   @override
@@ -216,6 +291,19 @@ final class AppSettings {
     final raw = json[key];
     if (raw == null) return null;
     if (raw is String) return UserProfile.normalize(raw);
+    throw FormatException(
+      "Il campo '$key' deve essere una stringa, trovato: ${raw.runtimeType}",
+    );
+  }
+
+  /// Legge una stringa opzionale senza normalizzarla; la stringa vuota vale null.
+  static String? _readOptionalRawString(
+    Map<String, dynamic> json,
+    String key,
+  ) {
+    final raw = json[key];
+    if (raw == null) return null;
+    if (raw is String) return raw.isEmpty ? null : raw;
     throw FormatException(
       "Il campo '$key' deve essere una stringa, trovato: ${raw.runtimeType}",
     );

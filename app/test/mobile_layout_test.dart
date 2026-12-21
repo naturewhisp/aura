@@ -228,6 +228,45 @@ void main() {
         await close(tester);
       });
 
+      testWidgets('righe degli aggiornamenti e sezione nelle impostazioni',
+          (tester) async {
+        notifier = GameControllerNotifier(
+          bridge: MockInferenceBridge(),
+          initialState: initial(),
+          customStoragePath: dir.path,
+          installedVersion: '0.6.0',
+        );
+        notifier.availableUpdate = UpdateAvailable(
+          UpdateManifest(
+            keyId: 'aura-catalog-release-2026-01',
+            version: '0.7.1',
+            releaseKind: UpdateReleaseKind.official,
+            sourceCommit: 'unknown',
+            issuedAt: '2026-12-21T10:00:00Z',
+            packages: [
+              UpdatePackage(
+                platform: UpdatePackagePlatform.android,
+                fileName: 'AURA-0.7.1.apk',
+                sizeBytes: 1000,
+                sha256: 'ab' * 32,
+              ),
+            ],
+          ),
+          'https://github.com/naturewhisp/aura/releases/tag/v0.7.1',
+          const <String, dynamic>{},
+        );
+        await show(tester, menu(), size: size, scale: scale);
+        expect(find.text('NUOVA VERSIONE DISPONIBILE: v0.7.1'), findsOneWidget);
+        expect(find.textContaining('controlla una volta al giorno'),
+            findsOneWidget);
+        await open(tester, 'CONFIGURA CANALE');
+        await tester.scrollUntilVisible(
+            find.text('ULTIMA VERSIONE UFFICIALE'), 150,
+            scrollable: find.byType(Scrollable).first);
+        expect(find.text('CONTROLLA AGGIORNAMENTI'), findsOneWidget);
+        await close(tester);
+      });
+
       testWidgets('elenco dei replay e dettaglio', (tester) async {
         Directory('${dir.path}/replays').createSync();
         File('${dir.path}/replays/replay_app-session-1765790000000-lungo.json')

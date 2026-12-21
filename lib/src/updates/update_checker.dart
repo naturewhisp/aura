@@ -79,6 +79,8 @@ final class UpdateChecker {
       if (manifest.version != target.version) {
         throw const UpdateCheckException(UpdateCheckFailure.malformedManifest);
       }
+      // Difesa in profondità: oggi il verificatore lega già tipo e versione,
+      // ma la regola vale anche se quel legame cambiasse.
       if (manifest.releaseKind == UpdateReleaseKind.candidate &&
           !hasPreReleasePart(installedVersion)) {
         throw const UpdateCheckException(UpdateCheckFailure.malformedManifest);

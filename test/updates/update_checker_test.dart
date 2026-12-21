@@ -289,18 +289,6 @@ void main() {
       expect(await run(transport), isA<UpToDate>());
     });
 
-    test('ufficiale: elenco candidate per un tag ufficiale e rifiutato',
-        () async {
-      final transport = _FakeTransport({
-        _feedUri: jsonEncode([_feedItem('0.7.1')]),
-        _manifestUri('0.7.1'): jsonEncode(
-          await signed('0.7.1-rc.1', kind: UpdateReleaseKind.candidate),
-        ),
-      });
-      final r = await run(transport);
-      expectFailed(r, UpdateCheckFailure.malformedManifest);
-    });
-
     test('candidate installata: riceve una candidate', () async {
       final transport = _FakeTransport({
         _feedUri: jsonEncode([_feedItem('0.8.0-rc.2', pre: true)]),

@@ -468,6 +468,7 @@ class GameControllerNotifier extends ChangeNotifier {
   List<DebriefFinding> debriefFindings() => SessionDebrief.analyze(
         entries: logger.entries,
         config: DifficultyConfig.getPreset(difficultyLevel),
+        isBreachWindowOpen: controller.isBreachWindowOpen,
       );
 
   // ---------------------------------------------------------------------------

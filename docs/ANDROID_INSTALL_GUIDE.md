@@ -23,6 +23,8 @@ Installa il nuovo APK sopra quello vecchio: partite e modelli restano. Disinstal
 
 Chi ha una build di sviluppo deve disinstallarla prima: ha una firma diversa e Android rifiuta l'aggiornamento.
 
+Se nelle impostazioni è acceso «Controlla aggiornamenti», una volta al giorno A.U.R.A. chiede a GitHub se c'è una versione nuova e, in caso, mostra una riga nel menu con il link alla pagina. L'[ultima versione ufficiale](https://github.com/naturewhisp/aura/releases/latest) è sempre raggiungibile dalle impostazioni.
+
 ## Avvisi di Android
 
 A.U.R.A. non è sul Play Store, quindi Android può mostrare un avviso. Google sta introducendo la registrazione obbligatoria degli

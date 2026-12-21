@@ -4,6 +4,7 @@ import 'dart:io';
 import 'dart:ui' show AppExitType;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:url_launcher/url_launcher.dart';
 import 'package:aura_core/aura_offline.dart';
 import '../state_management/game_controller_notifier.dart';
 import 'operational_manual_screen.dart';
@@ -542,6 +543,8 @@ class _BootMenuScreenState extends State<BootMenuScreen>
         });
         break;
       case 4:
+        // Visitare le impostazioni basta a far sparire l'avviso sul controllo.
+        widget.notifier.markUpdateNoticeSeen();
         _settingsDisplayNameController.text =
             widget.notifier.userDisplayName ?? '';
         setState(() {
@@ -1054,6 +1057,96 @@ class _BootMenuScreenState extends State<BootMenuScreen>
     );
   }
 
+  /// Pagina fissa dell'ultima versione ufficiale.
+  static const String _latestReleaseUrl =
+      'https://github.com/naturewhisp/aura/releases/latest';
+
+  /// Apre [url] nel browser; ogni errore è ignorato, senza testo nei log.
+  Future<void> _openExternalUrl(String url) async {
+    try {
+      await launchUrl(Uri.parse(url), mode: LaunchMode.externalApplication);
+    } catch (_) {
+      // Nessun browser disponibile: la riga resta, non c'è nulla da segnalare.
+    }
+  }
+
+  /// Righe sotto il menu: versione nuova e avviso del primo avvio.
+  /// Non sono voci selezionabili: si toccano o si cliccano.
+  Widget _buildUpdateLines() {
+    final update = widget.notifier.availableUpdate;
+    final showNotice = !widget.notifier.updateNoticeSeen &&
+        widget.notifier.installedVersion != 'unknown';
+    if (update == null && !showNotice) return const SizedBox.shrink();
+    final minHeight = isMobileLayout ? kMobileTapSize : 0.0;
+    return Padding(
+      padding: const EdgeInsets.only(top: 6.0),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          if (update != null)
+            InkWell(
+              key: const Key('update_available_line'),
+              onTap: () {
+                AudioManager().playClick();
+                unawaited(_openExternalUrl(update.pageUrl));
+              },
+              child: ConstrainedBox(
+                constraints: BoxConstraints(minHeight: minHeight),
+                child: Align(
+                  alignment: Alignment.centerLeft,
+                  child: Wrap(
+                    spacing: 12.0,
+                    children: [
+                      Text(
+                        'NUOVA VERSIONE DISPONIBILE: v${update.manifest.version}',
+                        style: const TextStyle(
+                          fontFamily: 'monospace',
+                          color: Color(0xFFFFB000),
+                          fontSize: 12.0,
+                          fontWeight: FontWeight.bold,
+                        ),
+                      ),
+                      const Text(
+                        '[APRI PAGINA]',
+                        style: TextStyle(
+                          fontFamily: 'monospace',
+                          color: Color(0xFF00FF66),
+                          fontSize: 12.0,
+                          fontWeight: FontWeight.bold,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          if (showNotice)
+            InkWell(
+              key: const Key('update_notice_line'),
+              onTap: () {
+                widget.notifier.markUpdateNoticeSeen();
+                setState(() {});
+              },
+              child: ConstrainedBox(
+                constraints: BoxConstraints(minHeight: minHeight),
+                child: const Align(
+                  alignment: Alignment.centerLeft,
+                  child: Text(
+                    'A.U.R.A. controlla una volta al giorno se ci sono versioni nuove su GitHub. Puoi disattivarlo nelle impostazioni.',
+                    style: TextStyle(
+                      fontFamily: 'monospace',
+                      color: Color(0xFF009944),
+                      fontSize: 12.0,
+                    ),
+                  ),
+                ),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+
   // 2. MAIN MENU SCREEN
   /// Menu da telefono: tutte le voci in una schermata, senza istruzioni da tastiera.
   Widget _buildMobileMenu() {
@@ -1104,6 +1197,7 @@ class _BootMenuScreenState extends State<BootMenuScreen>
               ),
             ),
           ),
+          _buildUpdateLines(),
           const SizedBox(height: 6.0),
           Text(
             "MOTORE: ${widget.notifier.activeProfile.toUpperCase()}",
@@ -1207,6 +1301,7 @@ class _BootMenuScreenState extends State<BootMenuScreen>
           ),
         ),
 
+        _buildUpdateLines(),
         const SizedBox(height: 16.0),
 
         if (widget.notifier.runtimeIntegrityWarning != null)
@@ -1611,11 +1706,60 @@ class _BootMenuScreenState extends State<BootMenuScreen>
                 },
               ),
               const SizedBox(height: 24.0),
+
+              // Aggiornamenti
+              ..._buildUpdateSettings(),
+              const SizedBox(height: 24.0),
             ],
           ),
         ),
       ],
     );
+  }
+
+  List<Widget> _buildUpdateSettings() {
+    final isDevBuild = widget.notifier.installedVersion == 'unknown';
+    return [
+      const Text(
+        '--- AGGIORNAMENTI ---',
+        style: TextStyle(
+          fontFamily: 'monospace',
+          color: Color(0xFF00FF66),
+          fontSize: 15.0,
+          fontWeight: FontWeight.bold,
+          letterSpacing: 1.0,
+        ),
+      ),
+      const SizedBox(height: 12.0),
+      if (isDevBuild)
+        const Text(
+          'Non disponibile sulle build di sviluppo',
+          style: TextStyle(
+            fontFamily: 'monospace',
+            color: Color(0xFF009944),
+            fontSize: 12.0,
+          ),
+        )
+      else
+        _buildToggleSetting(
+          "CONTROLLA AGGIORNAMENTI",
+          "Una volta al giorno chiede a GitHub se c'è una versione nuova. Nessun dato personale viene inviato",
+          widget.notifier.updateCheckEnabled,
+          (val) {
+            setState(() {
+              unawaited(widget.notifier.toggleUpdateCheck(val));
+            });
+          },
+        ),
+      const SizedBox(height: 12.0),
+      Align(
+        alignment: Alignment.centerLeft,
+        child: _buildRetroLinkButton(
+          "ULTIMA VERSIONE UFFICIALE",
+          () => unawaited(_openExternalUrl(_latestReleaseUrl)),
+        ),
+      ),
+    ];
   }
 
   List<Widget> _buildEmbeddedEngineSettings() {

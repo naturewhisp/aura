@@ -458,6 +458,6 @@ L'agente assistente funge da **Orchestatore Ufficiale dei Rilasci** per il repos
 1. **Trigger Esclusivo Manuale**: Tutti i rilasci sono avviati via `workflow_dispatch` tramite GitHub CLI (`gh workflow run release.yml`).
 2. **Policy Zero Diagnostic Pre-Release**: Nessun rilascio viene avviato se `dart analyze .` o `flutter analyze` restituiscono avvisi, warning o info.
 3. **Fail-Closed Verification Mandatory**: Ogni asset generato dalla pipeline (ZIP, Installer EXE, Manifest del Catalogo Modelli Ed25519) deve superare la verifica criptografica e di integrità tramite `tool/verify_release_assets.ps1` prima di essere confermato.
-4. **Draft-First Lifecycle**: I rilasci sono generati inizialmente in stato **Draft**. La transizione a pubblica (`--draft=false`) avviene unicamente previa approvazione esplicita dell'utente.
+4. **Draft-First Lifecycle**: I rilasci sono generati inizialmente in stato **Draft**. La transizione a pubblica (`--draft=false`) avviene unicamente previa approvazione esplicita dell'utente. Le candidate approvate dopo il collaudo si pubblicano come **pre-release** (`--prerelease`, mai come ultima release ufficiale), sempre e solo con il sì esplicito dell'utente.
 
 

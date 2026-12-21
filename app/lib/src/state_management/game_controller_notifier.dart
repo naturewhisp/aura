@@ -390,6 +390,9 @@ class GameControllerNotifier extends ChangeNotifier {
   /// Versione installata, confrontata con quelle pubblicate.
   final String _installedVersion;
 
+  /// Versione installata (`unknown` sulle build di sviluppo).
+  String get installedVersion => _installedVersion;
+
   /// Se il controllo degli aggiornamenti è acceso.
   bool updateCheckEnabled = true;
 

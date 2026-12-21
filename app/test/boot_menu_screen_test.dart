@@ -617,6 +617,147 @@ void main() {
       expect(find.textContaining('BRIEFING DI CONNESSIONE'), findsOneWidget);
     });
   });
+
+  group('BootMenuScreen - aggiornamenti', () {
+    GameControllerNotifier make(String version, {bool available = false}) {
+      final n = GameControllerNotifier(
+        bridge: MockInferenceBridge(),
+        initialState: testState,
+        installedVersion: version,
+      );
+      if (available) {
+        n.availableUpdate = UpdateAvailable(
+          UpdateManifest(
+            keyId: 'aura-catalog-release-2026-01',
+            version: '0.7.1',
+            releaseKind: UpdateReleaseKind.official,
+            sourceCommit: 'unknown',
+            issuedAt: '2026-12-21T10:00:00Z',
+            packages: [
+              UpdatePackage(
+                platform: UpdatePackagePlatform.windowsInstaller,
+                fileName: 'AURA-Setup-0.7.1.exe',
+                sizeBytes: 1000,
+                sha256: 'ab' * 32,
+              ),
+            ],
+          ),
+          'https://github.com/naturewhisp/aura/releases/tag/v0.7.1',
+        );
+      }
+      return n;
+    }
+
+    Future<void> show(
+      WidgetTester tester,
+      GameControllerNotifier n, {
+      String sub = 'menu',
+    }) async {
+      await tester.pumpWidget(
+        MaterialApp(
+          home: GameControllerProvider(
+            notifier: n,
+            child: BootMenuScreen(
+              dependencyService: const FakeLlamaServerDependencyService(),
+              notifier: n,
+              audioService: FakeBootAudioService(),
+              initialSubScreen: sub,
+            ),
+          ),
+        ),
+      );
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 200));
+    }
+
+    const noticeText =
+        'A.U.R.A. controlla una volta al giorno se ci sono versioni nuove su GitHub. Puoi disattivarlo nelle impostazioni.';
+
+    testWidgets('riga di versione nuova presente solo con availableUpdate',
+        (tester) async {
+      await show(tester, make('0.6.0', available: true));
+      expect(find.text('NUOVA VERSIONE DISPONIBILE: v0.7.1'), findsOneWidget);
+      expect(find.text('[APRI PAGINA]'), findsOneWidget);
+      await tester.pumpWidget(const SizedBox());
+
+      await show(tester, make('0.6.0'));
+      expect(find.textContaining('NUOVA VERSIONE DISPONIBILE'), findsNothing);
+      await tester.pumpWidget(const SizedBox());
+    });
+
+    testWidgets('avviso del primo avvio: sparisce al tocco', (tester) async {
+      final n = make('0.6.0');
+      await show(tester, n);
+      expect(find.text(noticeText), findsOneWidget);
+      await tester.tap(find.text(noticeText));
+      await tester.pump();
+      expect(n.updateNoticeSeen, isTrue);
+      expect(find.text(noticeText), findsNothing);
+      await tester.pumpWidget(const SizedBox());
+    });
+
+    testWidgets('avviso assente se già visto o su build di sviluppo',
+        (tester) async {
+      final seen = make('0.6.0')..updateNoticeSeen = true;
+      await show(tester, seen);
+      expect(find.text(noticeText), findsNothing);
+      await tester.pumpWidget(const SizedBox());
+
+      await show(tester, make('unknown'));
+      expect(find.text(noticeText), findsNothing);
+      await tester.pumpWidget(const SizedBox());
+    });
+
+    testWidgets('aprire le impostazioni segna l\'avviso come visto',
+        (tester) async {
+      final n = make('0.6.0');
+      await show(tester, n);
+      final entry = find.textContaining('CONFIGURA CANALE').first;
+      await tester.ensureVisible(entry);
+      await tester.pump(const Duration(milliseconds: 200));
+      await tester.tap(entry);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 600));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 200));
+      expect(n.updateNoticeSeen, isTrue);
+      await tester.pumpWidget(const SizedBox());
+    });
+
+    testWidgets('impostazioni: toggle e link alla versione ufficiale',
+        (tester) async {
+      await show(tester, make('0.6.0'), sub: 'settings');
+      await tester.scrollUntilVisible(
+        find.text('ULTIMA VERSIONE UFFICIALE'),
+        200,
+        scrollable: find.byType(Scrollable).first,
+      );
+      await tester.pump(const Duration(milliseconds: 200));
+      expect(find.text('--- AGGIORNAMENTI ---'), findsOneWidget);
+      expect(find.text('CONTROLLA AGGIORNAMENTI'), findsOneWidget);
+      expect(find.text('ULTIMA VERSIONE UFFICIALE'), findsOneWidget);
+      expect(
+          find.text('Non disponibile sulle build di sviluppo'), findsNothing);
+      await tester.pumpWidget(const SizedBox());
+    });
+
+    testWidgets(
+        'impostazioni su build di sviluppo: niente toggle, resta il link',
+        (tester) async {
+      await show(tester, make('unknown'), sub: 'settings');
+      await tester.scrollUntilVisible(
+        find.text('ULTIMA VERSIONE UFFICIALE'),
+        200,
+        scrollable: find.byType(Scrollable).first,
+      );
+      await tester.pump(const Duration(milliseconds: 200));
+      expect(
+          find.text('Non disponibile sulle build di sviluppo'), findsOneWidget);
+      expect(find.text('CONTROLLA AGGIORNAMENTI'), findsNothing);
+      expect(find.text('ULTIMA VERSIONE UFFICIALE'), findsOneWidget);
+      await tester.pumpWidget(const SizedBox());
+    });
+  });
 }
 
 class _NotifierWithSavedSession extends GameControllerNotifier {

@@ -190,3 +190,6 @@ export 'src/provisioning/infrastructure/artifact_download_engine.dart';
 export 'src/updates/update_manifest.dart';
 export 'src/updates/update_manifest_verifier.dart';
 export 'src/updates/update_manifest_builder.dart';
+export 'src/updates/update_http_transport.dart';
+export 'src/updates/release_feed.dart';
+export 'src/updates/update_checker.dart';

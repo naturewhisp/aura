@@ -1,0 +1,312 @@
+[
+  {
+    "tag_name": "v0.7.0-rc.1",
+    "name": "A.U.R.A. v0.7.0-rc.1",
+    "draft": true,
+    "prerelease": true,
+    "html_url": "https://github.com/naturewhisp/aura/releases/tag/untagged-b548f5301260b3775485",
+    "published_at": null,
+    "assets": [
+      {
+        "name": "audio-manifest.json",
+        "size": 3376,
+        "browser_download_url": "https://github.com/naturewhisp/aura/releases/download/untagged-b548f5301260b3775485/audio-manifest.json"
+      },
+      {
+        "name": "AURA-0.7.0-rc.1-SHA256SUMS.txt",
+        "size": 921,
+        "browser_download_url": "https://github.com/naturewhisp/aura/releases/download/untagged-b548f5301260b3775485/AURA-0.7.0-rc.1-SHA256SUMS.txt"
+      },
+      {
+        "name": "aura-v0.7.0-rc.1-android-arm64.apk",
+        "size": 233336711,
+        "browser_download_url": "https://github.com/naturewhisp/aura/releases/download/untagged-b548f5301260b3775485/aura-v0.7.0-rc.1-android-arm64.apk"
+      },
+      {
+        "name": "aura-v0.7.0-rc.1-macos-universal.zip",
+        "size": 165790165,
+        "browser_download_url": "https://github.com/naturewhisp/aura/releases/download/untagged-b548f5301260b3775485/aura-v0.7.0-rc.1-macos-universal.zip"
+      },
+      {
+        "name": "aura-v0.7.0-rc.1-win-x64.zip",
+        "size": 1621700355,
+        "browser_download_url": "https://github.com/naturewhisp/aura/releases/download/untagged-b548f5301260b3775485/aura-v0.7.0-rc.1-win-x64.zip"
+      },
+      {
+        "name": "aura_setup_v0.7.0-rc.1.exe",
+        "size": 1033562571,
+        "browser_download_url": "https://github.com/naturewhisp/aura/releases/download/untagged-b548f5301260b3775485/aura_setup_v0.7.0-rc.1.exe"
+      },
+      {
+        "name": "model-manifest.json",
+        "size": 6743,
+        "browser_download_url": "https://github.com/naturewhisp/aura/releases/download/untagged-b548f5301260b3775485/model-manifest.json"
+      },
+      {
+        "name": "release-manifest.json",
+        "size": 1536,
+        "browser_download_url": "https://github.com/naturewhisp/aura/releases/download/untagged-b548f5301260b3775485/release-manifest.json"
+      },
+      {
+        "name": "runtime-manifest.json",
+        "size": 33621,
+        "browser_download_url": "https://github.com/naturewhisp/aura/releases/download/untagged-b548f5301260b3775485/runtime-manifest.json"
+      },
+      {
+        "name": "SBOM.spdx.json",
+        "size": 56792,
+        "browser_download_url": "https://github.com/naturewhisp/aura/releases/download/untagged-b548f5301260b3775485/SBOM.spdx.json"
+      },
+      {
+        "name": "THIRD_PARTY_NOTICES.txt",
+        "size": 3736,
+        "browser_download_url": "https://github.com/naturewhisp/aura/releases/download/untagged-b548f5301260b3775485/THIRD_PARTY_NOTICES.txt"
+      }
+    ]
+  },
+  {
+    "tag_name": "v0.7.0",
+    "name": "A.U.R.A. v0.7.0",
+    "draft": false,
+    "prerelease": false,
+    "html_url": "https://github.com/naturewhisp/aura/releases/tag/v0.7.0",
+    "published_at": "2026-12-17T19:27:33Z",
+    "assets": [
+      {
+        "name": "audio-manifest.json",
+        "size": 3376,
+        "browser_download_url": "https://github.com/naturewhisp/aura/releases/download/v0.7.0/audio-manifest.json"
+      },
+      {
+        "name": "AURA-0.7.0-SHA256SUMS.txt",
+        "size": 901,
+        "browser_download_url": "https://github.com/naturewhisp/aura/releases/download/v0.7.0/AURA-0.7.0-SHA256SUMS.txt"
+      },
+      {
+        "name": "aura-v0.7.0-android-arm64.apk",
+        "size": 233336711,
+        "browser_download_url": "https://github.com/naturewhisp/aura/releases/download/v0.7.0/aura-v0.7.0-android-arm64.apk"
+      },
+      {
+        "name": "aura-v0.7.0-macos-universal.zip",
+        "size": 165812241,
+        "browser_download_url": "https://github.com/naturewhisp/aura/releases/download/v0.7.0/aura-v0.7.0-macos-universal.zip"
+      },
+      {
+        "name": "aura-v0.7.0-win-x64.zip",
+        "size": 1621706178,
+        "browser_download_url": "https://github.com/naturewhisp/aura/releases/download/v0.7.0/aura-v0.7.0-win-x64.zip"
+      },
+      {
+        "name": "aura_setup_v0.7.0.exe",
+        "size": 1033437785,
+        "browser_download_url": "https://github.com/naturewhisp/aura/releases/download/v0.7.0/aura_setup_v0.7.0.exe"
+      },
+      {
+        "name": "model-manifest.json",
+        "size": 6739,
+        "browser_download_url": "https://github.com/naturewhisp/aura/releases/download/v0.7.0/model-manifest.json"
+      },
+      {
+        "name": "release-manifest.json",
+        "size": 1493,
+        "browser_download_url": "https://github.com/naturewhisp/aura/releases/download/v0.7.0/release-manifest.json"
+      },
+      {
+        "name": "runtime-manifest.json",
+        "size": 33616,
+        "browser_download_url": "https://github.com/naturewhisp/aura/releases/download/v0.7.0/runtime-manifest.json"
+      },
+      {
+        "name": "SBOM.spdx.json",
+        "size": 56772,
+        "browser_download_url": "https://github.com/naturewhisp/aura/releases/download/v0.7.0/SBOM.spdx.json"
+      },
+      {
+        "name": "THIRD_PARTY_NOTICES.txt",
+        "size": 3736,
+        "browser_download_url": "https://github.com/naturewhisp/aura/releases/download/v0.7.0/THIRD_PARTY_NOTICES.txt"
+      }
+    ]
+  },
+  {
+    "tag_name": "v0.6.14-rc.3",
+    "name": "A.U.R.A. v0.6.14-rc.3",
+    "draft": false,
+    "prerelease": true,
+    "html_url": "https://github.com/naturewhisp/aura/releases/tag/v0.6.14-rc.3",
+    "published_at": "2026-12-15T21:10:15Z",
+    "assets": [
+      {
+        "name": "audio-manifest.json",
+        "size": 3376,
+        "browser_download_url": "https://github.com/naturewhisp/aura/releases/download/v0.6.14-rc.3/audio-manifest.json"
+      },
+      {
+        "name": "AURA-0.6.14-rc.3-SHA256SUMS.txt",
+        "size": 822,
+        "browser_download_url": "https://github.com/naturewhisp/aura/releases/download/v0.6.14-rc.3/AURA-0.6.14-rc.3-SHA256SUMS.txt"
+      },
+      {
+        "name": "aura-v0.6.14-rc.3-macos-universal.zip",
+        "size": 165732961,
+        "browser_download_url": "https://github.com/naturewhisp/aura/releases/download/v0.6.14-rc.3/aura-v0.6.14-rc.3-macos-universal.zip"
+      },
+      {
+        "name": "aura-v0.6.14-rc.3-win-x64.zip",
+        "size": 1621669182,
+        "browser_download_url": "https://github.com/naturewhisp/aura/releases/download/v0.6.14-rc.3/aura-v0.6.14-rc.3-win-x64.zip"
+      },
+      {
+        "name": "aura_setup_v0.6.14-rc.3.exe",
+        "size": 1033368276,
+        "browser_download_url": "https://github.com/naturewhisp/aura/releases/download/v0.6.14-rc.3/aura_setup_v0.6.14-rc.3.exe"
+      },
+      {
+        "name": "model-manifest.json",
+        "size": 6743,
+        "browser_download_url": "https://github.com/naturewhisp/aura/releases/download/v0.6.14-rc.3/model-manifest.json"
+      },
+      {
+        "name": "release-manifest.json",
+        "size": 1487,
+        "browser_download_url": "https://github.com/naturewhisp/aura/releases/download/v0.6.14-rc.3/release-manifest.json"
+      },
+      {
+        "name": "runtime-manifest.json",
+        "size": 33622,
+        "browser_download_url": "https://github.com/naturewhisp/aura/releases/download/v0.6.14-rc.3/runtime-manifest.json"
+      },
+      {
+        "name": "SBOM.spdx.json",
+        "size": 56796,
+        "browser_download_url": "https://github.com/naturewhisp/aura/releases/download/v0.6.14-rc.3/SBOM.spdx.json"
+      },
+      {
+        "name": "THIRD_PARTY_NOTICES.txt",
+        "size": 2645,
+        "browser_download_url": "https://github.com/naturewhisp/aura/releases/download/v0.6.14-rc.3/THIRD_PARTY_NOTICES.txt"
+      }
+    ]
+  },
+  {
+    "tag_name": "v0.6.13",
+    "name": "A.U.R.A. v0.6.13",
+    "draft": false,
+    "prerelease": false,
+    "html_url": "https://github.com/naturewhisp/aura/releases/tag/v0.6.13",
+    "published_at": "2026-12-14T20:43:26Z",
+    "assets": [
+      {
+        "name": "audio-manifest.json",
+        "size": 3376,
+        "browser_download_url": "https://github.com/naturewhisp/aura/releases/download/v0.6.13/audio-manifest.json"
+      },
+      {
+        "name": "AURA-0.6.13-SHA256SUMS.txt",
+        "size": 807,
+        "browser_download_url": "https://github.com/naturewhisp/aura/releases/download/v0.6.13/AURA-0.6.13-SHA256SUMS.txt"
+      },
+      {
+        "name": "aura-v0.6.13-macos-universal.zip",
+        "size": 165718828,
+        "browser_download_url": "https://github.com/naturewhisp/aura/releases/download/v0.6.13/aura-v0.6.13-macos-universal.zip"
+      },
+      {
+        "name": "aura-v0.6.13-win-x64.zip",
+        "size": 1621665794,
+        "browser_download_url": "https://github.com/naturewhisp/aura/releases/download/v0.6.13/aura-v0.6.13-win-x64.zip"
+      },
+      {
+        "name": "aura_setup_v0.6.13.exe",
+        "size": 1033452035,
+        "browser_download_url": "https://github.com/naturewhisp/aura/releases/download/v0.6.13/aura_setup_v0.6.13.exe"
+      },
+      {
+        "name": "model-manifest.json",
+        "size": 5150,
+        "browser_download_url": "https://github.com/naturewhisp/aura/releases/download/v0.6.13/model-manifest.json"
+      },
+      {
+        "name": "release-manifest.json",
+        "size": 1449,
+        "browser_download_url": "https://github.com/naturewhisp/aura/releases/download/v0.6.13/release-manifest.json"
+      },
+      {
+        "name": "runtime-manifest.json",
+        "size": 33617,
+        "browser_download_url": "https://github.com/naturewhisp/aura/releases/download/v0.6.13/runtime-manifest.json"
+      },
+      {
+        "name": "SBOM.spdx.json",
+        "size": 56776,
+        "browser_download_url": "https://github.com/naturewhisp/aura/releases/download/v0.6.13/SBOM.spdx.json"
+      },
+      {
+        "name": "THIRD_PARTY_NOTICES.txt",
+        "size": 2645,
+        "browser_download_url": "https://github.com/naturewhisp/aura/releases/download/v0.6.13/THIRD_PARTY_NOTICES.txt"
+      }
+    ]
+  },
+  {
+    "tag_name": "v0.6.13-rc.1",
+    "name": "A.U.R.A. v0.6.13-rc.1",
+    "draft": false,
+    "prerelease": true,
+    "html_url": "https://github.com/naturewhisp/aura/releases/tag/v0.6.13-rc.1",
+    "published_at": "2026-12-01T16:09:45Z",
+    "assets": [
+      {
+        "name": "audio-manifest.json",
+        "size": 3376,
+        "browser_download_url": "https://github.com/naturewhisp/aura/releases/download/v0.6.13-rc.1/audio-manifest.json"
+      },
+      {
+        "name": "AURA-0.6.13-rc.1-SHA256SUMS.txt",
+        "size": 822,
+        "browser_download_url": "https://github.com/naturewhisp/aura/releases/download/v0.6.13-rc.1/AURA-0.6.13-rc.1-SHA256SUMS.txt"
+      },
+      {
+        "name": "aura-v0.6.13-rc.1-macos-universal.zip",
+        "size": 165716539,
+        "browser_download_url": "https://github.com/naturewhisp/aura/releases/download/v0.6.13-rc.1/aura-v0.6.13-rc.1-macos-universal.zip"
+      },
+      {
+        "name": "aura-v0.6.13-rc.1-win-x64.zip",
+        "size": 1621657879,
+        "browser_download_url": "https://github.com/naturewhisp/aura/releases/download/v0.6.13-rc.1/aura-v0.6.13-rc.1-win-x64.zip"
+      },
+      {
+        "name": "aura_setup_v0.6.13-rc.1.exe",
+        "size": 1033406321,
+        "browser_download_url": "https://github.com/naturewhisp/aura/releases/download/v0.6.13-rc.1/aura_setup_v0.6.13-rc.1.exe"
+      },
+      {
+        "name": "model-manifest.json",
+        "size": 5154,
+        "browser_download_url": "https://github.com/naturewhisp/aura/releases/download/v0.6.13-rc.1/model-manifest.json"
+      },
+      {
+        "name": "release-manifest.json",
+        "size": 1486,
+        "browser_download_url": "https://github.com/naturewhisp/aura/releases/download/v0.6.13-rc.1/release-manifest.json"
+      },
+      {
+        "name": "runtime-manifest.json",
+        "size": 33622,
+        "browser_download_url": "https://github.com/naturewhisp/aura/releases/download/v0.6.13-rc.1/runtime-manifest.json"
+      },
+      {
+        "name": "SBOM.spdx.json",
+        "size": 55202,
+        "browser_download_url": "https://github.com/naturewhisp/aura/releases/download/v0.6.13-rc.1/SBOM.spdx.json"
+      },
+      {
+        "name": "THIRD_PARTY_NOTICES.txt",
+        "size": 1780,
+        "browser_download_url": "https://github.com/naturewhisp/aura/releases/download/v0.6.13-rc.1/THIRD_PARTY_NOTICES.txt"
+      }
+    ]
+  }
+]

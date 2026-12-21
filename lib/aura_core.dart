@@ -189,3 +189,4 @@ export 'src/provisioning/domain/download_cancellation_token.dart';
 export 'src/provisioning/infrastructure/artifact_download_engine.dart';
 export 'src/updates/update_manifest.dart';
 export 'src/updates/update_manifest_verifier.dart';
+export 'src/updates/update_manifest_builder.dart';

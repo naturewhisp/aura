@@ -220,6 +220,31 @@ if ($LASTEXITCODE -ne 0) {
 }
 Write-Host "✅ Firma e trust store del catalogo modelli verificati!" -ForegroundColor Green
 
+# 6b. Verifica dell'elenco firmato degli aggiornamenti (update-manifest.json)
+$updateManifestPath = "$targetReleaseDir\update-manifest.json"
+if (-not (Test-Path $updateManifestPath)) {
+    throw "[FAIL-CLOSED] update-manifest.json non trovato in $updateManifestPath"
+}
+# Senza override della chiave: stesso trust store dell'app.
+& dart run "$projectRoot\tool\updates\verify_update_manifest.dart" --manifest $updateManifestPath --release-dir $targetReleaseDir
+if ($LASTEXITCODE -ne 0) {
+    throw "[FAIL-CLOSED] Verifica dell'elenco degli aggiornamenti fallita con exit code $LASTEXITCODE!"
+}
+$updateManifest = (Get-Content -Path $updateManifestPath -Raw | ConvertFrom-Json).signedPayload
+if ($updateManifest.version -ne $Version) {
+    throw "[FAIL-CLOSED] update-manifest.json dichiara versione '$($updateManifest.version)' invece di '$Version'"
+}
+if ($updateManifest.releaseKind -ne $ReleaseKind) {
+    throw "[FAIL-CLOSED] update-manifest.json dichiara tipo '$($updateManifest.releaseKind)' invece di '$ReleaseKind'"
+}
+if ($RequireInstaller -and -not ($updateManifest.packages | Where-Object { $_.platform -eq "windows-installer" })) {
+    throw "[FAIL-CLOSED] L'installer non e presente in update-manifest.json"
+}
+if ($RequireAndroidApk -and -not ($updateManifest.packages | Where-Object { $_.platform -eq "android" })) {
+    throw "[FAIL-CLOSED] L'APK Android non e presente in update-manifest.json"
+}
+Write-Host "✅ Elenco degli aggiornamenti verificato!" -ForegroundColor Green
+
 # 7. Verifica SBOM e THIRD_PARTY_NOTICES
 $sbomPath = "$targetReleaseDir\SBOM.spdx.json"
 if (-not (Test-Path $sbomPath)) {

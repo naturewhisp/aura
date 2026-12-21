@@ -397,6 +397,10 @@ if ($isccPath) {
     Write-Host "ISCC.exe non trovato nel sistema. Compilazione installer .exe saltata (ZIP portabile generato correttamente)." -ForegroundColor Yellow
 }
 
+# 9b. Firma dell'elenco degli aggiornamenti (include installer e APK presenti in release/)
+Write-Host "Firma dell'elenco degli aggiornamenti..." -ForegroundColor Yellow
+Invoke-NativeCommand { dart run "$PSScriptRoot\updates\sign_update_manifest.dart" --version $Version --kind $ReleaseKind --commit $sourceCommit --release-dir $releaseRootDir --out "$releaseRootDir\update-manifest.json" } "Firma dell'elenco degli aggiornamenti"
+
 # 10. Calcolo SHA256SUMS.txt per gli ASSET DI RELEASE in release/
 Write-Host "Calcolo checksum per gli asset di GitHub Release..." -ForegroundColor Yellow
 $relSumsFile = "$releaseRootDir\AURA-$Version-SHA256SUMS.txt"

@@ -643,6 +643,7 @@ void main() {
             ],
           ),
           'https://github.com/naturewhisp/aura/releases/tag/v0.7.1',
+          const <String, dynamic>{},
         );
       }
       return n;

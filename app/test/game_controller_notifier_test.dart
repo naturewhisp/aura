@@ -2536,6 +2536,25 @@ void _updateTests() {
         ),
         seed,
       );
+      _updEnvelope = envelope;
+      _updCandidateEnvelope = await signUpdateManifest(
+        UpdateManifest(
+          keyId: 'aura-catalog-release-2026-01',
+          version: '0.8.0-rc.1',
+          releaseKind: UpdateReleaseKind.candidate,
+          sourceCommit: 'unknown',
+          issuedAt: '2026-12-21T10:00:00Z',
+          packages: [
+            UpdatePackage(
+              platform: UpdatePackagePlatform.windowsInstaller,
+              fileName: 'AURA-Setup-0.8.0-rc.1.exe',
+              sizeBytes: 1000,
+              sha256: 'cd' * 32,
+            ),
+          ],
+        ),
+        seed,
+      );
       _updTrustKey = CatalogPublicKey(
         keyId: 'aura-catalog-release-2026-01',
         algorithm: 'ed25519-v1',
@@ -2572,6 +2591,10 @@ void _updateTests() {
       availableTransport = _FakeUpdateTransport(_updAvailableResponses);
     });
 
+    UpdateManifestVerifier verifier() => UpdateManifestVerifier(
+          trustStore: InMemoryCatalogTrustStore.fromKeys([_updTrustKey]),
+        );
+
     GameControllerNotifier make(
       _FakeUpdateTransport transport, {
       String version = '0.7.0',
@@ -2583,15 +2606,9 @@ void _updateTests() {
         settingsRepository: repo,
         installedVersion: version,
         updateChecker: withChecker
-            ? UpdateChecker(
-                transport: transport,
-                verifier: UpdateManifestVerifier(
-                  trustStore: InMemoryCatalogTrustStore.fromKeys([
-                    _updTrustKey,
-                  ]),
-                ),
-              )
+            ? UpdateChecker(transport: transport, verifier: verifier())
             : null,
+        updateVerifier: withChecker ? verifier() : null,
       );
     }
 
@@ -2599,11 +2616,16 @@ void _updateTests() {
       bool enabled = true,
       String? lastCheckAt,
       bool noticeSeen = false,
+      Map<String, dynamic>? foundEnvelope,
+      String? foundPageUrl,
     }) {
       return AppSettings.defaults().copyWith(
         updateCheckEnabled: enabled,
         updateLastCheckAt: lastCheckAt,
         updateNoticeSeen: noticeSeen,
+        updateFoundEnvelope:
+            foundEnvelope == null ? null : jsonEncode(foundEnvelope),
+        updateFoundPageUrl: foundPageUrl,
       );
     }
 
@@ -2650,7 +2672,116 @@ void _updateTests() {
       expect(notifier.availableUpdate, isNotNull);
       expect(notifier.availableUpdate!.manifest.version, '0.7.1');
       expect(repo.saved!.updateLastCheckAt, now.toIso8601String());
+      expect(jsonDecode(repo.saved!.updateFoundEnvelope!), _updEnvelope);
+      expect(repo.saved!.updateFoundPageUrl,
+          'https://github.com/naturewhisp/aura/releases/tag/v0.7.1');
       expect(notified, greaterThan(0));
+    });
+
+    group('aggiornamento conservato', () {
+      const page = 'https://github.com/naturewhisp/aura/releases/tag/v0.7.1';
+
+      Future<GameControllerNotifier> relaunch(
+        AppSettings stored, {
+        String version = '0.7.0',
+      }) async {
+        repo.loaded = stored;
+        final transport = _FakeUpdateTransport({});
+        final notifier = make(transport, version: version);
+        await notifier.loadSettings();
+        await pumpEventQueue();
+        expect(transport.calls, isEmpty);
+        return notifier;
+      }
+
+      test('relaunch con busta valida: lo mostra senza rete', () async {
+        final notifier = await relaunch(settings(
+          lastCheckAt: now.toIso8601String(),
+          foundEnvelope: _updEnvelope,
+          foundPageUrl: page,
+        ));
+        expect(notifier.availableUpdate, isNotNull);
+        expect(notifier.availableUpdate!.manifest.version, '0.7.1');
+        expect(notifier.availableUpdate!.pageUrl, page);
+      });
+
+      test('busta manomessa: scartata e cancellata dal file', () async {
+        final tampered =
+            jsonDecode(jsonEncode(_updEnvelope)) as Map<String, dynamic>;
+        (tampered['signedPayload'] as Map)['version'] = '9.9.9';
+        final notifier = await relaunch(settings(
+          foundEnvelope: tampered,
+          foundPageUrl: page,
+        ));
+        expect(notifier.availableUpdate, isNull);
+        expect(repo.saved!.updateFoundEnvelope, isNull);
+        expect(repo.saved!.updateFoundPageUrl, isNull);
+      });
+
+      test('pagina fuori dal repository ufficiale: scartata', () async {
+        final notifier = await relaunch(settings(
+          foundEnvelope: _updEnvelope,
+          foundPageUrl: 'https://evil.example/releases/x',
+        ));
+        expect(notifier.availableUpdate, isNull);
+        expect(repo.saved!.updateFoundEnvelope, isNull);
+      });
+
+      test('versione ormai non più nuova (dopo l\'aggiornamento): scartata',
+          () async {
+        final notifier = await relaunch(
+          settings(foundEnvelope: _updEnvelope, foundPageUrl: page),
+          version: '0.7.1',
+        );
+        expect(notifier.availableUpdate, isNull);
+        expect(repo.saved!.updateFoundEnvelope, isNull);
+      });
+
+      test('installazione ufficiale con candidate conservata: scartata',
+          () async {
+        final notifier = await relaunch(settings(
+          foundEnvelope: _updCandidateEnvelope,
+          foundPageUrl:
+              'https://github.com/naturewhisp/aura/releases/tag/v0.8.0-rc.1',
+        ));
+        expect(notifier.availableUpdate, isNull);
+        expect(repo.saved!.updateFoundEnvelope, isNull);
+      });
+
+      test('candidate installata con candidate conservata: mostrata', () async {
+        final notifier = await relaunch(
+          settings(
+            foundEnvelope: _updCandidateEnvelope,
+            foundPageUrl:
+                'https://github.com/naturewhisp/aura/releases/tag/v0.8.0-rc.1',
+          ),
+          version: '0.8.0-rc.0',
+        );
+        expect(notifier.availableUpdate, isNotNull);
+      });
+
+      test('controllo spento: niente da mostrare', () async {
+        final notifier = await relaunch(settings(
+          enabled: false,
+          foundEnvelope: _updEnvelope,
+          foundPageUrl: page,
+        ));
+        expect(notifier.availableUpdate, isNull);
+      });
+
+      test('UpToDate e toggle spento cancellano i campi conservati', () async {
+        final notifier = make(_FakeUpdateTransport({_updFeedUri: '[]'}));
+        await notifier.loadSettings();
+        await notifier.checkForUpdatesIfDue(now: now);
+        expect(repo.saved!.updateFoundEnvelope, isNull);
+
+        final other = make(availableTransport);
+        await other.checkForUpdatesIfDue(now: now);
+        expect(repo.saved!.updateFoundEnvelope, isNotNull);
+        await other.toggleUpdateCheck(false);
+        expect(repo.saved!.updateFoundEnvelope, isNull);
+        expect(repo.saved!.updateFoundPageUrl, isNull);
+      });
     });
 
     test('UpToDate: data salvata, nessun aggiornamento', () async {
@@ -2670,7 +2801,11 @@ void _updateTests() {
 
       expect(notifier.availableUpdate, isNull);
       expect(repo.saveCallCount, 0);
-      expect(repo.loaded!.updateLastCheckAt, old);
+      // Un'altra impostazione salvata dopo il controllo fallito non deve
+      // aver spostato la data.
+      notifier.toggleShader(false);
+      await repo.savedOnce;
+      expect(repo.saved!.updateLastCheckAt, old);
     });
 
     test('toggleUpdateCheck(false) azzera availableUpdate e salva', () async {
@@ -2738,4 +2873,6 @@ void _updateTests() {
 }
 
 late CatalogPublicKey _updTrustKey;
+late Map<String, dynamic> _updEnvelope;
+late Map<String, dynamic> _updCandidateEnvelope;
 late Map<Uri, Object> _updAvailableResponses;

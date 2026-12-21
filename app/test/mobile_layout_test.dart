@@ -253,6 +253,7 @@ void main() {
             ],
           ),
           'https://github.com/naturewhisp/aura/releases/tag/v0.7.1',
+          const <String, dynamic>{},
         );
         await show(tester, menu(), size: size, scale: scale);
         expect(find.text('NUOVA VERSIONE DISPONIBILE: v0.7.1'), findsOneWidget);

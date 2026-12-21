@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:io';
 
+import 'release_feed.dart';
 import 'update_manifest.dart';
 
 /// Trasporto HTTP minimo per il controllo degli aggiornamenti: iniettabile
@@ -38,7 +39,7 @@ final class IoUpdateHttpTransport implements UpdateHttpTransport {
   Future<List<int>> _fetch(Uri start, int maxBytes) async {
     var current = start;
     for (var hop = 0; hop <= _maxRedirects; hop++) {
-      if (current.scheme != 'https' || current.host.isEmpty) {
+      if (!isAllowedUpdateUri(current)) {
         throw const UpdateCheckException(UpdateCheckFailure.network);
       }
       final request = await _client.getUrl(current);

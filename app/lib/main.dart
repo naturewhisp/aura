@@ -35,12 +35,15 @@ Future<void> main() async {
     targetObjectiveId: "containment_grid_override",
   );
 
+  final updateVerifier =
+      UpdateManifestVerifier(trustStore: BundledCatalogTrustStore());
   final controllerNotifier = GameControllerNotifier(
     initialState: initialState,
     updateChecker: UpdateChecker(
       transport: IoUpdateHttpTransport(),
-      verifier: UpdateManifestVerifier(trustStore: BundledCatalogTrustStore()),
+      verifier: updateVerifier,
     ),
+    updateVerifier: updateVerifier,
   );
 
   runApp(AuraApp(notifier: controllerNotifier));

@@ -15,7 +15,11 @@ final class UpdateAvailable extends UpdateCheckResult {
   final UpdateManifest manifest;
   final String pageUrl;
 
-  const UpdateAvailable(this.manifest, this.pageUrl);
+  /// Busta firmata così come ricevuta (già decodificata), per conservarla e
+  /// riverificarla senza rete.
+  final Map<String, dynamic> envelope;
+
+  const UpdateAvailable(this.manifest, this.pageUrl, this.envelope);
 }
 
 /// Nessuna versione più nuova ammessa dal canale dell'utente.
@@ -85,7 +89,11 @@ final class UpdateChecker {
           !hasPreReleasePart(installedVersion)) {
         throw const UpdateCheckException(UpdateCheckFailure.malformedManifest);
       }
-      return UpdateAvailable(manifest, target.pageUrl);
+      return UpdateAvailable(
+        manifest,
+        target.pageUrl,
+        Map<String, dynamic>.from(envelope as Map),
+      );
     } on UpdateCheckException catch (e) {
       return UpdateCheckFailed(e.reason);
     } catch (_) {

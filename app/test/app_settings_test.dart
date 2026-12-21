@@ -299,8 +299,45 @@ void main() {
         expect(s.updateLastCheckAt, isNull);
       });
 
+      test('aggiornamento trovato: JSON, copyWith e valori vuoti', () {
+        expect(
+            AppSettings.defaults()
+                .toJson()
+                .containsKey('update_found_envelope'),
+            isFalse);
+        expect(
+            AppSettings.defaults()
+                .toJson()
+                .containsKey('update_found_page_url'),
+            isFalse);
+        final s = AppSettings.defaults().copyWith(
+          updateFoundEnvelope: '{"a":1}',
+          updateFoundPageUrl: 'https://github.com/naturewhisp/aura/releases/x',
+        );
+        final json = s.toJson();
+        expect(json['update_found_envelope'], '{"a":1}');
+        expect(json['update_found_page_url'],
+            'https://github.com/naturewhisp/aura/releases/x');
+        expect(AppSettings.fromJson(json), equals(s));
+        expect(
+            s.copyWith(updateNoticeSeen: true).updateFoundEnvelope, '{"a":1}');
+        final cleared =
+            s.copyWith(updateFoundEnvelope: null, updateFoundPageUrl: null);
+        expect(cleared.updateFoundEnvelope, isNull);
+        expect(cleared.updateFoundPageUrl, isNull);
+        expect(
+            AppSettings.fromJson({'update_found_envelope': ''})
+                .updateFoundEnvelope,
+            isNull);
+        expect(() => AppSettings.fromJson({'update_found_page_url': 5}),
+            throwsFormatException);
+        expect(() => s.copyWith(updateFoundEnvelope: 5), throwsArgumentError);
+      });
+
       test('uguaglianza considera i campi degli aggiornamenti', () {
         final a = AppSettings.defaults();
+        expect(a, isNot(equals(a.copyWith(updateFoundEnvelope: 'x'))));
+        expect(a, isNot(equals(a.copyWith(updateFoundPageUrl: 'x'))));
         expect(a, isNot(equals(a.copyWith(updateCheckEnabled: false))));
         expect(a, isNot(equals(a.copyWith(updateNoticeSeen: true))));
         expect(a, isNot(equals(a.copyWith(updateLastCheckAt: 'x'))));

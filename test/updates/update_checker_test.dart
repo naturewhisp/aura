@@ -113,6 +113,30 @@ void main() {
     });
   });
 
+  group('isUpdateAllowed', () {
+    bool allowed(String installed, String version, {bool pre = false}) =>
+        isUpdateAllowed(
+            installedVersion: installed, version: version, isPrerelease: pre);
+
+    test('serve una versione più nuova', () {
+      expect(allowed('0.7.0', '0.7.1'), isTrue);
+      expect(allowed('0.7.1', '0.7.1'), isFalse);
+      expect(allowed('0.7.1', '0.7.0'), isFalse);
+    });
+
+    test('canale: ufficiale non vede candidate, candidate vede entrambe', () {
+      expect(allowed('0.7.0', '0.8.0-rc.1'), isFalse);
+      expect(allowed('0.7.0', '0.8.0', pre: true), isFalse);
+      expect(allowed('0.8.0-rc.1', '0.8.0-rc.2'), isTrue);
+      expect(allowed('0.8.0-rc.1', '0.8.0'), isTrue);
+    });
+
+    test('versioni non valide: mai ammesse', () {
+      expect(allowed('unknown', '0.7.1'), isFalse);
+      expect(allowed('0.7.0', 'x'), isFalse);
+    });
+  });
+
   group('parseReleaseFeed', () {
     late Object? fixture;
 
@@ -164,6 +188,31 @@ void main() {
       expect(parseReleaseFeed([insecure]).single.manifestUrl, isNull);
     });
 
+    test("l'elenco rifiuta indirizzi con credenziali", () {
+      final item = _feedItem('0.8.0');
+      final withCredentials = {
+        ...item,
+        'assets': [
+          {
+            'name': 'update-manifest.json',
+            'browser_download_url':
+                'https://user:pass@github.com/x/update-manifest.json',
+          },
+        ],
+      };
+      expect(parseReleaseFeed([withCredentials]).single.manifestUrl, isNull);
+    });
+
+    test('isAllowedUpdateUri: assoluto, https, host, senza credenziali', () {
+      expect(isAllowedUpdateUri(Uri.parse('https://github.com/a')), isTrue);
+      expect(isAllowedUpdateUri(Uri.parse('http://github.com/a')), isFalse);
+      expect(
+          isAllowedUpdateUri(Uri.parse('https://u:p@github.com/a')), isFalse);
+      expect(isAllowedUpdateUri(Uri.parse('https://u@github.com/a')), isFalse);
+      expect(isAllowedUpdateUri(Uri.parse('/relativo')), isFalse);
+      expect(isAllowedUpdateUri(Uri.parse('https:///a')), isFalse);
+    });
+
     test('JSON che non e una lista: malformedFeed', () {
       expect(
         () => parseReleaseFeed({'message': 'API rate limit'}),
@@ -192,6 +241,11 @@ void main() {
           trustStore: InMemoryCatalogTrustStore.fromKeys([
             CatalogPublicKey(
               keyId: _releaseKeyId,
+              algorithm: 'ed25519-v1',
+              rawKeyBytes: publicKey,
+            ),
+            CatalogPublicKey(
+              keyId: _developmentKeyId,
               algorithm: 'ed25519-v1',
               rawKeyBytes: publicKey,
             ),
@@ -249,6 +303,8 @@ void main() {
         available.pageUrl,
         'https://github.com/naturewhisp/aura/releases/tag/v0.7.1',
       );
+      expect(available.envelope['signature'], isA<String>());
+      expect(available.envelope['signedPayload'], isA<Map>());
     });
 
     test('nessuna versione con elenco: UpToDate e una sola richiesta',
@@ -274,8 +330,8 @@ void main() {
         _manifestUri('0.7.1'):
             jsonEncode(await signed('0.7.1', keyId: _developmentKeyId)),
       });
-      final result = await run(transport);
-      expect(result, isA<UpdateCheckFailed>());
+      expectFailed(
+          await run(transport), UpdateCheckFailure.keyNotAllowedForKind);
     });
 
     test('ufficiale: RC con flag falso non produce mai UpdateAvailable',

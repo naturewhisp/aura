@@ -37,7 +37,7 @@ List<PublishedRelease> parseReleaseFeed(Object? json) {
     if (tag is! String || !tag.startsWith('v') || pageUrl is! String) continue;
     final version = tag.substring(1);
     if (!ReleaseVersionComparer.isValidSemVer(version)) continue;
-    if (!pageUrl.startsWith(_pagePrefix)) continue;
+    if (!isOfficialReleasePageUrl(pageUrl)) continue;
     releases.add(
       PublishedRelease(
         version: version,
@@ -57,16 +57,48 @@ Uri? _manifestUrlOf(Object? assets) {
     final url = asset['browser_download_url'];
     if (url is! String) return null;
     final uri = Uri.tryParse(url);
-    if (uri == null || uri.scheme != 'https' || uri.host.isEmpty) return null;
+    if (uri == null || !isAllowedUpdateUri(uri)) return null;
     return uri;
   }
   return null;
 }
 
+/// Vero se [url] è una pagina del repository ufficiale delle release.
+bool isOfficialReleasePageUrl(String url) => url.startsWith(_pagePrefix);
+
+/// Vero se [uri] è assoluto, `https`, con host e senza credenziali.
+bool isAllowedUpdateUri(Uri uri) =>
+    uri.isAbsolute &&
+    uri.scheme == 'https' &&
+    uri.host.isNotEmpty &&
+    uri.userInfo.isEmpty;
+
 /// Vero se la versione SemVer ha una parte di pre-release (prima dei metadati
 /// di build `+...`), come per le release candidate.
 bool hasPreReleasePart(String version) =>
     version.split('+').first.contains('-');
+
+/// Regola del canale: [version] è una proposta ammessa per chi ha
+/// [installedVersion]? Deve essere più nuova; chi ha una versione ufficiale
+/// vede solo versioni ufficiali. Il flag di GitHub non è firmato: il canale si
+/// decide dalla versione, e [isPrerelease] vale solo se noto.
+bool isUpdateAllowed({
+  required String installedVersion,
+  required String version,
+  bool isPrerelease = false,
+}) {
+  if (!ReleaseVersionComparer.isValidSemVer(installedVersion) ||
+      !ReleaseVersionComparer.isValidSemVer(version)) {
+    return false;
+  }
+  if (!hasPreReleasePart(installedVersion) &&
+      (isPrerelease || hasPreReleasePart(version))) {
+    return false;
+  }
+  return ReleaseVersionComparer.compareVersionStrings(
+          version, installedVersion) >
+      0;
+}
 
 /// Sceglie la versione da proporre. Chi ha una versione ufficiale vede solo
 /// versioni ufficiali; chi ha una candidate vede anche le candidate. Le
@@ -76,18 +108,14 @@ PublishedRelease? pickUpdateTarget({
   required List<PublishedRelease> releases,
 }) {
   if (!ReleaseVersionComparer.isValidSemVer(installedVersion)) return null;
-  final installedIsCandidate = hasPreReleasePart(installedVersion);
   PublishedRelease? best;
   for (final release in releases) {
     if (release.manifestUrl == null) continue;
-    // Il flag di GitHub non è firmato: il canale si decide dalla versione.
-    if (!installedIsCandidate &&
-        (release.isPrerelease || hasPreReleasePart(release.version))) {
-      continue;
-    }
-    if (ReleaseVersionComparer.compareVersionStrings(
-            release.version, installedVersion) <=
-        0) {
+    if (!isUpdateAllowed(
+      installedVersion: installedVersion,
+      version: release.version,
+      isPrerelease: release.isPrerelease,
+    )) {
       continue;
     }
     if (best == null ||

@@ -37,6 +37,10 @@ Future<void> main() async {
 
   final controllerNotifier = GameControllerNotifier(
     initialState: initialState,
+    updateChecker: UpdateChecker(
+      transport: IoUpdateHttpTransport(),
+      verifier: UpdateManifestVerifier(trustStore: BundledCatalogTrustStore()),
+    ),
   );
 
   runApp(AuraApp(notifier: controllerNotifier));

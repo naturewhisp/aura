@@ -62,6 +62,10 @@ Future<AuraApp> createAndroidApp({AndroidInferenceBridge? bridge}) async {
     },
     cancelInference: engine.cancelGeneration,
     inferenceTimeouts: _noAgentTimeouts,
+    updateChecker: UpdateChecker(
+      transport: IoUpdateHttpTransport(),
+      verifier: UpdateManifestVerifier(trustStore: BundledCatalogTrustStore()),
+    ),
   );
   Future<bool> engineReady() async => switch (choice.mode) {
         AndroidEngineMode.standard => (await models.status()).present,

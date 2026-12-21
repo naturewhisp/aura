@@ -63,6 +63,11 @@ Uri? _manifestUrlOf(Object? assets) {
   return null;
 }
 
+/// Vero se la versione SemVer ha una parte di pre-release (prima dei metadati
+/// di build `+...`), come per le release candidate.
+bool hasPreReleasePart(String version) =>
+    version.split('+').first.contains('-');
+
 /// Sceglie la versione da proporre. Chi ha una versione ufficiale vede solo
 /// versioni ufficiali; chi ha una candidate vede anche le candidate. Le
 /// versioni senza elenco firmato si saltano.
@@ -71,11 +76,15 @@ PublishedRelease? pickUpdateTarget({
   required List<PublishedRelease> releases,
 }) {
   if (!ReleaseVersionComparer.isValidSemVer(installedVersion)) return null;
-  final installedIsCandidate = installedVersion.contains('-');
+  final installedIsCandidate = hasPreReleasePart(installedVersion);
   PublishedRelease? best;
   for (final release in releases) {
     if (release.manifestUrl == null) continue;
-    if (!installedIsCandidate && release.isPrerelease) continue;
+    // Il flag di GitHub non è firmato: il canale si decide dalla versione.
+    if (!installedIsCandidate &&
+        (release.isPrerelease || hasPreReleasePart(release.version))) {
+      continue;
+    }
     if (ReleaseVersionComparer.compareVersionStrings(
             release.version, installedVersion) <=
         0) {

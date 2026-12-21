@@ -98,6 +98,12 @@ void main() {
       expect(pick('unknown', [_rel('0.7.0')]), isNull);
     });
 
+    test('ufficiale: un tag RC con flag prerelease falso non e proposto', () {
+      expect(pick('0.7.0', [_rel('0.8.0-rc.1')]), isNull);
+      expect(pick('0.7.0', [_rel('0.8.0-rc.1'), _rel('0.7.1')]), '0.7.1');
+      expect(pick('0.7.0', [_rel('0.8.0-rc.1+b5')]), isNull);
+    });
+
     test('salta la piu recente senza elenco (Review Focus 1)', () {
       expect(
         pick('0.6.0', [_rel('0.7.1', manifest: false), _rel('0.7.0')]),
@@ -270,6 +276,42 @@ void main() {
       });
       final result = await run(transport);
       expect(result, isA<UpdateCheckFailed>());
+    });
+
+    test('ufficiale: RC con flag falso non produce mai UpdateAvailable',
+        () async {
+      final transport = _FakeTransport({
+        _feedUri: jsonEncode([_feedItem('0.8.0-rc.1')]),
+        _manifestUri('0.8.0-rc.1'): jsonEncode(
+          await signed('0.8.0-rc.1', kind: UpdateReleaseKind.candidate),
+        ),
+      });
+      expect(await run(transport), isA<UpToDate>());
+    });
+
+    test('ufficiale: elenco candidate per un tag ufficiale e rifiutato',
+        () async {
+      final transport = _FakeTransport({
+        _feedUri: jsonEncode([_feedItem('0.7.1')]),
+        _manifestUri('0.7.1'): jsonEncode(
+          await signed('0.7.1-rc.1', kind: UpdateReleaseKind.candidate),
+        ),
+      });
+      final r = await run(transport);
+      expectFailed(r, UpdateCheckFailure.malformedManifest);
+    });
+
+    test('candidate installata: riceve una candidate', () async {
+      final transport = _FakeTransport({
+        _feedUri: jsonEncode([_feedItem('0.8.0-rc.2', pre: true)]),
+        _manifestUri('0.8.0-rc.2'): jsonEncode(
+          await signed('0.8.0-rc.2', kind: UpdateReleaseKind.candidate),
+        ),
+      });
+      expect(
+        await run(transport, installed: '0.8.0-rc.1'),
+        isA<UpdateAvailable>(),
+      );
     });
 
     test('elenco non JSON: malformedManifest', () async {

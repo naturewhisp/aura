@@ -79,6 +79,10 @@ final class UpdateChecker {
       if (manifest.version != target.version) {
         throw const UpdateCheckException(UpdateCheckFailure.malformedManifest);
       }
+      if (manifest.releaseKind == UpdateReleaseKind.candidate &&
+          !hasPreReleasePart(installedVersion)) {
+        throw const UpdateCheckException(UpdateCheckFailure.malformedManifest);
+      }
       return UpdateAvailable(manifest, target.pageUrl);
     } on UpdateCheckException catch (e) {
       return UpdateCheckFailed(e.reason);

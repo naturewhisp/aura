@@ -1088,7 +1088,7 @@ Il motore di gioco centralizza e parametrizza tutti i fattori di bilanciamento m
     *   `fully_visible`: Barre grafiche e cifre esatte (0-100) visibili in tempo reale.
     *   `qualitative`: I valori numerici precisi sono nascosti. La UI mostra stati leggibili ma non esatti (es. `STABILE`, `IN TENSIONE`, `INSTABILE`, `CRITICO`) e segnali diegetici di de-escalation.
     *   `corrupted`: I valori numerici precisi sono nascosti. La UI mostra solo indicatori qualitativi degradati, glitchati o con ritardo di aggiornamento di 1 turno.
-    *   *Stato di implementazione (2026-11-30):* in tutte le visibilità le barre mostrano la quantità esatta; cambiano le etichette (cifre, stati qualitativi o stati storpiati). Con `corrupted` la telemetria è in ritardo di un turno (`GameControllerNotifier.telemetryMetrics`); esiti, override e voce usano i valori reali. Con `fully_visible` e `qualitative` un calo di allerta di almeno 5 punti in un turno mostra il segnale diegetico «SEGNALE: TENSIONE IN CALO» (`isDeEscalating`).
+    *   *Stato di implementazione (2026-11-30):* in tutte le visibilità le barre mostrano la quantità esatta; cambiano le etichette (cifre, stati qualitativi o stati storpiati). Con `corrupted` la telemetria è in ritardo di un turno (`GameControllerNotifier.telemetryMetrics`); esiti, override e voce usano i valori reali. Con `fully_visible` e `qualitative` un calo di allerta di almeno 5 punti in un turno mostra il segnale diegetico «SEGNALE: TENSIONE IN CALO» (`isDeEscalating`). Dal 2026-12-22 solo un turno vero aggiorna la telemetria: prima `/hint` esauriti, `/override` negati e il ripristino della partita mostravano subito i valori reali.
 *   `autocomplete_enabled` (bool): Abilita o disabilita i suggerimenti di autocompletamento in linea nella barra di input.
 *   `history_navigation_enabled` (bool): Consente all'utente di richiamare i comandi passati con i tasti freccia. Se disabilitato, l'utente deve digitare ogni input da zero (simulando una degradazione del buffer della console).
 *   `hints_allowed` (int): Numero massimo di suggerimenti utilizzabili durante la partita. Se `-1`, non c'è limite.
@@ -1158,7 +1158,7 @@ Il sistema di assistenza ha tre livelli con ruoli distinti.
    - l'opzione **«Assistenza canale»** è un interruttore unico, attivo di default, e non ha effetto in Difficile, dove le note non compaiono mai;
    - il profilo (`operational_notes.json` nella cartella dati) ricorda l'interruttore e quali note sono state incontrate almeno una volta.
 2. **Manuale operativo** (riferimento completo):
-   - è la voce 5 del menu principale e si apre anche in partita con `/manuale`, come pannello sovrapposto che si chiude con ESC;
+   - è la voce 5 del menu principale e si apre anche in partita con `/manuale` (o `/help`, `/aiuto`), come pannello sovrapposto che si chiude con ESC;
    - mostra **sempre tutte** le note N1–N17: descrivono effetti visibili e non regole, quindi non rivelano nulla di sfruttabile;
    - le note già incontrate in partita portano la spunta «già incontrata».
 3. **Riepilogo di fine partita** (resoconto per migliorare): sempre visibile, in tutte le difficoltà e indipendentemente dall'assistenza canale.
@@ -2962,7 +2962,9 @@ Elementi:
 - ripristino sessione;
 - cronologia replay;
 - menu configurazione;
-- auto-save tramite `active_session.json`.
+- auto-save tramite `active_session.json`;
+- avvisi del canale (`GameControllerNotifier.channelNotice`, dal 2026-12-22), distinti dalle battute di PANOPTICON: comando inesistente o `/override` senza testo (nessun turno consumato), partita non salvata (il primo `/menu` resta in partita e avvisa), messaggio non inviato (la partita torna com'era);
+- sessione, replay e frammenti scritti con `AtomicTextFile`: una scrittura interrotta lascia il file di prima. Un replay illeggibile non impedisce il ripristino.
 
 #### 4.8 Scripted Tutorial ("Progetto Sindrome") — Stato: completata
 
@@ -2971,6 +2973,7 @@ Obiettivi:
 - tutorial guidato per Imperativo, Dissonanza e Allerta;
 - input lock e hint contestuali;
 - onboarding senza documentazione esterna;
+- telemetria sempre leggibile: il tutorial usa il profilo Standard qualunque sia la difficoltà predefinita;
 - uscita verso partita normale.
 
 #### 4.9 Advanced Endgame Sequences (Breach & Lockout) — Stato: completata

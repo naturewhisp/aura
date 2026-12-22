@@ -986,7 +986,10 @@ class _Notifier extends GameControllerNotifier {
   }
 
   @override
-  Future<void> resumeGame() => _open('resumeGame');
+  Future<bool> resumeGame() async {
+    await _open('resumeGame');
+    return true;
+  }
 
   @override
   Future<void> startTutorial() => _open('startTutorial');

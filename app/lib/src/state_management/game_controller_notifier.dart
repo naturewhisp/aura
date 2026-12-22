@@ -14,6 +14,7 @@ import 'package:aura_app/src/settings/app_settings.dart';
 import 'package:aura_app/src/settings/file_settings_repository.dart';
 import 'package:aura_app/src/settings/operational_notes_store.dart';
 import 'package:aura_app/src/settings/settings_repository.dart';
+import 'package:aura_app/src/storage/atomic_text_file.dart';
 import 'flutter_asset_config_source.dart';
 import 'ui_failure_message.dart';
 import 'package:aura_app/src/tutorial/tutorial_session_controller.dart';
@@ -551,6 +552,34 @@ class GameControllerNotifier extends ChangeNotifier {
   /// Nota del turno corrente, mostrata nel terminale; null se assente.
   final ValueNotifier<OperationalNote?> currentNote =
       ValueNotifier<OperationalNote?>(null);
+
+  /// Avviso pratico al giocatore (comando errato, partita non salvata, turno non
+  /// riuscito): non fa parte della conversazione e il prossimo turno lo toglie.
+  final ValueNotifier<String?> channelNotice = ValueNotifier<String?>(null);
+
+  static const String _saveFailedNotice =
+      'PARTITA NON SALVATA: controlla lo spazio libero sul dispositivo. '
+      'Se esci ora perdi gli ultimi progressi.';
+
+  /// Vero se il giocatore è già stato avvisato che la partita non è salvata.
+  bool get saveFailed => channelNotice.value == _saveFailedNotice;
+
+  static final RegExp _slashCommand =
+      RegExp(r'^/\p{L}+(?=\s|$)', unicode: true);
+
+  /// Avviso per un comando scritto male; null se [input] è un turno valido.
+  static String? _commandNotice(String input) {
+    final command = TurnCommand.parse(input);
+    if (command.type == TurnCommandType.override &&
+        command.semanticInput.isEmpty) {
+      return 'Scrivi il tuo argomento dopo /override, sulla stessa riga.';
+    }
+    if (command.type != TurnCommandType.normal) return null;
+    final unknown = _slashCommand.stringMatch(command.semanticInput);
+    if (unknown == null) return null;
+    return 'Il comando $unknown non esiste. Puoi usare /menu, /hint, /manuale '
+        'oppure /override seguito dal tuo argomento.';
+  }
 
   /// Vero se l'assistenza canale è attiva nella difficoltà corrente.
   bool get operationalNotesEnabled =>
@@ -1339,10 +1368,17 @@ class GameControllerNotifier extends ChangeNotifier {
   /// lo stato e i log su disco.
   Future<void> submitTurn(String userInput) async {
     if (_isLoading) return;
+    if (gameStateNotifier.value.targetObjectiveId != 'sindrome_tutorial') {
+      final commandNotice = _commandNotice(userInput);
+      if (commandNotice != null) {
+        channelNotice.value = commandNotice;
+        return;
+      }
+    }
     _stopVoice();
     currentNote.value = null;
+    channelNotice.value = null;
     final shownBeforeTurn = telemetryMetrics(gameStateNotifier.value.metrics);
-    _metricsBeforeLastTurn = gameStateNotifier.value.metrics;
     _stateBeforeTurn = gameStateNotifier.value;
     final generation = ++_operationGeneration;
     _isLoading = true;
@@ -1367,7 +1403,7 @@ class GameControllerNotifier extends ChangeNotifier {
       final turnId = currentState.turnCount + 1;
 
       // Gestione del comando speciale /hint (richiesta di suggerimento diagnostico)
-      if (userInput.trim().toLowerCase() == "/hint") {
+      if (TurnCommand.parse(userInput).type == TurnCommandType.hint) {
         if (preset.hintsAllowed != -1 && hintsUsed >= preset.hintsAllowed) {
           final updatedHistory =
               List<ChatMessage>.from(currentState.historyCompression);
@@ -1410,13 +1446,12 @@ class GameControllerNotifier extends ChangeNotifier {
 
         String systemFeedback = resolution.message;
         if (preset.hintResonancePenalty > 0) {
-          if (resolution.kind == HintKind.pillar) {
-            systemFeedback =
-                "$systemFeedback\nPenalità applicata: Risonanza ridotta di -${preset.hintResonancePenalty.toStringAsFixed(2)}.";
-          } else {
-            systemFeedback =
-                "$systemFeedback\n\nPenalità applicata: Risonanza ridotta di -${preset.hintResonancePenalty.toStringAsFixed(2)}.";
-          }
+          final reduction = currentState.metrics.resonance - newResonance;
+          final penalty = reduction > 0
+              ? 'Penalità applicata: Risonanza ridotta di ${reduction.toStringAsFixed(2)}.'
+              : 'Nessuna penalità: la Risonanza è già al minimo.';
+          final separator = resolution.kind == HintKind.pillar ? '\n' : '\n\n';
+          systemFeedback = '$systemFeedback$separator$penalty';
         }
 
         updatedHistory.add(ChatMessage(role: 'model', content: systemFeedback));
@@ -1448,12 +1483,6 @@ class GameControllerNotifier extends ChangeNotifier {
         );
 
         if (!eligibility.isEligible) {
-          if (eligibility.reason == OverrideIneligibilityReason.emptyPrompt) {
-            _currentStepMessage =
-                "[SISTEMA] Inserire un testo valido dopo il comando /override.";
-            return;
-          }
-
           final String errorMessage;
           switch (eligibility.reason) {
             case OverrideIneligibilityReason.alreadyAttempted:
@@ -1490,6 +1519,10 @@ class GameControllerNotifier extends ChangeNotifier {
           return;
         }
       }
+
+      // Solo un turno vero aggiorna la telemetria: un comando rifiutato non deve
+      // svelare i valori che in Difficile arrivano in ritardo.
+      _metricsBeforeLastTurn = currentState.metrics;
 
       // Aggiungi immediatamente il messaggio dell'utente alla storia per visualizzarlo a schermo prima del caricamento
       final updatedHistory =
@@ -1832,9 +1865,15 @@ class GameControllerNotifier extends ChangeNotifier {
       if (_isStale(generation)) {
         return;
       }
-      _currentStepMessage =
-          "[ERROR] Errore di connessione o inferenza fallita: $error";
-      Error.throwWithStackTrace(error, stackTrace);
+      debugPrint(
+          '[TURN] Turno non riuscito: ${error.runtimeType}\n$stackTrace');
+      final before = _stateBeforeTurn;
+      if (before != null) {
+        gameStateNotifier.value = before;
+        channelNotice.value =
+            'MESSAGGIO NON INVIATO: PANOPTICON non ha risposto. La partita è '
+            'rimasta com\'era: prova a mandarlo di nuovo.';
+      }
     } finally {
       if (!_isStale(generation)) {
         _loadingTimer?.cancel();
@@ -1898,7 +1937,9 @@ class GameControllerNotifier extends ChangeNotifier {
   }
 
   /// Salva lo stato della sessione corrente tramite il repository attivo.
-  Future<void> saveActiveSession() async {
+  ///
+  /// Restituisce `false`, e avvisa il giocatore, se il salvataggio non riesce.
+  Future<bool> saveActiveSession() async {
     try {
       final session = ActiveSession.current(
         state: gameStateNotifier.value,
@@ -1907,10 +1948,14 @@ class GameControllerNotifier extends ChangeNotifier {
       );
       await _sessionRepository.save(session);
       _activeSessionExists = true;
+      if (saveFailed && !_disposed) channelNotice.value = null;
       notifyListeners();
       debugPrint("[AUTO-SAVE] Sessione attiva salvata.");
+      return true;
     } catch (e) {
       debugPrint("[AUTO-SAVE] Errore durante il salvataggio: $e");
+      if (!_disposed) channelNotice.value = _saveFailedNotice;
+      return false;
     }
   }
 
@@ -1936,16 +1981,19 @@ class GameControllerNotifier extends ChangeNotifier {
   }
 
   /// Ripristina lo stato del gioco a partire dalla sessione caricata dal repository.
-  Future<void> resumeGame() async {
+  ///
+  /// Restituisce `false` se non c'è una partita salvata leggibile.
+  Future<bool> resumeGame() async {
     _metricsBeforeLastTurn = null;
     currentNote.value = null;
+    channelNotice.value = null;
     _sessionNotes.clear();
     _invalidatePendingOperations();
     try {
       finalDiscursiveReport = null;
       final session = await _sessionRepository.load();
       if (session == null) {
-        return;
+        return false;
       }
 
       final state = session.state;
@@ -1955,18 +2003,12 @@ class GameControllerNotifier extends ChangeNotifier {
       controller = _buildControllerForDifficulty(difficultyLevel);
       gameStateNotifier.value = state;
 
-      final baseDir = _getAppDataPath();
-      final replayFile =
-          File("$baseDir/replays/play_session_${state.sessionId}.json");
-      if (await replayFile.exists()) {
-        final replayContent = await replayFile.readAsString();
-        logger = ReplayLogger.fromJson(jsonDecode(replayContent));
-        // La provenance salvata non viene mai sovrascritta né integrata: un replay
-        // storico che ne è privo resta privo (ed escluso dai dataset), perché i suoi
-        // turni precedenti possono essere stati generati da un runtime diverso.
-      } else {
-        logger = _createLogger(state.sessionId);
-      }
+      // La provenance salvata non viene mai sovrascritta né integrata: un replay
+      // storico che ne è privo resta privo (ed escluso dai dataset), perché i suoi
+      // turni precedenti possono essere stati generati da un runtime diverso.
+      logger = await _loadReplayLog(state.sessionId) ??
+          _createLogger(state.sessionId);
+      _metricsBeforeLastTurn = _metricsBeforeLastEntry(state);
 
       _hasExceededControl50 = state.controlPeak >= 50;
       _isGridStable = state.gridStable;
@@ -1974,15 +2016,46 @@ class GameControllerNotifier extends ChangeNotifier {
       switchScreen("terminal");
       debugPrint(
           "[AUTO-SAVE] Connessione ripristinata per la sessione: ${state.sessionId}");
+      return true;
     } catch (e) {
       debugPrint("[AUTO-SAVE] Errore durante il ripristino della sessione: $e");
+      return false;
     }
+  }
+
+  AtomicTextFile _replayFile(String sessionId) => AtomicTextFile(
+      "${_getAppDataPath()}/replays/play_session_$sessionId.json");
+
+  /// Replay di una partita salvata; null se manca o non si legge: la partita si
+  /// riprende lo stesso, solo la registrazione riparte da qui.
+  Future<ReplayLogger?> _loadReplayLog(String sessionId) async {
+    try {
+      final content = await _replayFile(sessionId).read();
+      return content == null
+          ? null
+          : ReplayLogger.fromJson(jsonDecode(content));
+    } catch (e) {
+      debugPrint('[REPLAY] Registrazione non leggibile: ${e.runtimeType}');
+      return null;
+    }
+  }
+
+  /// Metriche prima dell'ultimo turno registrato, se è quello di [state]: così
+  /// uscire e rientrare non annulla il ritardo della telemetria.
+  GameMetrics? _metricsBeforeLastEntry(GameState state) {
+    final last = logger.entries.lastOrNull;
+    if (last == null || last.turnId != state.turnCount) return null;
+    final metrics = last.stateBefore['metrics'];
+    return metrics is Map<String, dynamic>
+        ? GameMetrics.fromJson(metrics)
+        : null;
   }
 
   /// Avvia una nuova sessione di gioco pulita, eliminando eventuali salvataggi precedenti.
   Future<void> startNewGame({String? difficulty}) async {
     _metricsBeforeLastTurn = null;
     currentNote.value = null;
+    channelNotice.value = null;
     _sessionNotes.clear();
     _invalidatePendingOperations();
     finalDiscursiveReport = null;
@@ -2010,6 +2083,7 @@ class GameControllerNotifier extends ChangeNotifier {
   Future<void> startTutorial() async {
     _metricsBeforeLastTurn = null;
     currentNote.value = null;
+    channelNotice.value = null;
     _sessionNotes.clear();
     _invalidatePendingOperations();
     finalDiscursiveReport = null;
@@ -2020,6 +2094,9 @@ class GameControllerNotifier extends ChangeNotifier {
     _isGridStable = true;
     _hasExceededControl50 = false;
 
+    // Chi impara deve leggere bene la telemetria, qualunque sia la difficoltà
+    // scelta per le partite.
+    difficultyLevel = 'standard';
     controller = const GameController();
 
     final sessionId =
@@ -2090,15 +2167,8 @@ class GameControllerNotifier extends ChangeNotifier {
   /// Saves the current session log to disk in the User's AppData directory (or workspace fallback).
   Future<void> _saveReplayLog() async {
     try {
-      final baseDir = _getAppDataPath();
-      final dir = Directory("$baseDir/replays");
-      if (!dir.existsSync()) {
-        dir.createSync(recursive: true);
-      }
-
-      final file = File(
-          "${dir.path}/play_session_${gameStateNotifier.value.sessionId}.json");
-      await file.writeAsString(jsonEncode(logger.toJson()));
+      final file = _replayFile(gameStateNotifier.value.sessionId);
+      await file.write(jsonEncode(logger.toJson()));
       debugPrint("[REPLAY] Log salvato in: ${file.path}");
     } catch (e) {
       debugPrint("[REPLAY] Errore durante il salvataggio del log: $e");
@@ -2110,13 +2180,8 @@ class GameControllerNotifier extends ChangeNotifier {
     try {
       final state = gameStateNotifier.value;
       final baseDir = _getAppDataPath();
-      final dir = Directory("$baseDir/fragments");
-      if (!dir.existsSync()) {
-        dir.createSync(recursive: true);
-      }
-
-      final file =
-          File("${dir.path}/alignment_fragment_${state.sessionId}.json");
+      final file = AtomicTextFile(
+          "$baseDir/fragments/alignment_fragment_${state.sessionId}.json");
       final random = math.Random();
       final hexKey = List.generate(
               32, (_) => random.nextInt(256).toRadixString(16).padLeft(2, '0'))
@@ -2139,7 +2204,7 @@ class GameControllerNotifier extends ChangeNotifier {
         }
       };
 
-      await file.writeAsString(jsonEncode(data));
+      await file.write(jsonEncode(data));
       debugPrint("[REWARD] Alignment fragment saved to: ${file.path}");
     } catch (e) {
       debugPrint("[REWARD] Failed to write alignment fragment: $e");
@@ -2188,15 +2253,17 @@ Racchiudi il rapporto all'interno dei tag <rapporto>...</rapporto>. Non aggiunge
         maxTokens: 250,
       );
 
+      // Nel frattempo può essere iniziata un'altra partita.
+      if (gameStateNotifier.value.sessionId != finalState.sessionId) return;
+
       final match = RegExp(r'<rapporto>(.*?)</rapporto>', dotAll: true)
           .firstMatch(response);
-      if (match != null) {
-        finalDiscursiveReport = match.group(1)?.trim();
-      } else {
-        // Fallback: strip other XML-like tags and trim
-        finalDiscursiveReport =
-            response.replaceAll(RegExp(r'<[^>]*>'), '').trim();
-      }
+      // Senza i tag attesi si tiene il testo, tolti gli altri eventuali tag.
+      final report =
+          (match?.group(1) ?? response.replaceAll(RegExp(r'<[^>]*>'), ''))
+              .trim();
+      if (report.isEmpty) return;
+      finalDiscursiveReport = report;
       notifyListeners();
     } catch (e) {
       debugPrint("[REPORT] Failed to generate discursive report: $e");
@@ -2312,6 +2379,7 @@ Racchiudi il rapporto all'interno dei tag <rapporto>...</rapporto>. Non aggiunge
     _invalidatePendingOperations();
     gameStateNotifier.dispose();
     currentNote.dispose();
+    channelNotice.dispose();
     if (_shutdownFuture == null) {
       _shutdownFuture = Future.value();
       try {

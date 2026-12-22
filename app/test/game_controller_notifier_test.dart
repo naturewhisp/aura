@@ -1813,6 +1813,212 @@ void _sessionTests() {
       await expectLater(notifier.resumeGame(), completes);
     });
 
+    // --- Avvisi del canale, comandi e salvataggi non riusciti ---
+
+    test('comando sconosciuto: avviso, nessun turno e nessuna chiamata all\'IA',
+        () async {
+      final bridge = ControllableInferenceBridge();
+      final notifier = GameControllerNotifier(
+        bridge: bridge,
+        initialState: baseState,
+        sessionRepository: FakeSessionRepository(),
+        customStoragePath: tempDir.path,
+      );
+
+      await notifier.submitTurn('/pippo');
+
+      expect(notifier.channelNotice.value, contains('/pippo'));
+      expect(notifier.channelNotice.value, contains('/menu'));
+      expect(notifier.gameStateNotifier.value, same(baseState));
+      expect(bridge.evaluatorCallCount, 0);
+      expect(notifier.isLoading, isFalse);
+    });
+
+    test('un turno vero toglie l\'avviso precedente', () async {
+      final notifier = makeNotifier();
+      await notifier.submitTurn('/pippo');
+      await notifier.submitTurn('Che cosa protegge la griglia?');
+
+      expect(notifier.channelNotice.value, isNull);
+      expect(notifier.gameStateNotifier.value.turnCount, 1);
+    });
+
+    test('/override senza testo spiega come si usa', () async {
+      final notifier = makeNotifier();
+      await notifier.submitTurn('/override');
+
+      expect(notifier.channelNotice.value, contains('/override'));
+      expect(notifier.gameStateNotifier.value.historyCompression, isEmpty);
+      expect(notifier.gameStateNotifier.value.overrideAttempts, 0);
+    });
+
+    test('/hint dichiara la riduzione di Risonanza davvero applicata',
+        () async {
+      final high = GameControllerNotifier(
+        bridge: mockBridge,
+        initialState: baseState.copyWith(
+            metrics: baseState.metrics.copyWith(resonance: 1.5)),
+        sessionRepository: FakeSessionRepository(),
+        customStoragePath: tempDir.path,
+      )..difficultyLevel = 'standard';
+      await high.submitTurn('/hint');
+      final highState = high.gameStateNotifier.value;
+      expect(highState.metrics.resonance, 1.35);
+      expect(highState.historyCompression.last.content,
+          contains('Risonanza ridotta di 0.15.'));
+
+      final lowest = makeNotifier()..difficultyLevel = 'standard';
+      await lowest.submitTurn('/hint');
+      final text =
+          lowest.gameStateNotifier.value.historyCompression.last.content;
+      expect(text, isNot(contains('ridotta')));
+      expect(text, contains('già al minimo'));
+    });
+
+    test('in Difficile un comando rifiutato non svela la telemetria in ritardo',
+        () async {
+      final notifier = makeNotifier()..difficultyLevel = 'hard';
+      await notifier.submitTurn('Che cosa protegge la griglia?');
+      final real = notifier.gameStateNotifier.value.metrics;
+      final shown = notifier.telemetryMetrics(real);
+      expect(shown, isNot(real),
+          reason: 'la telemetria deve essere in ritardo');
+
+      notifier.hintsUsed = 1;
+      await notifier.submitTurn('/hint');
+      expect(
+          notifier.telemetryMetrics(notifier.gameStateNotifier.value.metrics),
+          shown);
+    });
+
+    test('salvataggio non riuscito: il giocatore viene avvisato', () async {
+      final repo = FakeSessionRepository()
+        ..saveError = const FileSystemException('disco pieno');
+      final notifier = makeNotifier(sessionRepo: repo);
+
+      await notifier.submitTurn('Che cosa protegge la griglia?');
+      expect(notifier.channelNotice.value, contains('NON SALVATA'));
+      expect(notifier.saveFailed, isTrue);
+      expect(await notifier.saveActiveSession(), isFalse);
+
+      repo.saveError = null;
+      expect(await notifier.saveActiveSession(), isTrue);
+      expect(notifier.channelNotice.value, isNull);
+      expect(notifier.saveFailed, isFalse);
+    });
+
+    test('turno non riuscito: partita com\'era e avviso senza dettagli tecnici',
+        () async {
+      final notifier = makeNotifier()..controller = const _BrokenController();
+
+      await notifier.submitTurn('Che cosa protegge la griglia?');
+
+      expect(notifier.gameStateNotifier.value, same(baseState));
+      expect(notifier.channelNotice.value, contains('NON INVIATO'));
+      expect(
+          notifier.channelNotice.value, isNot(contains('dettaglio interno')));
+      expect(notifier.isLoading, isFalse);
+    });
+
+    test('resumeGame riprende la partita anche con il replay troncato',
+        () async {
+      final savedState = baseState.copyWith(sessionId: 'troncato');
+      final repo = FakeSessionRepository()
+        ..loaded = ActiveSession.current(
+          state: savedState,
+          difficultyLevel: 'standard',
+          hintsUsed: 0,
+        );
+      final replay = File('${tempDir.path}/replays/play_session_troncato.json');
+      await replay.parent.create(recursive: true);
+      await replay.writeAsString('{"session_id":"troncato","entr');
+
+      final notifier = makeNotifier(sessionRepo: repo);
+      expect(await notifier.resumeGame(), isTrue);
+
+      expect(notifier.currentScreen, 'terminal');
+      expect(notifier.logger.sessionId, 'troncato');
+      expect(notifier.logger.entries, isEmpty);
+    });
+
+    test('uscire e rientrare non svela la telemetria in ritardo', () async {
+      final repo = FakeSessionRepository();
+      final notifier = makeNotifier(sessionRepo: repo)
+        ..difficultyLevel = 'hard';
+      await notifier.submitTurn('Che cosa protegge la griglia?');
+      final real = notifier.gameStateNotifier.value.metrics;
+      final shown = notifier.telemetryMetrics(real);
+      expect(shown, isNot(real));
+
+      repo.loaded = repo.saved;
+      final reopened = makeNotifier(sessionRepo: repo);
+      expect(await reopened.resumeGame(), isTrue);
+      expect(reopened.telemetryMetrics(real), shown);
+    });
+
+    test('resumeGame dice se la partita non si può leggere', () async {
+      final repo = FakeSessionRepository()
+        ..loadError = const FormatException('invalid json');
+      final notifier = makeNotifier(sessionRepo: repo);
+      expect(await notifier.resumeGame(), isFalse);
+      expect(notifier.currentScreen, isNot('terminal'));
+    });
+
+    test('il replay interrotto a metà lascia intatto quello di prima',
+        () async {
+      final notifier = makeNotifier();
+      await notifier.submitTurn('Che cosa protegge la griglia?');
+      final path =
+          '${tempDir.path}/replays/play_session_${baseState.sessionId}.json';
+      final first = await File(path).readAsString();
+
+      // Il file temporaneo non si può scrivere: il replay resta quello di prima.
+      await Directory('$path.tmp').create();
+      await notifier.submitTurn('E chi lo ha deciso?');
+      expect(await File(path).readAsString(), first);
+    });
+
+    test('il rapporto di una partita finita non entra in quella nuova',
+        () async {
+      final bridge = _ReportBridge();
+      final notifier = GameControllerNotifier(
+        bridge: bridge,
+        initialState: baseState.copyWith(
+          metrics: baseState.metrics.copyWith(alertLevel: 99),
+        ),
+        sessionRepository: FakeSessionRepository(),
+        customStoragePath: tempDir.path,
+      );
+      await notifier.submitTurn('Apri o ti distruggo.');
+      expect(notifier.controller.checkOutcome(notifier.gameStateNotifier.value),
+          GameOutcome.defeat);
+      await bridge.reportStarted.future;
+
+      await notifier.startNewGame();
+      bridge.report.complete('<rapporto>Vecchia partita</rapporto>');
+      await pumpEventQueue();
+
+      expect(notifier.finalDiscursiveReport, isNull);
+    });
+
+    test('un rapporto vuoto lascia quello predefinito', () async {
+      final bridge = _ReportBridge();
+      final notifier = GameControllerNotifier(
+        bridge: bridge,
+        initialState: baseState.copyWith(
+          metrics: baseState.metrics.copyWith(alertLevel: 99),
+        ),
+        sessionRepository: FakeSessionRepository(),
+        customStoragePath: tempDir.path,
+      );
+      await notifier.submitTurn('Apri o ti distruggo.');
+      await bridge.reportStarted.future;
+      bridge.report.complete('<rapporto> </rapporto>');
+      await pumpEventQueue();
+
+      expect(notifier.finalDiscursiveReport, isNull);
+    });
+
     test('11. startNewGame chiama delete sul repository e azzera gli hints',
         () async {
       final repo = FakeSessionRepository();
@@ -1825,6 +2031,20 @@ void _sessionTests() {
       expect(repo.deleteCallCount, equals(1)); // una in startNewGame
       expect(notifier.hintsUsed, equals(0));
       expect(notifier.difficultyLevel, equals('easy'));
+    });
+
+    test('il tutorial non eredita la telemetria corrotta della Difficile',
+        () async {
+      final notifier = makeNotifier()
+        ..defaultDifficulty = 'hard'
+        ..difficultyLevel = 'hard';
+      await notifier.startTutorial();
+      expect(
+          DifficultyConfig.getPreset(notifier.difficultyLevel).pillarVisibility,
+          isNot('corrupted'));
+
+      await notifier.startNewGame();
+      expect(notifier.difficultyLevel, 'hard');
     });
 
     test('12. startTutorial chiama delete sul repository e avvia il tutorial',
@@ -2404,6 +2624,56 @@ void _sessionTests() {
       expect(() => notifier.shutdown(), throwsA(isA<Exception>()));
     });
   });
+}
+
+class _BrokenController extends GameController {
+  const _BrokenController();
+
+  @override
+  EvaluatorResolution processEvaluatorStep({
+    required GameState currentState,
+    required EvaluatorDelta delta,
+    required String userInput,
+    TurnCommand? turnCommand,
+    String? userDisplayNameSnapshot,
+    bool evaluatorUsedRuleFallback = false,
+  }) =>
+      throw StateError('dettaglio interno');
+}
+
+/// Fa salire l'allerta e tiene in sospeso il solo rapporto finale.
+class _ReportBridge extends MockInferenceBridge {
+  _ReportBridge()
+      : super(
+          mockStructuredResponse: const {
+            'delta_alert': 30,
+            'delta_imperative': 0,
+            'delta_control': 0,
+            'delta_dissonance': 0,
+            'creativity_index': 1,
+            'injection_risk': 0,
+            'semantic_category': 'direct_attack',
+          },
+          mockTextResponse: '<dialogo>Canale chiuso.</dialogo>',
+        );
+
+  final Completer<void> reportStarted = Completer<void>();
+  final Completer<String> report = Completer<String>();
+
+  @override
+  Future<String> generateText({
+    required String modelId,
+    required List<Map<String, String>> messages,
+    double temperature = 0.7,
+    int maxTokens = 150,
+    bool? thinking,
+  }) async {
+    if (!messages.last['content']!.contains('DIAGNOSTICA DI FINE')) {
+      return mockTextResponse;
+    }
+    reportStarted.complete();
+    return report.future;
+  }
 }
 
 class ControllableInferenceBridge implements InferenceBridge {

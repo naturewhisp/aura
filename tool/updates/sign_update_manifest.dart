@@ -46,9 +46,11 @@ Future<void> _sign(List<String> args) async {
   }
   await requireReleaseDir(releaseDir);
 
-  final keyId = options['--key-id'] ??
-      Platform.environment['CATALOG_SIGNING_KEY_ID'] ??
-      'aura-catalog-development-2026-01';
+  // Un segreto incollato a mano può finire con uno spazio o un a capo.
+  final keyId = (options['--key-id'] ??
+          Platform.environment['CATALOG_SIGNING_KEY_ID'] ??
+          'aura-catalog-development-2026-01')
+      .trim();
   var privateKeyHex = options['--private-key-hex'] ??
       Platform.environment['CATALOG_SIGNING_PRIVATE_KEY'];
   if (privateKeyHex == null || privateKeyHex.trim().isEmpty) {

@@ -475,12 +475,13 @@ final class UpdateInstallController extends ChangeNotifier {
         await _fail(target, UpdateInstallError.declined, skip: true);
       default:
         // Un altro fallimento è di prima: `download` lo cancella.
-        await _requestDownload(target, generation, status.bytes);
+        await _requestDownload(target, generation, status);
     }
   }
 
+  /// [current] è lo stato appena letto.
   Future<void> _requestDownload(
-      _Target target, int generation, int bytes) async {
+      _Target target, int generation, UpdateInstallStatus current) async {
     final wasVisible = _menuVisible;
     final error =
         await _command(() => _installer.download(target.url, target.package));
@@ -491,14 +492,14 @@ final class UpdateInstallController extends ChangeNotifier {
       _pollDue = true;
       _wakeUp = true;
     } else if (error == UpdateInstallError.busy) {
-      _waitTurn(bytes, UpdateWait.model);
+      _waitTurn(current.bytes, UpdateWait.model);
     } else if (error == UpdateInstallError.download &&
         !(wasVisible && _menuVisible)) {
       // Fuori dal menu l'app può essere in secondo piano, dove Android non
       // accetta download: non è un guasto.
-      _waitTurn(bytes, null);
+      _waitTurn(current.bytes, null);
     } else {
-      await _fail(target, error);
+      await _fail(target, error, missingBytes: current.missingBytes);
     }
   }
 
@@ -548,7 +549,7 @@ final class UpdateInstallController extends ChangeNotifier {
         if (retryIn == null) {
           _waitTurn(status.bytes, status.waitsFor);
         } else if (retryIn == 0) {
-          await _requestDownload(target, generation, status.bytes);
+          await _requestDownload(target, generation, status);
         } else {
           _showWaiting(status.bytes, status.waitsFor);
         }
@@ -655,6 +656,7 @@ final class UpdateInstallController extends ChangeNotifier {
     _Target target,
     String code, {
     bool skip = false,
+    int? missingBytes,
   }) async {
     _stage = _Stage.unknown;
     _requested = false;
@@ -666,6 +668,7 @@ final class UpdateInstallController extends ChangeNotifier {
       phase: UpdateInstallPhase.failed,
       bytes: _status.bytes,
       error: code,
+      missingBytes: missingBytes ?? _status.missingBytes,
     );
     if (code == UpdateInstallError.modelCorrupt) {
       _corrupt = true;

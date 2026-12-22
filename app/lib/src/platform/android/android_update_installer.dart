@@ -31,6 +31,7 @@ final class AndroidUpdateInstaller implements UpdateInstaller {
       bytes: map['bytes'] as int? ?? 0,
       error: map['error'] as String?,
       waitsFor: UpdateWait.values.asNameMap()[map['waitsFor']],
+      missingBytes: map['missingBytes'] as int? ?? 0,
     );
   }
 

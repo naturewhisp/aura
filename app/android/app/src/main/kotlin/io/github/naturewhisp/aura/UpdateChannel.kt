@@ -112,7 +112,7 @@ class UpdateChannel(private val activity: MainActivity) : MethodChannel.MethodCa
             isModelScheduled = scheduled?.isUpdate == false,
             // Vero anche senza rete.
             isMetered = activity.getSystemService(ConnectivityManager::class.java).isActiveNetworkMetered,
-        )
+        ) + ("missingBytes" to (store?.missingUpdateBytes() ?: 0L))
     }
 
     private val downloadState get() = ModelTransfer.state(ModelSpec.UPDATES)

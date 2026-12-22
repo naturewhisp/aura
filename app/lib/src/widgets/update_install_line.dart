@@ -38,6 +38,20 @@ class UpdateInstallLine extends StatelessWidget {
   /// Vale anche per la voce e per un'importazione.
   static const _waitsForModel = Text('IN ATTESA DEL MODELLO', style: _style);
 
+  /// Seconda riga del fallimento: solo i motivi su cui l'utente può agire o
+  /// che altrimenti non capirebbe.
+  String get _reason {
+    final status = controller.status;
+    final megabytes = (status.missingBytes / 1000000).ceil();
+    return switch (status.error) {
+      UpdateInstallError.noSpace when megabytes > 0 =>
+        '\nSPAZIO INSUFFICIENTE: LIBERA CIRCA $megabytes MB',
+      UpdateInstallError.noSpace => '\nSPAZIO INSUFFICIENTE',
+      UpdateInstallError.blocked => '\nBLOCCATO DA ANDROID',
+      _ => '',
+    };
+  }
+
   /// Testo e azioni dello stato attuale; `null` se non c'è nulla da mostrare.
   (Widget, List<_Action>)? _content() {
     const installing = (
@@ -49,7 +63,7 @@ class UpdateInstallLine extends StatelessWidget {
     if (version == null) return null;
     final openPage = ('[APRI PAGINA]', onOpenPage);
     final failed = (
-      const Text('AGGIORNAMENTO NON INSTALLATO', style: _style),
+      Text('AGGIORNAMENTO NON INSTALLATO$_reason', style: _style),
       [('[RIPROVA]', controller.installNow), openPage],
     );
     // Prima dello stato: una versione saltata in passato resta `idle`.

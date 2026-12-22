@@ -234,6 +234,26 @@ void main() {
         ['[RIPROVA]', openPage],
         (tester) async => notifier.updateSkippedVersion = '0.8.0'
       ),
+      for (final (error, missing, reason) in [
+        ('installFailed', 0, ''),
+        (UpdateInstallError.declined, 0, ''),
+        (UpdateInstallError.noSpace, 0, '\nSPAZIO INSUFFICIENTE'),
+        (
+          UpdateInstallError.noSpace,
+          1319000001,
+          '\nSPAZIO INSUFFICIENTE: LIBERA CIRCA 1320 MB'
+        ),
+        // La cifra non riguarda gli altri errori.
+        (UpdateInstallError.blocked, 5, '\nBLOCCATO DA ANDROID'),
+      ])
+        (
+          'AGGIORNAMENTO NON INSTALLATO$reason',
+          ['[RIPROVA]', openPage],
+          (tester) async => installer.afterDownload = UpdateInstallStatus(
+              phase: UpdateInstallPhase.failed,
+              error: error,
+              missingBytes: missing)
+        ),
     ];
     const allActions = [
       openPage,

@@ -38,6 +38,13 @@ abstract final class UpdateInstallError {
   /// L'utente ha rifiutato la conferma.
   static const String declined = 'declined';
 
+  /// Il sistema non permette l'installazione, per esempio per una regola
+  /// aziendale o per la sua protezione.
+  static const String blocked = 'blocked';
+
+  /// Sul dispositivo manca spazio: vedi [UpdateInstallStatus.missingBytes].
+  static const String noSpace = 'noSpace';
+
   /// Il file non è quello dell'elenco firmato.
   static const String modelCorrupt = 'modelCorrupt';
 
@@ -65,11 +72,15 @@ final class UpdateInstallStatus {
   /// `null` se non manca nulla o se il motivo non è noto.
   final UpdateWait? waitsFor;
 
+  /// Spazio da liberare per scaricare e installare; 0 se basta.
+  final int missingBytes;
+
   const UpdateInstallStatus({
     required this.phase,
     this.bytes = 0,
     this.error,
     this.waitsFor,
+    this.missingBytes = 0,
   });
 
   @override
@@ -78,10 +89,11 @@ final class UpdateInstallStatus {
       other.phase == phase &&
       other.bytes == bytes &&
       other.error == error &&
-      other.waitsFor == waitsFor;
+      other.waitsFor == waitsFor &&
+      other.missingBytes == missingBytes;
 
   @override
-  int get hashCode => Object.hash(phase, bytes, error, waitsFor);
+  int get hashCode => Object.hash(phase, bytes, error, waitsFor, missingBytes);
 }
 
 /// Comando rifiutato dalla piattaforma.

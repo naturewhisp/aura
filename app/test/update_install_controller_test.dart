@@ -927,6 +927,34 @@ void main() {
       expect(h.controller.status, _downloading);
     });
 
+    _test('spazio insufficiente: dice quanto, riprova solo al prossimo avvio',
+        (h) async {
+      h.installer.errors['download'] = UpdateInstallError.noSpace;
+      h.installer.statuses[_apk1] = const UpdateInstallStatus(
+          phase: UpdateInstallPhase.idle, missingBytes: 320);
+      await h.start(menuVisible: true);
+      await h.seconds(60);
+      expect(h.count('download $_apk1'), 1);
+      expect(h.controller.status.error, UpdateInstallError.noSpace);
+      expect(h.controller.status.missingBytes, 320);
+      expect(h.controller.canRetry, isTrue);
+      expect(h.notifier.updateSkippedVersion, isNull);
+
+      await h.relaunch();
+      expect(h.count('download $_apk1'), 1);
+    });
+
+    _test('spazio finito a metà download: dice quanto', (h) async {
+      await h.start();
+      const failed = UpdateInstallStatus(
+          phase: UpdateInstallPhase.failed,
+          error: UpdateInstallError.noSpace,
+          missingBytes: 320);
+      await h.native(_apk1, failed);
+      expect(h.controller.status, failed);
+      expect(h.controller.canRetry, isTrue);
+    });
+
     _test('download rifiutato dal sistema: come un download fallito',
         (h) async {
       h.installer.errors['download'] = 'download';

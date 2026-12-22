@@ -84,6 +84,8 @@ void main() {
     expect((await installer.status(package)).phase, UpdateInstallPhase.idle);
     reply = null;
     expect(await installer.status(package), UpdateInstallStatus.idle);
+    reply = {'phase': 'failed', 'error': 'noSpace', 'missingBytes': 5};
+    expect((await installer.status(package)).missingBytes, 5);
   });
 
   test('motivo dell\'attesa; uno sconosciuto vale come nessuno', () async {

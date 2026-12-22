@@ -38,10 +38,11 @@ Da quel momento A.U.R.A. scarica la versione ufficiale nuova (circa 230 MB) solo
 controlla con l'elenco firmato. L'installazione parte solo dal menu principale, mai durante una partita, dopo un conto di 10 secondi:
 «Più tardi» la rimanda al prossimo avvio, «Installa ora» la fa partire subito.
 
-**L'app si chiude** mentre Android la aggiorna. Sul Pixel 10 Pro con Android 17 si riapre da sola; se non succede, riaprila tu o tocca la
-notifica «A.U.R.A. è stata aggiornata». Partite, impostazioni e modelli restano.
+**L'app si chiude** mentre Android la aggiorna. Sul Pixel 10 Pro con Android 17 si riapre da sola; se non succede, riaprila tu o, se hai
+consentito le notifiche, tocca «A.U.R.A. è stata aggiornata». Partite, impostazioni e modelli restano.
 
 Android può chiedere comunque una conferma: sempre se manca il permesso, a volte se due aggiornamenti sono molto vicini.
+Questo comportamento è stato provato solo su Android 17.
 
 - **Se rifiuti**, A.U.R.A. non riprova da sola con quella versione. Nel menu restano «Riprova» e «Apri pagina»; la versione successiva
   verrà proposta normalmente.

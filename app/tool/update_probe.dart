@@ -1,7 +1,19 @@
-// Avvia l'app vera con aggiornamenti serviti dal PC, per provarli sul telefono:
+// Avvia l'app vera con aggiornamenti serviti dal PC, per provarli sul telefono.
+// Da app/, una volta per ciascuna delle due versioni (numero da Get-AndroidVersionCode):
+//
 // flutter build apk --debug --target-platform android-arm64 -t tool/update_probe.dart
+//   --build-name=0.91.1 --build-number=910199
+//   --dart-define=AURA_APP_VERSION=0.91.1
+//   --dart-define=AURA_DATASET_SOURCE=developer_evaluation
+//   --dart-define=PROBE_PUBLIC_KEY=<chiave pubblica Ed25519, 64 cifre esadecimali>
+//   --dart-define=PROBE_MODEL_FILE=<nome del file finto>
+//   --dart-define=PROBE_MODEL_SIZE=<byte>
+//   --dart-define=PROBE_MODEL_SHA256=<impronta>
+//
+// Le versioni non devono avere suffissi: su -dev e -rc l'installazione automatica è
+// disattivata. I PROBE_MODEL_* servono solo ai due pulsanti del file finto.
 // Il server si raggiunge con `adb reverse tcp:8765 tcp:8765`. Solo in debug: le altre
-// build rifiutano il traffico in chiaro.
+// build rifiutano il traffico in chiaro. Che cosa preparare: docs/RELEASE_PROCESS.md §8.2.
 import 'dart:async';
 import 'dart:io';
 import 'dart:typed_data';

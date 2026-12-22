@@ -211,8 +211,6 @@ Una candidate (`-rc.N`) che ha superato il collaudo in bozza si pubblica come **
 (da riga di comando `gh release edit <tag> --draft=false --prerelease`), sempre con il sì esplicito dell'utente. Così non diventa mai
 «l'ultima release» di GitHub e il link fisso `releases/latest` continua a indicare l'ultima versione ufficiale. Chi ha una RC vede la RC successiva e la versione ufficiale corrispondente o più recente; chi ha una versione ufficiale non vede mai una RC.
 
----
-
 ### 8.2 Prima prova dell'aggiornamento automatico su Android
 
 Le RC non si installano mai da sole, quindi una candidate non può provare l'aggiornamento automatico dall'inizio alla fine. La prima prova
@@ -221,8 +219,22 @@ seconda. Chi ha la `0.7.0` o una versione precedente deve installare a mano la p
 
 - L'app controlla al massimo una volta ogni 24 ore: la versione nuova può comparire il giorno dopo.
 - Una versione ufficiale segnata come pre-release su GitHub non viene proposta a chi ha una versione ufficiale.
-- Prima del rilascio si può provare lo stesso percorso con versioni di sviluppo e un server locale, avviando l'app da
-  [update_probe.dart](../app/tool/update_probe.dart).
+
+**Prova prima del rilascio.** Lo stesso percorso si può provare su un telefono collegato al PC, avviando l'app da
+[update_probe.dart](../app/tool/update_probe.dart). Il server locale e l'elenco firmato non sono nel repository: vanno preparati a parte.
+Servono:
+
+- **Due APK di debug con versioni senza suffisso**, per esempio `0.91.1` e `0.91.2`, e dataset `developer_evaluation`. Con `-dev`, `-beta` o
+  `-rc`, o senza `AURA_APP_VERSION`, l'installazione automatica non è disponibile. Il comando con tutti i parametri è all'inizio di
+  `update_probe.dart`. Gli APK vanno compilati in debug, perché le altre build rifiutano il server locale, e sullo stesso PC, così hanno
+  la stessa firma. Un'A.U.R.A. ufficiale già sul telefono va prima disinstallata: si perdono partite e modelli.
+- **Una coppia di chiavi Ed25519 usa e getta.** La pubblica va in `PROBE_PUBLIC_KEY`: senza, l'app non parte. La privata resta fuori dal
+  repository.
+- **L'elenco firmato della seconda versione**, con l'APK chiamato `aura-v<version>-android-arm64.apk`. Lo crea
+  `tool/updates/sign_update_manifest.dart` con `--kind official`, `--key-id aura-catalog-release-2026-01` e la chiave privata usa e getta.
+- **Un server locale** su `127.0.0.1:8765` che risponda agli stessi percorsi di GitHub: `/repos/naturewhisp/aura/releases` per l'elenco delle
+  versioni e `/naturewhisp/aura/releases/download/v<version>/<file>` per elenco firmato e APK. Per provare la ripresa deve accettare `Range`.
+- **Il collegamento** `adb reverse tcp:8765 tcp:8765` e il Wi-Fi acceso: l'aggiornamento si scarica solo con una rete non a consumo.
 
 ---
 

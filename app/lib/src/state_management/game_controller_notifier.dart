@@ -425,6 +425,9 @@ class GameControllerNotifier extends ChangeNotifier {
   /// Se le impostazioni sono state lette (o il file non esiste ancora).
   bool _settingsLoaded = false;
 
+  /// Lettura delle impostazioni in corso.
+  Future<void>? _settingsLoad;
+
   bool _updateRestoreDone = false;
 
   /// Vero quando si sa se l'avvio aveva un aggiornamento conservato: prima,
@@ -730,7 +733,12 @@ class GameControllerNotifier extends ChangeNotifier {
   ///
   /// Se il file non esiste, mantiene i valori correnti (nessun effetto).
   /// Gli errori vengono loggati senza propagazione per non bloccare il boot.
-  Future<void> loadSettings() async {
+  /// Chi la chiede mentre è in corso riceve la stessa lettura: una seconda, in
+  /// ritardo, rimetterebbe valori superati.
+  Future<void> loadSettings() => _settingsLoad ??=
+      _loadSettings().whenComplete(() => _settingsLoad = null);
+
+  Future<void> _loadSettings() async {
     try {
       await _loadNotesPrefs();
       final settings = await _settingsRepository.load();
@@ -1071,8 +1079,9 @@ class GameControllerNotifier extends ChangeNotifier {
         await preloadAppGameConfigs();
       }
 
-      // Carica prima le impostazioni utente salvate
-      await loadSettings();
+      // Prima le impostazioni salvate. Se già lette, in memoria sono più
+      // aggiornate del file, che un salvataggio potrebbe ancora riscrivere.
+      if (!_settingsLoaded) await loadSettings();
       // Non atteso: il controllo non deve ritardare l'avvio.
       unawaited(startUpdateCheck());
 
@@ -1236,7 +1245,8 @@ class GameControllerNotifier extends ChangeNotifier {
   Future<void> checkForUpdatesIfDue({DateTime? now}) async {
     final checker = _updateChecker;
     if (checker == null || !updateCheckEnabled || _updateCheckInFlight) return;
-    if (isDevelopmentBuild) return;
+    // Il notifier può chiudersi mentre si leggono le impostazioni.
+    if (_disposed || isDevelopmentBuild) return;
     final moment = now ?? DateTime.now();
     if (!isUpdateCheckDue(lastCheckAt: _updateLastCheckAt, now: moment)) {
       return;
@@ -1264,7 +1274,7 @@ class GameControllerNotifier extends ChangeNotifier {
       }
       _updateLastCheckAt = moment.toUtc().toIso8601String();
       await saveSettings();
-      if (!_disposed) notifyListeners();
+      notifyListeners();
     } finally {
       _updateCheckInFlight = false;
     }

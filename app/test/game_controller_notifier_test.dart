@@ -1147,6 +1147,9 @@ final class FakeSettingsRepository implements SettingsRepository {
   int loadCallCount = 0;
   int saveCallCount = 0;
 
+  /// Se presente, la lettura resta sospesa finché non si completa.
+  Completer<void>? loadGate;
+
   /// Completer che si completa quando [save] viene chiamato.
   final Completer<void> _saveCompleter = Completer<void>();
 
@@ -1156,6 +1159,7 @@ final class FakeSettingsRepository implements SettingsRepository {
   @override
   Future<AppSettings?> load() async {
     loadCallCount++;
+    if (loadGate != null) await loadGate!.future;
     if (loadError != null) throw loadError!;
     return loaded;
   }
@@ -2505,6 +2509,19 @@ final class _FakeUpdateTransport implements UpdateHttpTransport {
   Future<void> close() async {}
 }
 
+/// Chiavi fidate la cui ricerca resta sospesa: tiene aperta la verifica.
+final class _GatedTrustStore implements CatalogTrustStore {
+  final Completer<void> asked = Completer<void>();
+  final Completer<void> gate = Completer<void>();
+
+  @override
+  Future<CatalogPublicKey?> findTrustedKey(String keyId) async {
+    if (!asked.isCompleted) asked.complete();
+    await gate.future;
+    return _updTrustKey;
+  }
+}
+
 final class _CountingBridge extends MockInferenceBridge {
   int discoverCalls = 0;
 
@@ -2610,6 +2627,7 @@ void _updateTests() {
       String version = '0.7.0',
       bool withChecker = true,
       InferenceBridge? bridge,
+      CatalogTrustStore? restoreKeys,
     }) {
       return GameControllerNotifier(
         bridge: bridge ?? MockInferenceBridge(),
@@ -2619,7 +2637,9 @@ void _updateTests() {
         updateChecker: withChecker
             ? UpdateChecker(transport: transport, verifier: verifier())
             : null,
-        updateVerifier: withChecker ? verifier() : null,
+        updateVerifier: restoreKeys != null
+            ? UpdateManifestVerifier(trustStore: restoreKeys)
+            : (withChecker ? verifier() : null),
       );
     }
 
@@ -2850,6 +2870,46 @@ void _updateTests() {
         expect(notifier.updateRestoreDone, isTrue);
       });
 
+      test('controllo spento durante il ripristino: niente da mostrare',
+          () async {
+        repo.loaded = settings(foundEnvelope: _updEnvelope, foundPageUrl: page);
+        final keys = _GatedTrustStore();
+        final notifier = make(_FakeUpdateTransport({}), restoreKeys: keys);
+        await notifier.loadSettings();
+        await keys.asked.future;
+
+        await notifier.toggleUpdateCheck(false);
+        final restored = Completer<void>();
+        notifier.addListener(() {
+          if (notifier.updateRestoreDone) restored.complete();
+        });
+        keys.gate.complete();
+        await restored.future;
+
+        expect(notifier.availableUpdate, isNull);
+        expect(repo.saved!.updateFoundEnvelope, isNull);
+        expect(repo.saved!.updateFoundPageUrl, isNull);
+      });
+
+      test('notifier chiuso durante il ripristino: né esito né salvataggio',
+          () async {
+        final tampered =
+            jsonDecode(jsonEncode(_updEnvelope)) as Map<String, dynamic>;
+        (tampered['signedPayload'] as Map)['version'] = '9.9.9';
+        repo.loaded = settings(foundEnvelope: tampered, foundPageUrl: page);
+        final keys = _GatedTrustStore();
+        final notifier = make(_FakeUpdateTransport({}), restoreKeys: keys);
+        await notifier.loadSettings();
+        await keys.asked.future;
+
+        notifier.dispose();
+        keys.gate.complete();
+        await pumpEventQueue();
+
+        expect(notifier.updateRestoreDone, isFalse);
+        expect(repo.saveCallCount, 0);
+      });
+
       test('impostazioni illeggibili: ripristino mai concluso', () async {
         repo.loadError = const FormatException('rotto');
         final notifier = make(_FakeUpdateTransport({}));
@@ -2959,7 +3019,74 @@ void _updateTests() {
       expect(notifier.availableUpdate, isNotNull);
     });
 
+    group('caricamento unico delle impostazioni', () {
+      test('letture sovrapposte: una sola', () async {
+        repo.loadGate = Completer<void>();
+        final notifier = make(availableTransport);
+        final check = notifier.startUpdateCheck();
+        final init = notifier.initializeModels();
+        final direct = notifier.loadSettings();
+        repo.loadGate!.complete();
+        await Future.wait([check, init, direct]);
+        expect(repo.loadCallCount, 1);
+      });
+
+      test('un nuovo tentativo d\'avvio non rilegge un file superato',
+          () async {
+        repo.loaded = settings();
+        final notifier = make(availableTransport);
+        await notifier.initializeModels();
+        await notifier.startUpdateCheck();
+        expect(notifier.availableUpdate, isNotNull);
+
+        await notifier.initializeModels();
+
+        expect(repo.loadCallCount, 1);
+        await notifier.saveSettings();
+        expect(jsonDecode(repo.saved!.updateFoundEnvelope!), _updEnvelope);
+      });
+
+      test('lettura fallita: il tentativo successivo rilegge', () async {
+        repo.loadError = const FormatException('rotto');
+        final notifier = make(availableTransport);
+        await notifier.initializeModels();
+        final before = repo.loadCallCount;
+        repo
+          ..loadError = null
+          ..loaded = settings().copyWith(shaderEnabled: false);
+        await notifier.initializeModels();
+        expect(repo.loadCallCount, greaterThan(before));
+        expect(notifier.shaderEnabled, isFalse);
+      });
+    });
+
+    test('controllo spento durante la richiesta: esito scartato', () async {
+      availableTransport.gate = Completer<void>();
+      final notifier = make(availableTransport);
+      final check = notifier.checkForUpdatesIfDue(now: now);
+      await pumpEventQueue();
+      expect(availableTransport.feedCalls, 1);
+
+      await notifier.toggleUpdateCheck(false);
+      availableTransport.gate!.complete();
+      await check;
+
+      expect(notifier.availableUpdate, isNull);
+      expect(repo.saved!.updateFoundEnvelope, isNull);
+      expect(repo.saved!.updateLastCheckAt, isNull);
+    });
+
     group('startUpdateCheck', () {
+      test('notifier chiuso durante la lettura: nessuna richiesta', () async {
+        repo.loadGate = Completer<void>();
+        final notifier = make(availableTransport);
+        final check = notifier.startUpdateCheck();
+        notifier.dispose();
+        repo.loadGate!.complete();
+        await check;
+        expect(availableTransport.calls, isEmpty);
+      });
+
       test('senza motore: carica le impostazioni e controlla', () async {
         final bridge = _CountingBridge();
         final notifier = make(availableTransport, bridge: bridge);

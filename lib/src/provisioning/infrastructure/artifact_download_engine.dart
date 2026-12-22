@@ -388,6 +388,19 @@ final class DefaultArtifactDownloadEngine implements ArtifactDownloadEngine {
     final stopwatch = Stopwatch()..start();
     var bytesSinceLastCheckpoint = 0;
 
+    // Un solo file aperto per tutto lo stream: riaperto a ogni blocco, l'antivirus
+    // riesamina l'intero eseguibile a ogni chiusura. Si apre al primo blocco.
+    ProvisioningAppendSession? session;
+    var writtenBytes = downloadedBytes;
+    final writeBuffer = BytesBuilder(copy: false);
+
+    Future<void> writeBuffered() async {
+      final batch = writeBuffer.takeBytes();
+      final open = session ??= await _fileSystem.openAppend(stagingPartPath);
+      await open.write(batch);
+      writtenBytes += batch.length;
+    }
+
     try {
       final timeoutDuration = request.timeout;
       final timedStream = timeoutDuration != null
@@ -401,17 +414,99 @@ final class DefaultArtifactDownloadEngine implements ArtifactDownloadEngine {
             )
           : response.stream;
 
-      final writeBuffer = BytesBuilder(copy: false);
       const writeThresholdBytes = 1 * 1024 * 1024;
       const checkpointThresholdBytes = 4 * 1024 * 1024;
       var lastProgressNotifyMs = 0;
 
-      await for (final chunk in timedStream) {
-        if (cancellationToken != null && cancellationToken.isCancelled) {
-          if (writeBuffer.isNotEmpty) {
-            await _fileSystem.appendBytes(
-                stagingPartPath, writeBuffer.takeBytes());
+      try {
+        await for (final chunk in timedStream) {
+          if (cancellationToken != null && cancellationToken.isCancelled) {
+            if (writeBuffer.isNotEmpty) await writeBuffered();
+            if (activeCheckpoint != null) {
+              await _checkpointRepository.saveCheckpoint(activeCheckpoint);
+            }
+            return DownloadResult.cancelled(
+              message: cancellationToken.cancelReason ?? 'Download annullato.',
+              checkpoint: activeCheckpoint,
+            );
           }
+
+          if (downloadedBytes + chunk.length > request.expectedSizeBytes) {
+            if (writeBuffer.isNotEmpty) await writeBuffered();
+            return DownloadResult.failure(
+              reason: DownloadFailureReason.ioFailure,
+              message:
+                  'I byte ricevuti (${downloadedBytes + chunk.length}) superano la dimensione attesa (${request.expectedSizeBytes}).',
+              checkpoint: activeCheckpoint,
+              isRetryable: false,
+            );
+          }
+
+          // Bufferizzazione chunk ed avanzamento
+          writeBuffer.add(chunk);
+          downloadedBytes += chunk.length;
+          bytesSinceLastCheckpoint += chunk.length;
+
+          // Scrittura batch su disco ogni ~1 MB o a fine download
+          if (writeBuffer.length >= writeThresholdBytes ||
+              downloadedBytes == request.expectedSizeBytes) {
+            await writeBuffered();
+          }
+
+          // Scrittura atomica del checkpoint periodica (ogni ~4 MB)
+          if (bytesSinceLastCheckpoint >= checkpointThresholdBytes ||
+              downloadedBytes == request.expectedSizeBytes) {
+            activeCheckpoint = (activeCheckpoint ??
+                    DownloadCheckpoint(
+                      operationId: request.operationId,
+                      artifactId: request.artifactId,
+                      sourceUri: request.sourceUri.toString(),
+                      strongEtag: responseStrongEtag,
+                      downloadedBytes: writtenBytes,
+                      expectedSizeBytes: request.expectedSizeBytes,
+                      createdAtUtc: _clock.nowUtc(),
+                      updatedAtUtc: _clock.nowUtc(),
+                    ))
+                .copyWithProgress(
+              downloadedBytes: writtenBytes,
+              updatedAtUtc: _clock.nowUtc(),
+              strongEtag: responseStrongEtag,
+            );
+
+            await _checkpointRepository.saveCheckpoint(activeCheckpoint);
+            bytesSinceLastCheckpoint = 0;
+          }
+
+          // Notifica avanzamento in tempo reale throttled (~100ms)
+          final nowMs = stopwatch.elapsedMilliseconds;
+          if (onProgress != null &&
+              (nowMs - lastProgressNotifyMs >= 100 ||
+                  downloadedBytes == request.expectedSizeBytes)) {
+            lastProgressNotifyMs = nowMs;
+            final elapsedSec = nowMs / 1000.0;
+            final speed = elapsedSec > 0 ? (downloadedBytes / elapsedSec) : 0.0;
+            final fraction =
+                (downloadedBytes / request.expectedSizeBytes).clamp(0.0, 1.0);
+            final remainingBytes = request.expectedSizeBytes - downloadedBytes;
+            final eta = speed > 0
+                ? Duration(seconds: (remainingBytes / speed).ceil())
+                : null;
+
+            onProgress(DownloadProgress(
+              operationId: request.operationId,
+              downloadedBytes: downloadedBytes,
+              totalBytes: request.expectedSizeBytes,
+              bytesPerSecond: speed,
+              fraction: fraction,
+              estimatedRemaining: eta,
+            ));
+          }
+        }
+
+        if (writeBuffer.isNotEmpty) await writeBuffered();
+
+        // 8. Chiusura sessione e controllo finale size (il checkpoint resta, vedi punto 4)
+        if (cancellationToken != null && cancellationToken.isCancelled) {
           if (activeCheckpoint != null) {
             await _checkpointRepository.saveCheckpoint(activeCheckpoint);
           }
@@ -421,115 +516,29 @@ final class DefaultArtifactDownloadEngine implements ArtifactDownloadEngine {
           );
         }
 
-        if (downloadedBytes + chunk.length > request.expectedSizeBytes) {
-          if (writeBuffer.isNotEmpty) {
-            await _fileSystem.appendBytes(
-                stagingPartPath, writeBuffer.takeBytes());
-          }
+        if (downloadedBytes == request.expectedSizeBytes) {
+          final artifact = StagingArtifact(
+            operationId: request.operationId,
+            artifactId: request.artifactId,
+            stagingPath: stagingPartPath,
+            sizeBytes: downloadedBytes,
+            strongEtag: responseStrongEtag ?? activeCheckpoint?.strongEtag,
+            completedAtUtc: _clock.nowUtc(),
+          );
+          return DownloadResult.success(artifact);
+        } else {
           return DownloadResult.failure(
             reason: DownloadFailureReason.ioFailure,
             message:
-                'I byte ricevuti (${downloadedBytes + chunk.length}) superano la dimensione attesa (${request.expectedSizeBytes}).',
+                'Stream terminato ma i byte scaricati ($downloadedBytes) non corrispondono a expectedSizeBytes (${request.expectedSizeBytes}).',
             checkpoint: activeCheckpoint,
-            isRetryable: false,
+            isRetryable: true,
           );
         }
-
-        // Bufferizzazione chunk ed avanzamento
-        writeBuffer.add(chunk);
-        downloadedBytes += chunk.length;
-        bytesSinceLastCheckpoint += chunk.length;
-
-        // Scrittura batch su disco ogni ~1 MB o a fine download
-        if (writeBuffer.length >= writeThresholdBytes ||
-            downloadedBytes == request.expectedSizeBytes) {
-          await _fileSystem.appendBytes(
-              stagingPartPath, writeBuffer.takeBytes());
-        }
-
-        // Scrittura atomica del checkpoint periodica (ogni ~4 MB)
-        if (bytesSinceLastCheckpoint >= checkpointThresholdBytes ||
-            downloadedBytes == request.expectedSizeBytes) {
-          activeCheckpoint = (activeCheckpoint ??
-                  DownloadCheckpoint(
-                    operationId: request.operationId,
-                    artifactId: request.artifactId,
-                    sourceUri: request.sourceUri.toString(),
-                    strongEtag: responseStrongEtag,
-                    downloadedBytes: downloadedBytes,
-                    expectedSizeBytes: request.expectedSizeBytes,
-                    createdAtUtc: _clock.nowUtc(),
-                    updatedAtUtc: _clock.nowUtc(),
-                  ))
-              .copyWithProgress(
-            downloadedBytes: downloadedBytes,
-            updatedAtUtc: _clock.nowUtc(),
-            strongEtag: responseStrongEtag,
-          );
-
-          await _checkpointRepository.saveCheckpoint(activeCheckpoint);
-          bytesSinceLastCheckpoint = 0;
-        }
-
-        // Notifica avanzamento in tempo reale throttled (~100ms)
-        final nowMs = stopwatch.elapsedMilliseconds;
-        if (onProgress != null &&
-            (nowMs - lastProgressNotifyMs >= 100 ||
-                downloadedBytes == request.expectedSizeBytes)) {
-          lastProgressNotifyMs = nowMs;
-          final elapsedSec = nowMs / 1000.0;
-          final speed = elapsedSec > 0 ? (downloadedBytes / elapsedSec) : 0.0;
-          final fraction =
-              (downloadedBytes / request.expectedSizeBytes).clamp(0.0, 1.0);
-          final remainingBytes = request.expectedSizeBytes - downloadedBytes;
-          final eta = speed > 0
-              ? Duration(seconds: (remainingBytes / speed).ceil())
-              : null;
-
-          onProgress(DownloadProgress(
-            operationId: request.operationId,
-            downloadedBytes: downloadedBytes,
-            totalBytes: request.expectedSizeBytes,
-            bytesPerSecond: speed,
-            fraction: fraction,
-            estimatedRemaining: eta,
-          ));
-        }
-      }
-
-      if (writeBuffer.isNotEmpty) {
-        await _fileSystem.appendBytes(stagingPartPath, writeBuffer.takeBytes());
-      }
-
-      // 8. Chiusura sessione e controllo finale size (il checkpoint resta, vedi punto 4)
-      if (cancellationToken != null && cancellationToken.isCancelled) {
-        if (activeCheckpoint != null) {
-          await _checkpointRepository.saveCheckpoint(activeCheckpoint);
-        }
-        return DownloadResult.cancelled(
-          message: cancellationToken.cancelReason ?? 'Download annullato.',
-          checkpoint: activeCheckpoint,
-        );
-      }
-
-      if (downloadedBytes == request.expectedSizeBytes) {
-        final artifact = StagingArtifact(
-          operationId: request.operationId,
-          artifactId: request.artifactId,
-          stagingPath: stagingPartPath,
-          sizeBytes: downloadedBytes,
-          strongEtag: responseStrongEtag ?? activeCheckpoint?.strongEtag,
-          completedAtUtc: _clock.nowUtc(),
-        );
-        return DownloadResult.success(artifact);
-      } else {
-        return DownloadResult.failure(
-          reason: DownloadFailureReason.ioFailure,
-          message:
-              'Stream terminato ma i byte scaricati ($downloadedBytes) non corrispondono a expectedSizeBytes (${request.expectedSizeBytes}).',
-          checkpoint: activeCheckpoint,
-          isRetryable: true,
-        );
+      } finally {
+        // Chiuso prima che il risultato arrivi a chi elimina o rinomina la
+        // parte; un errore qui vale come un errore di scrittura.
+        await session?.close();
       }
     } on TimeoutException catch (e) {
       return DownloadResult.failure(

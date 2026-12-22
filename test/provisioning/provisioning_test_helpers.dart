@@ -12,6 +12,16 @@ final class MemoryProvisioningFileSystem implements ProvisioningFileSystem {
   /// il file.
   final Map<String, int> appendCalls = {};
 
+  /// Sessioni aperte con [openAppend] per percorso, anche già chiuse.
+  final Map<String, int> appendSessions = {};
+
+  /// Sessioni non ancora chiuse.
+  int openAppendSessions = 0;
+
+  /// Fanno fallire le scritture o la chiusura delle sessioni.
+  bool failSessionWrite = false;
+  bool failSessionClose = false;
+
   /// Se impostata, [openRead] emette chunk di questa dimensione come `dart:io`.
   int? readChunkSize;
 
@@ -269,6 +279,16 @@ final class MemoryProvisioningFileSystem implements ProvisioningFileSystem {
   }
 
   @override
+  Future<ProvisioningAppendSession> openAppend(String path) async {
+    final p = _norm(path);
+    appendSessions[p] = (appendSessions[p] ?? 0) + 1;
+    openAppendSessions++;
+    final existing = files.remove(p);
+    byteFiles[p] ??= existing == null ? [] : utf8.encode(existing);
+    return _MemoryAppendSession(this, p);
+  }
+
+  @override
   Future<void> truncateFile(String path, int length) async {
     final p = _norm(path);
     if (length == 0) {
@@ -292,6 +312,33 @@ final class MemoryProvisioningFileSystem implements ProvisioningFileSystem {
       files[dst] = files.remove(src)!;
     } else {
       throw ProvisioningIoException(operation: 'renameFile_missing[$src]');
+    }
+  }
+}
+
+final class _MemoryAppendSession implements ProvisioningAppendSession {
+  final MemoryProvisioningFileSystem _fs;
+  final String _path;
+  bool _closed = false;
+
+  _MemoryAppendSession(this._fs, this._path);
+
+  @override
+  Future<void> write(List<int> bytes) async {
+    if (_closed) throw StateError('Sessione chiusa.');
+    if (_fs.failSessionWrite) {
+      throw const ProvisioningIoException(operation: 'appendBytes');
+    }
+    _fs.byteFiles[_path]!.addAll(bytes);
+  }
+
+  @override
+  Future<void> close() async {
+    if (_closed) return;
+    _closed = true;
+    _fs.openAppendSessions--;
+    if (_fs.failSessionClose) {
+      throw const ProvisioningIoException(operation: 'closeAppend');
     }
   }
 }

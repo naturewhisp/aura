@@ -17,6 +17,8 @@ class MainActivity : FlutterActivity() {
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "aura/model").setMethodCallHandler(models)
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "aura/update")
+            .setMethodCallHandler(UpdateChannel(this))
         app = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "aura/app").apply {
             setMethodCallHandler { call, result ->
                 if (call.method == "moveToBackground") result.success(moveTaskToBack(true)) else result.notImplemented()
@@ -72,6 +74,27 @@ class MainActivity : FlutterActivity() {
         super.onStart()
         getSystemService(PowerManager::class.java).addThermalStatusListener(mainExecutor, thermalListener)
         InferenceEngine.get(this).onForeground()
+    }
+
+    override fun onResume() {
+        super.onResume()
+        UpdateInstallState.onConfirmation = ::showInstallConfirmation
+        showInstallConfirmation()
+    }
+
+    override fun onPause() {
+        UpdateInstallState.onConfirmation = null
+        super.onPause()
+    }
+
+    /** La conferma dell'aggiornamento si apre solo con l'app in primo piano. */
+    private fun showInstallConfirmation() {
+        val confirmation = UpdateInstallState.takeConfirmation() ?: return
+        runCatching { startActivity(confirmation) }.onFailure {
+            // Senza finestra non arriverà mai un esito: si chiude qui per poter riprovare.
+            UpdateInstallState.fail("installFailed")
+            UpdateInstaller(this).abandonStale()
+        }
     }
 
     override fun onStop() {

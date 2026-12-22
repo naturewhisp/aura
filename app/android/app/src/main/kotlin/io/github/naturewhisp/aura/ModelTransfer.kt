@@ -173,4 +173,13 @@ open class Transfers {
 object ModelTransfer : Transfers() {
     /** Un solo thread: un lavoro riavviato aspetta che il precedente abbia chiuso il file. */
     val queue = Executors.newSingleThreadExecutor { Thread(it, "aura-model") }
+
+    /**
+     * Toglie le copie lasciate da un'importazione interrotta con il processo: occupano spazio e l'interfaccia non
+     * le mostra. Le importazioni girano nella stessa coda, quindi qui nessuna sta scrivendo.
+     */
+    fun deleteOrphanImports(filesDir: File) = queue.execute {
+        File(filesDir, ModelSpec.MODELS).listFiles { file -> file.name.endsWith(ModelStore.IMPORT) }
+            ?.forEach { it.delete() }
+    }
 }

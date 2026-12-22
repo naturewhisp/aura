@@ -6,6 +6,7 @@ import java.net.InetAddress
 import java.net.ServerSocket
 import java.net.Socket
 import java.net.SocketException
+import java.util.concurrent.CountDownLatch
 import kotlin.concurrent.thread
 import org.junit.After
 import org.junit.Assert.assertArrayEquals
@@ -217,6 +218,43 @@ class ModelDownloaderTest {
             assertEquals(EngineException.MODEL_CORRUPT, error.code)
         }
         assertArrayEquals(content, installed().readBytes())
+        assertEquals(setOf("m.bin", "m.bin.verified"), installed().parentFile!!.list()!!.toSet())
+    }
+
+    @Test fun `la copia interrotta di un'importazione si elimina, il resto no`() {
+        ModelTransfer.deleteOrphanImports(File(folder.root, "files"))
+        writePart(content.copyOf(10))
+        val orphan = File(installed().path + ".import").apply { writeText("x") }
+        installed().writeText("x")
+        val update = File(folder.root, "files/updates/a.import").apply { parentFile!!.mkdirs() }.apply { writeText("x") }
+        ModelTransfer.deleteOrphanImports(File(folder.root, "files"))
+        ModelTransfer.queue.submit {}.get()
+        assertFalse(orphan.exists())
+        assertTrue(installed().exists())
+        assertEquals(10, store.partBytes)
+        assertTrue(update.exists())
+    }
+
+    @Test fun `la pulizia non tocca un'importazione in corso né una in arrivo`() {
+        val files = File(folder.root, "files")
+        val started = CountDownLatch(1)
+        val resume = CountDownLatch(1)
+        val source = object : java.io.FilterInputStream(content.inputStream()) {
+            override fun read(b: ByteArray, off: Int, len: Int): Int {
+                started.countDown()
+                resume.await()
+                return super.read(b, off, len)
+            }
+        }
+        val running = ModelTransfer.queue.submit { store.import(source) }
+        started.await()
+        ModelTransfer.deleteOrphanImports(files)
+        val next = ModelTransfer.queue.submit { store.import(content.inputStream()) }
+        assertTrue(File(installed().path + ".import").exists())
+        resume.countDown()
+        running.get()
+        next.get()
+        assertTrue(store.isPresent)
         assertEquals(setOf("m.bin", "m.bin.verified"), installed().parentFile!!.list()!!.toSet())
     }
 

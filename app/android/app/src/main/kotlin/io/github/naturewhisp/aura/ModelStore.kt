@@ -36,7 +36,7 @@ internal fun isPlainFileName(name: String) =
 class ModelStore(filesDir: File, private val cacheDir: File, val spec: ModelSpec) {
     private val dir = File(filesDir, spec.folder)
     private val file = File(dir, spec.fileName)
-    private val importing = File(dir, spec.fileName + ".import")
+    private val importing = File(dir, spec.fileName + IMPORT)
     private val model = ModelFile(file, spec.sizeBytes, spec.sha256)
     val part = File(dir, spec.fileName + PART)
     val path: String get() = file.path
@@ -123,6 +123,9 @@ class ModelStore(filesDir: File, private val cacheDir: File, val spec: ModelSpec
     companion object {
         /** Aggiunta al nome della parte scaricata. */
         const val PART = ".part"
+
+        /** Aggiunta al nome della copia che un'importazione sta scrivendo. */
+        const val IMPORT = ".import"
     }
 }
 

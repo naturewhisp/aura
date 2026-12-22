@@ -17,6 +17,7 @@ class MainActivity : FlutterActivity() {
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
+        ModelTransfer.deleteOrphanImports(filesDir)
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "aura/model").setMethodCallHandler(models)
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "aura/update")
             .setMethodCallHandler(UpdateChannel(this))

@@ -177,7 +177,7 @@ aggiornamenti acceso e l'opzione «Installa automaticamente», spenta per impost
 
 **Limiti.**
 
-- Windows non distingue le reti a consumo: il download parte su qualunque rete.
+- Su Windows A.U.R.A. non distingue le reti a consumo: il download parte su qualunque rete.
 - Con il Controllo intelligente delle app attivo gli installer non firmati, come questo, possono essere bloccati.
 - Se il PC si spegne durante la copia l'installazione può restare a metà: l'installer va rieseguito a mano.
 - La `0.7.0` e le versioni precedenti non si aggiornano da sole: la prima versione con questa funzione si installa a mano.
@@ -212,7 +212,7 @@ When `DefaultApplicationBootstrap` resolves `executablePath`:
 3. If neither path exists or is executable, fail bootstrap with `ApplicationBootstrapFailure.executableNotFound`.
 
 ### 7.3 Artifact Retention & Uninstall Policy
-- **Transient Cleanup:** The application automatically cleans up temporary files in `%LOCALAPPDATA%\AURA\staging\` upon startup and after download completion.
+- **Transient Cleanup:** The application does not clean `%LOCALAPPDATA%\AURA\staging\` upon startup. Model ingestion removes only the temporary folder of its own operation. The directory may hold user models, which are never touched.
 - **Aggiornamenti dell'app:** tutto sta in `%LOCALAPPDATA%\AURA\updates`: l'installer in `package\` (la parte scaricata in
   `package\staging\`), il segnaposto `installing.json` e il registro `install.log`. La versione nuova elimina installer e segnaposto; la
   disinstallazione elimina l'intera cartella, anche in modalità silenziosa. L'aggiornamento non legge, non scrive e non pulisce mai

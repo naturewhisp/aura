@@ -254,9 +254,14 @@ Che cosa preparare:
   cartella di build) più runtime, voce, audio, manifest e licenze presi da una copia installata, così la dimensione è quella vera.
 - **Due installer** compilati con `ISCC.exe /DMyAppVersion=<versione> /DSourceDir=<cartella> /DOutputDir=<cartella>` su
   [aura_installer.iss](../tool/aura_installer.iss). Si installa a mano il primo.
-- **L'elenco firmato della seconda versione**, creato con [sign_update_manifest.dart](../tool/updates/sign_update_manifest.dart) con
-  `--kind official`, `--key-id aura-catalog-release-2026-01` e `--key-file` con la privata usa e getta. Le variabili d'ambiente
-  `CATALOG_SIGNING_*` vanno tolte: la chiave privata presa dall'ambiente ha la precedenza su `--key-file`.
+- **L'elenco firmato della seconda versione**, creato con [sign_update_manifest.dart](../tool/updates/sign_update_manifest.dart). La
+  cartella indicata da `--release-dir` contiene l'installer della seconda versione:
+
+  ```powershell
+  dart run tool/updates/sign_update_manifest.dart --version <versione> --kind official --commit <SHA> --release-dir <cartella> --out <cartella>/update-manifest.json --key-id aura-catalog-release-2026-01 --key-file <privata usa e getta>
+  ```
+
+  Le variabili d'ambiente `CATALOG_SIGNING_*` vanno tolte: la chiave privata presa dall'ambiente ha la precedenza su `--key-file`.
 - **Un server locale** su `127.0.0.1:8765` con gli stessi percorsi descritti al §8.2 (l'installer si chiama `aura_setup_v<version>.exe`). Deve
   accettare `Range` e `If-Range` e dare un ETag forte. Conviene che registri le richieste e che si possa limitarne la velocità.
 

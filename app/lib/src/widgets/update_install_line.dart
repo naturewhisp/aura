@@ -35,6 +35,9 @@ class UpdateInstallLine extends StatelessWidget {
     fontWeight: FontWeight.bold,
   );
 
+  /// Vale anche per la voce e per un'importazione.
+  static const _waitsForModel = Text('IN ATTESA DEL MODELLO', style: _style);
+
   /// Testo e azioni dello stato attuale; `null` se non c'è nulla da mostrare.
   (Widget, List<_Action>)? _content() {
     const installing = (
@@ -51,18 +54,15 @@ class UpdateInstallLine extends StatelessWidget {
     );
     // Prima dello stato: una versione saltata in passato resta `idle`.
     if (controller.canRetry) return failed;
+    final waitsForModel = controller.status.waitsFor == UpdateWait.model;
     return switch (controller.status.phase) {
       UpdateInstallPhase.idle => null,
       UpdateInstallPhase.waiting => (
-          Text(
-            switch (controller.status.waitsFor) {
-              // Vale anche per la voce e per un'importazione.
-              UpdateWait.model => 'IN ATTESA DEL MODELLO',
-              UpdateWait.wifi => 'IN ATTESA DEL WI-FI',
-              null => 'IN ATTESA',
-            },
-            style: _style,
-          ),
+          switch (controller.status.waitsFor) {
+            UpdateWait.model => _waitsForModel,
+            UpdateWait.wifi => const Text('IN ATTESA DEL WI-FI', style: _style),
+            null => const Text('IN ATTESA', style: _style),
+          },
           [openPage],
         ),
       UpdateInstallPhase.downloading => (
@@ -74,6 +74,10 @@ class UpdateInstallLine extends StatelessWidget {
           const [],
         ),
       UpdateInstallPhase.ready => switch (controller.secondsLeft) {
+          null when waitsForModel && !controller.isPostponed => (
+              _waitsForModel,
+              [('[PIÙ TARDI]', controller.postpone)],
+            ),
           null => (
               const Text('PRONTA DA INSTALLARE', style: _style),
               [('[INSTALLA ORA]', controller.installNow)],
@@ -87,6 +91,10 @@ class UpdateInstallLine extends StatelessWidget {
             ),
         },
       UpdateInstallPhase.installing => installing,
+      UpdateInstallPhase.needsConfirmation when waitsForModel => (
+          _waitsForModel,
+          const [],
+        ),
       // Chi ha lasciato la finestra di Android senza rispondere la riapre qui.
       UpdateInstallPhase.needsConfirmation => (
           const Text('ANDROID CHIEDE LA TUA CONFERMA', style: _style),

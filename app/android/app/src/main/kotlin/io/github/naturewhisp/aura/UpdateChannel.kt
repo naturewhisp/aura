@@ -28,6 +28,10 @@ class UpdateChannel(private val activity: MainActivity) : MethodChannel.MethodCa
                 result.success(null)
             }
             "install" -> {
+                // Android chiude il processo: un download si fermerebbe e un'importazione andrebbe persa.
+                if (ModelTransfer.isModelActive) {
+                    return result.error(EngineException.BUSY, "È in corso un altro trasferimento.", null)
+                }
                 install(
                     call.argument<String>("fileName")!!,
                     call.argument<Number>("sizeBytes")!!.toLong(),

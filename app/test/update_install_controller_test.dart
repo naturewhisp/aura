@@ -20,6 +20,8 @@ UpdateInstallStatus _phase(UpdateInstallPhase phase,
 
 final _ready = _phase(UpdateInstallPhase.ready, bytes: 1000);
 final _downloading = _phase(UpdateInstallPhase.downloading, bytes: 420);
+final _readyButModel =
+    _phase(UpdateInstallPhase.ready, bytes: 1000, waitsFor: UpdateWait.model);
 final _installing = _phase(UpdateInstallPhase.installing, bytes: 1000);
 final _confirm = _phase(UpdateInstallPhase.needsConfirmation, bytes: 1000);
 
@@ -642,6 +644,176 @@ void main() {
       await h.controller.installNow();
       await h.tester.pump();
       expect(h.count('install $_apk1'), 1);
+    });
+  });
+
+  group('modello in corso', () {
+    /// Il modello è in corso già quando il menu diventa visibile.
+    Future<void> showWithModel(_Harness h) async {
+      h.installer.statuses[_apk1] = _ready;
+      await h.start();
+      // Avviato dalle impostazioni, dopo che la regia ha trovato il file.
+      h.installer.statuses[_apk1] = _readyButModel;
+      h.controller.setMenuVisible(true);
+      await h.tester.pump();
+    }
+
+    _test('il conto non parte; quando finisce parte da 10', (h) async {
+      await showWithModel(h);
+      expect(h.controller.secondsLeft, isNull);
+      expect(h.controller.status, _readyButModel);
+      await h.seconds(60);
+      expect(h.log, ['discard $_apk1']);
+
+      await h.native(_apk1, _ready);
+      expect(h.controller.status, _ready);
+      expect(h.controller.secondsLeft, 10);
+      await h.seconds(9);
+      expect(h.count('install $_apk1'), 0);
+      await h.seconds(1);
+      expect(h.count('install $_apk1'), 1);
+      expect(h.controller.canRetry, isFalse);
+    });
+
+    _test('partito durante il conto: lo ferma e poi riparte da 10', (h) async {
+      h.installer.statuses[_apk1] = _ready;
+      await h.start(menuVisible: true);
+      await h.seconds(6);
+      expect(h.controller.secondsLeft, 4);
+      await h.native(_apk1, _readyButModel);
+      expect(h.controller.secondsLeft, isNull);
+      expect(h.controller.status, _readyButModel);
+      await h.seconds(20);
+      expect(h.count('install $_apk1'), 0);
+      await h.native(_apk1, _ready);
+      expect(h.controller.secondsLeft, 10);
+    });
+
+    _test('partito all\'ultimo secondo: niente installazione', (h) async {
+      h.installer.statuses[_apk1] = _ready;
+      await h.start(menuVisible: true);
+      await h.seconds(9);
+      await h.native(_apk1, _readyButModel);
+      await h.seconds(5);
+      expect(h.log, ['discard $_apk1']);
+      expect(h.controller.status, _readyButModel);
+    });
+
+    _test('fuori dal menu nessun timer, al ritorno si ricontrolla', (h) async {
+      await showWithModel(h);
+      expect(h.activeTimers, 1);
+      h.controller.setMenuVisible(false);
+      await h.tester.pump();
+      expect(h.activeTimers, 0);
+      h.installer.statuses[_apk1] = _ready;
+      h.controller.setMenuVisible(true);
+      await h.tester.pump();
+      expect(h.controller.secondsLeft, 10);
+    });
+
+    _test('[INSTALLA ORA]: aspetta, poi il conto e non subito', (h) async {
+      h.installer.statuses[_apk1] = _ready;
+      await h.start(menuVisible: true);
+      h.controller.postpone();
+      await h.tester.pump();
+      expect(h.controller.isPostponed, isTrue);
+      h.installer.statuses[_apk1] = _readyButModel;
+      await h.controller.installNow();
+      await h.tester.pump();
+      expect(h.controller.isPostponed, isFalse);
+      expect(h.controller.status, _readyButModel);
+      await h.seconds(20);
+      expect(h.count('install $_apk1'), 0);
+
+      await h.native(_apk1, _ready);
+      expect(h.count('install $_apk1'), 0);
+      expect(h.controller.secondsLeft, 10);
+      await h.seconds(10);
+      expect(h.count('install $_apk1'), 1);
+    });
+
+    _test('rimandato durante l\'attesa: resta rimandato', (h) async {
+      await showWithModel(h);
+      final before = h.notifications;
+      h.controller.postpone();
+      await h.tester.pump();
+      expect(h.notifications, before + 1);
+      expect(h.activeTimers, 0);
+      h.installer.statuses[_apk1] = _ready;
+      await h.seconds(20);
+      expect(h.controller.secondsLeft, isNull);
+      expect(h.count('install $_apk1'), 0);
+    });
+
+    for (final byUser in [false, true]) {
+      _test(
+          'install risponde occupato (${byUser ? 'a richiesta' : 'da sola'}): '
+          'resta pronta e riprova, senza saltarla', (h) async {
+        h.installer.statuses[_apk1] = _ready;
+        h.installer.errors['install'] = UpdateInstallError.busy;
+        await h.start(menuVisible: true);
+        if (byUser) {
+          await h.controller.installNow();
+          await h.tester.pump();
+        } else {
+          await h.seconds(10);
+        }
+        expect(h.count('install $_apk1'), 1);
+        expect(h.controller.isInstalling, isFalse);
+        expect(h.controller.canRetry, isFalse);
+        expect(h.controller.status, _ready);
+        expect(h.controller.secondsLeft, 10);
+        expect(h.notifier.updateSkippedVersion, isNull);
+
+        h.installer.errors.clear();
+        await h.seconds(10);
+        expect(h.count('install $_apk1'), 2);
+        expect(h.controller.status, _installing);
+      });
+    }
+
+    _test('occupato mentre Android aspettava la conferma: resta da confermare',
+        (h) async {
+      h.installer.statuses[_apk1] = _confirm;
+      h.installer.errors['install'] = UpdateInstallError.busy;
+      await h.start(menuVisible: true);
+      await h.controller.installNow();
+      await h.seconds(3);
+      expect(h.count('install $_apk1'), 1);
+      expect(h.controller.status, _confirm);
+      expect(h.controller.canRetry, isFalse);
+      expect(h.notifier.updateSkippedVersion, isNull);
+    });
+
+    _test('stato illeggibile durante il conto: non installa alla cieca',
+        (h) async {
+      h.installer.statuses[_apk1] = _ready;
+      await h.start(menuVisible: true);
+      await h.seconds(9);
+      h.installer.errors['status'] = 'engine';
+      await h.seconds(2);
+      expect(h.count('install $_apk1'), 0);
+      h.installer.errors.clear();
+      await h.seconds(1);
+      expect(h.count('install $_apk1'), 1);
+    });
+
+    _test('stato illeggibile e poi fuori dal menu: nessun timer', (h) async {
+      h.installer.statuses[_apk1] = _ready;
+      await h.start(menuVisible: true);
+      h.installer.errors['status'] = 'engine';
+      await h.seconds(1);
+      h.controller.setMenuVisible(false);
+      await h.seconds(2);
+      expect(h.activeTimers, 0);
+    });
+
+    _test('file sparito prima dell\'installazione: lo riscarica', (h) async {
+      h.installer.statuses[_apk1] = _ready;
+      await h.start(menuVisible: true);
+      await h.native(_apk1, UpdateInstallStatus.idle);
+      expect(h.commands, ['discard $_apk1', 'download $_apk1']);
+      expect(h.controller.secondsLeft, isNull);
     });
   });
 

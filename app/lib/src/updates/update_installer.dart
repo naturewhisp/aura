@@ -29,7 +29,7 @@ enum UpdateWait {
 
 /// Codici d'errore a cui la regia reagisce; gli altri servono solo a spiegare.
 abstract final class UpdateInstallError {
-  /// Sta scaricando un modello: l'aggiornamento aspetta.
+  /// Un modello ha la precedenza: si riprova più tardi, non è un fallimento.
   static const String busy = 'busy';
 
   /// Il sistema non ha accettato il download, per esempio in secondo piano.
@@ -119,7 +119,8 @@ abstract interface class UpdateInstaller {
   /// Ferma il download e conserva la parte scaricata.
   Future<void> cancelDownload();
 
-  /// Avvia l'installazione; l'esito si legge con [status].
+  /// Avvia l'installazione; l'esito si legge con [status]. Risponde
+  /// [UpdateInstallError.busy] mentre si scarica o si importa un modello.
   Future<void> install(UpdatePackage package);
 
   /// Elimina i pacchetti scaricati tranne [keepFileName]. Può durare secondi.

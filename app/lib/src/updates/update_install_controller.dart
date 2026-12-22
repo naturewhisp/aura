@@ -124,7 +124,8 @@ final class UpdateInstallController extends ChangeNotifier {
       !_notifier.isDevelopmentBuild &&
       !hasPreReleasePart(_notifier.installedVersion);
 
-  /// Stato da mostrare. `ready` senza [secondsLeft] vuol dire rimandato.
+  /// Stato da mostrare. `ready` senza [secondsLeft] vuol dire rimandato
+  /// ([isPostponed]), oppure in attesa di un modello (`waitsFor`).
   UpdateInstallStatus get status => _status;
 
   /// Vero mentre Android installa o sta per farlo: può chiudere l'app da un
@@ -141,6 +142,9 @@ final class UpdateInstallController extends ChangeNotifier {
 
   /// Secondi all'installazione; `null` se il conto non è attivo.
   int? get secondsLeft => _secondsLeft;
+
+  /// Vero se l'utente ha rimandato: resta [installNow].
+  bool get isPostponed => _postponed;
 
   /// Vero se la versione è stata rifiutata o è fallita: resta [installNow].
   bool get canRetry => _target != null && _isBlocked;
@@ -187,7 +191,9 @@ final class UpdateInstallController extends ChangeNotifier {
   }
 
   /// Installa appena possibile, anche dopo un rifiuto o un fallimento; se il
-  /// file non c'è prima lo scarica. Vale solo per questo tentativo.
+  /// file non c'è prima lo scarica. Vale solo per questo tentativo. Se è in
+  /// corso un modello lo aspetta, e poi riparte il conto: a quel punto l'app
+  /// non deve chiudersi all'improvviso.
   ///
   /// Con il menu non in vista si ignora: il pulsante si vede ancora mentre si
   /// apre una partita, e l'installazione partirebbe sopra di essa.
@@ -258,6 +264,9 @@ final class UpdateInstallController extends ChangeNotifier {
     _wake();
   }
 
+  /// Vero se si può installare, o almeno contare, appena il file è pronto.
+  bool get _mayLaunch => _menuVisible && (_installNow || !_postponed);
+
   void _cancelLaunch() {
     _secondsLeft = null;
     _countdownOver = false;
@@ -277,15 +286,18 @@ final class UpdateInstallController extends ChangeNotifier {
     _wake();
   }
 
-  /// Il timer gira solo durante trasferimento, conto o installazione, oppure
-  /// se lo stato è da rileggere.
+  /// Il timer gira solo durante trasferimento, conto, attesa di un modello o
+  /// installazione, oppure se lo stato è da rileggere.
   void _updateTimer() {
     final needed = !_disposed &&
         (_secondsLeft != null ||
             _readErrors > 0 ||
             _installing != null ||
             _stage == _Stage.transfer ||
-            _stage == _Stage.install);
+            _stage == _Stage.install ||
+            (_stage == _Stage.ready &&
+                _mayLaunch &&
+                _status.waitsFor == UpdateWait.model));
     if (!needed) {
       _timer?.cancel();
       _timer = null;
@@ -297,8 +309,14 @@ final class UpdateInstallController extends ChangeNotifier {
   /// Avvisa gli ascoltatori solo se è cambiato qualcosa che possono leggere.
   void _publish() {
     if (_disposed) return;
-    final visible =
-        (_status, _secondsLeft, canRetry, _canInstall, isInstalling);
+    final visible = (
+      _status,
+      _secondsLeft,
+      _postponed,
+      canRetry,
+      _canInstall,
+      isInstalling
+    );
     if (visible == _published) return;
     _published = visible;
     notifyListeners();
@@ -537,11 +555,33 @@ final class UpdateInstallController extends ChangeNotifier {
     }
   }
 
+  /// Rilegge lo stato a ogni secondo del conto: installare chiude l'app e
+  /// fermerebbe un modello partito dalle impostazioni o ripartito da solo.
   Future<void> _launchWhenDue(_Target target, int generation) async {
-    if (!_menuVisible) return;
-    if (_installNow || _countdownOver) return _launch(target, generation);
-    if (_postponed || _secondsLeft != null) return;
-    _secondsLeft = countdown.inSeconds;
+    if (!_mayLaunch) {
+      _readErrors = 0;
+      return;
+    }
+    final status = await _readStatus(target.package, generation);
+    if (status == null || !_mayLaunch) return;
+    switch (status.phase) {
+      case UpdateInstallPhase.ready when status.waitsFor == UpdateWait.model:
+        _status = status;
+        _cancelLaunch();
+      case UpdateInstallPhase.ready:
+        _status = status;
+        if (_installNow || _countdownOver) return _launch(target, generation);
+        _secondsLeft ??= countdown.inSeconds;
+      case UpdateInstallPhase.failed:
+        _status = status;
+        await _fail(target, status.error ?? UpdateInstallError.unknown,
+            skip: !_unreadable);
+      default:
+        // Il file non c'è più, oppure Android sta già installando.
+        _cancelLaunch();
+        _stage = _Stage.unknown;
+        _wakeUp = true;
+    }
   }
 
   /// Salva e installa. Android chiude il processo: senza salvataggio si
@@ -550,6 +590,7 @@ final class UpdateInstallController extends ChangeNotifier {
   /// esplicita invece prosegue, o su un disco pieno non si aggiornerebbe mai.
   Future<void> _launch(_Target target, int generation) async {
     final before = _status;
+    final stage = _stage;
     _status = UpdateInstallStatus(
         phase: UpdateInstallPhase.installing, bytes: before.bytes);
     _publish();
@@ -569,7 +610,13 @@ final class UpdateInstallController extends ChangeNotifier {
     final error = await _command(() => _installer.install(target.package));
     if (error != null) _installing = null;
     if (_isStale(generation)) return;
-    if (error != null) return _fail(target, error, skip: true);
+    if (error == UpdateInstallError.busy) {
+      // Un modello è partito dopo l'ultima lettura: si torna ad aspettare.
+      _stage = stage;
+      _status = before;
+    } else if (error != null) {
+      return _fail(target, error, skip: true);
+    }
     _pollDue = true;
     _wakeUp = true;
   }

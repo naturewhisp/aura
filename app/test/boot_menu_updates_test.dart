@@ -203,6 +203,20 @@ void main() {
         [installNow, later],
         (tester) async => ready()
       ),
+      // Pronta, ma chiudere l'app fermerebbe il modello.
+      (
+        'IN ATTESA DEL MODELLO',
+        [later],
+        (tester) async => installer.statuses[apk] =
+            phase(UpdateInstallPhase.ready, waitsFor: UpdateWait.model)
+      ),
+      (
+        'IN ATTESA DEL MODELLO',
+        [],
+        (tester) async => installer.statuses[apk] = phase(
+            UpdateInstallPhase.needsConfirmation,
+            waitsFor: UpdateWait.model)
+      ),
       (
         'INSTALLAZIONE IN CORSO',
         [],
@@ -246,7 +260,7 @@ void main() {
 
     for (final (text, actions, prepare) in rows) {
       for (final scale in [1.0, 1.3]) {
-        testWidgets('$text (testo $scale)', (tester) async {
+        testWidgets('$text $actions (testo $scale)', (tester) async {
           await prepare(tester);
           await show(tester, scale: scale);
           expectRow(tester, text, actions);
@@ -268,6 +282,25 @@ void main() {
       await tester.pump();
       expect(count('install $apk'), 1);
       expect(find.text('INSTALLAZIONE IN CORSO'), findsOneWidget);
+      await close(tester);
+    });
+
+    testWidgets('modello in corso: [INSTALLA ORA] spiega l\'attesa',
+        (tester) async {
+      installer.statuses[apk] =
+          phase(UpdateInstallPhase.ready, waitsFor: UpdateWait.model);
+      await show(tester);
+      await tester.tap(find.text(later));
+      await tester.pump();
+      expectRow(tester, 'PRONTA DA INSTALLARE', [installNow]);
+      await tester.tap(find.text(installNow));
+      await tester.pump();
+      expectRow(tester, 'IN ATTESA DEL MODELLO', [later]);
+      expect(count('install $apk'), 0);
+      ready();
+      await seconds(tester, 1);
+      expectRow(tester, 'A.U.R.A. SI CHIUDE E SI AGGIORNA TRA 10 SECONDI',
+          [installNow, later]);
       await close(tester);
     });
 

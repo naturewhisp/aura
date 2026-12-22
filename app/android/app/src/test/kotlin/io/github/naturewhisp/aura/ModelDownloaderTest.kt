@@ -80,8 +80,15 @@ class ModelDownloaderTest {
         reply.write(content, start, minOf(limit, length))
     }
 
-    private fun downloader(target: ModelStore = store, onBytes: (Long) -> Unit = {}) =
-        ModelDownloader(target, { it.openConnection() as HttpURLConnection }, onBytes, sleep = {})
+    private fun downloader(
+        target: ModelStore = store,
+        freeBytes: () -> Long = { Long.MAX_VALUE },
+        onBytes: (Long) -> Unit = {},
+    ) = ModelDownloader(target, { it.openConnection() as HttpURLConnection }, onBytes, sleep = {}, freeBytes = freeBytes)
+
+    private fun updateStore() = ModelStore(
+        File(folder.root, "files"), cache, store.spec.copy(fileName = "a.apk", folder = ModelSpec.UPDATES),
+    )
 
     private fun installed() = File(folder.root, "files/models/m.bin")
 
@@ -189,6 +196,37 @@ class ModelDownloaderTest {
         assertTrue(downloader(update).run())
         assertEquals("bytes=$kept-", ranges.last())
         assertTrue(update.isPresent)
+    }
+
+    @Test fun `spazio finito, la parte di un aggiornamento si elimina e quella di un modello resta`() {
+        respond = { reply, _ -> serve(reply, 1_200_000) }
+        val update = updateStore()
+        for (target in listOf(store, update)) {
+            // Lo spazio c'è all'inizio e finisce mentre si scrive.
+            val free = { if (target.partBytes == 0L) Long.MAX_VALUE else 1_000 }
+            val error = assertThrows(EngineException::class.java) { downloader(target, free).run() }
+            assertEquals(EngineException.NO_SPACE, error.code)
+        }
+        assertEquals(2, ranges.size)
+        assertTrue(store.partBytes > 0)
+        assertFalse(update.part.exists())
+    }
+
+    @Test fun `aggiornamento che non ci sta, non scrive nulla`() {
+        // Basterebbe per il file, non per la copia di Android.
+        val free = content.size + 500_000_000L
+        val error = assertThrows(EngineException::class.java) { downloader(updateStore(), { free }).run() }
+        assertEquals(EngineException.NO_SPACE, error.code)
+        assertEquals(0, ranges.size)
+        assertTrue(downloader(updateStore(), { free + content.size }).run())
+        // Il modello ha già il suo controllo nell'interfaccia.
+        assertTrue(downloader(freeBytes = { free }).run())
+    }
+
+    @Test fun `lo spazio libero si legge anche se la cartella non c'è ancora`() {
+        assertFalse(File(folder.root, "files").resolve("models").exists())
+        folder.root.resolve("files").mkdirs()
+        assertTrue(store.freeBytes > 0)
     }
 
     @Test fun `accetta solo nomi semplici nelle due cartelle previste`() {

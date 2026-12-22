@@ -72,6 +72,10 @@ class UpdateChannel(private val activity: MainActivity) : MethodChannel.MethodCa
             DownloadDecision.REPLACE -> ModelDownloadService.cancel(activity) { true }
             DownloadDecision.START -> Unit
         }
+        // Parte da solo a ogni avvio: senza questo controllo riempirebbe ogni volta il telefono.
+        if (store.missingUpdateBytes() > 0) {
+            return result.error(EngineException.NO_SPACE, "Spazio insufficiente per l'aggiornamento.", null)
+        }
         if (ModelDownloadService.start(activity, store, allowMetered = false)) {
             result.success(null)
         } else {

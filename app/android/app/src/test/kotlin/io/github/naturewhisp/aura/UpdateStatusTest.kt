@@ -36,6 +36,18 @@ class UpdateStatusTest {
         assertEquals(expected("ready"), status(download = transfer(TransferPhase.IDLE), isScheduled = true, isReady = true))
     }
 
+    @Test fun `lo spazio per un aggiornamento comprende la copia di Android e un margine`() {
+        val margin = 500_000_000L
+        assertEquals(0L, missingUpdateBytes(sizeBytes = 100, savedBytes = 0, freeBytes = margin + 200))
+        assertEquals(1L, missingUpdateBytes(sizeBytes = 100, savedBytes = 0, freeBytes = margin + 199))
+        // La parte già scaricata occupa già il suo spazio.
+        assertEquals(0L, missingUpdateBytes(sizeBytes = 100, savedBytes = 60, freeBytes = margin + 140))
+        assertEquals(1L, missingUpdateBytes(sizeBytes = 100, savedBytes = 60, freeBytes = margin + 139))
+        assertEquals(0L, missingUpdateBytes(sizeBytes = 100, savedBytes = 100, freeBytes = margin + 100))
+        // Una parte troppo lunga si riscarica, ma non regala spazio.
+        assertEquals(1L, missingUpdateBytes(sizeBytes = 100, savedBytes = 900, freeBytes = margin + 99))
+    }
+
     @Test fun `dice Wi-Fi solo se manca davvero una rete non a consumo`() {
         assertEquals(expected("waiting", waitsFor = "wifi"), status(isScheduled = true, isMetered = true))
         assertEquals(expected("waiting"), status(isScheduled = true))

@@ -17,6 +17,7 @@ class ModelDownloader(
     private val onBytes: (Long) -> Unit = {},
     private val onVerify: () -> Unit = {},
     private val sleep: (Long) -> Unit = Thread::sleep,
+    private val freeBytes: () -> Long = { store.freeBytes },
 ) {
     @Volatile private var stopped = false
     @Volatile private var connection: HttpURLConnection? = null
@@ -31,6 +32,8 @@ class ModelDownloader(
     fun run(): Boolean {
         if (store.isPresent) return true
         store.prepare()
+        // Il lavoro può partire giorni dopo la richiesta, quando torna il Wi-Fi.
+        if (store.spec.isUpdate && store.missingUpdateBytes(freeBytes()) > 0) throw noSpace()
         var wait = FIRST_WAIT_MS
         while (!stopped && store.partBytes != store.spec.sizeBytes) {
             val before = store.partBytes
@@ -38,8 +41,8 @@ class ModelDownloader(
                 transfer()
             } catch (e: IOException) {
                 if (stopped) break
-                if (store.freeBytes < MIN_FREE_BYTES) {
-                    throw EngineException(EngineException.NO_SPACE, "Spazio esaurito durante il download.", e)
+                if (freeBytes() < MIN_FREE_BYTES) {
+                    throw noSpace(e)
                 }
                 if (store.partBytes > before) wait = FIRST_WAIT_MS
                 pause(wait)
@@ -50,6 +53,12 @@ class ModelDownloader(
         onVerify()
         store.installPart { stopped }
         return store.isPresent
+    }
+
+    /** Un aggiornamento riparte da solo: la sua parte non deve tenere occupato lo spazio che manca. */
+    private fun noSpace(cause: IOException? = null): EngineException {
+        if (store.spec.isUpdate) store.discardPart()
+        return EngineException(EngineException.NO_SPACE, "Spazio insufficiente per il download.", cause)
     }
 
     private fun transfer() {

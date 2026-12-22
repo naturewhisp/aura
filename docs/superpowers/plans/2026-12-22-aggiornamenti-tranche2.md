@@ -21,9 +21,11 @@ che la tranche 3 implementerà per Windows.
   `targetSdk` almeno 35 su Android 17, 34 su Android 16, 33 su Android 15 e 31 su Android 14: la nostra (36) va bene.
   Fonte: [SessionParams.setRequireUserAction](https://developer.android.com/reference/android/content/pm/PackageInstaller.SessionParams#setRequireUserAction(int)).
 - Con `targetSdk` 35 o superiore, `Session.commit` rifiuta un `PendingIntent` immutabile: serve `FLAG_MUTABLE` con intent esplicito.
-- Un'installazione completa termina il processo dell'app: dopo l'aggiornamento A.U.R.A. non si riapre da sola.
-- **Non documentato:** se l'installazione senza conferma funzioni anche prima che l'utente conceda «Installa app sconosciute». Lo decide
-  la prova del Task 1.
+- Provato sul Pixel (Android 17) il 2026-12-22, con versioni di sviluppo:
+  - senza il permesso «Installa app» Android chiede sempre conferma; con «Consenti sempre» l'aggiornamento è silenzioso (0.90.1 → 0.90.2 → 0.90.3);
+  - un secondo aggiornamento dopo 23 secondi ha chiesto conferma nonostante il permesso, dopo 84 secondi no: Android limita quelli ravvicinati;
+  - Android termina il processo e, con A.U.R.A. in primo piano, la riapre da solo. Non provato su Android 14-16;
+  - rifiuto → `declined`; APK con un byte cambiato → `modelCorrupt`, versione invariata.
 
 ## Global Constraints
 
@@ -219,7 +221,10 @@ final class UpdateInstallController extends ChangeNotifier {
   UpdateInstallStatus get status;
   int? get secondsLeft;            // null se il conto non è attivo
   bool get canRetry;               // versione rifiutata o fallita
+  bool? get canInstall;            // null finché non è stato letto; riletto da refreshPermission
+  Future<void> refreshPermission();
   Future<void> setEnabled(bool value);
+  Future<void> openPermissionSettings();
   void setMenuVisible(bool visible);
   void postpone();                 // fino al prossimo avvio
   Future<void> installNow();       // anche dopo un rifiuto
@@ -238,7 +243,9 @@ final class UpdateInstallController extends ChangeNotifier {
 - `modelCorrupt`: `discard()` e nessun nuovo tentativo in questo avvio.
 - Spegnere controllo o installazione: `cancelDownload()` e `discard()`.
 - Nessun aggiornamento disponibile all'avvio: `discard()` (toglie l'APK appena installato).
-- `setEnabled(true)`: salva prima l'impostazione, poi, se `canInstall()` è falso, `requestPermission()`: Android può chiudere l'app quando il permesso cambia.
+- `setEnabled(true)` salva l'impostazione e non apre mai da solo la pagina di Android: prima l'app spiega cosa scegliere (Task 5).
+- `openPermissionSettings()` attende il salvataggio delle impostazioni, poi chiama `requestPermission()`: Android può chiudere l'app quando il permesso cambia.
+- In `needsConfirmation` il controller non chiama mai `install` da solo.
 
 - [ ] **Step 1: Test che falliscono**, con `FakeUpdateInstaller` e `fakeAsync`: un test per ogni regola qui sopra, più:
   - RC installata (`0.8.0-rc.1`) con ufficiale disponibile: nessuna chiamata all'installatore.
@@ -283,13 +290,27 @@ final class UpdateInstallController extends ChangeNotifier {
 ufficiale nuova (circa 230 MB) e la installa dal menu, mai durante una partita». Disattivata con il controllo spento o su una RC, dove la
 descrizione è «Non disponibile sulle versioni di prova». Assente se `updateInstall` è null.
 
+**Spiegazione prima della pagina di Android** (richiesta dall'utente il 2026-12-22). Accendendo l'opzione senza permesso, A.U.R.A. mostra un riquadro prima di aprire la pagina «Installa app»:
+
+- Titolo: «PERMESSO DI ANDROID»
+- Testo: «Per aggiornarsi da sola, A.U.R.A. ha bisogno di un permesso. Nella prossima schermata scegli "Consenti sempre" (su altre versioni di
+  Android attiva l'interruttore), poi torna indietro. Android avvisa che può essere rischioso: A.U.R.A. lo usa solo per installare i propri
+  aggiornamenti ufficiali, dopo averli controllati. Puoi toglierlo quando vuoi.»
+- [APRI IMPOSTAZIONI]: accende l'opzione, la salva e apre la pagina. [NON ORA]: l'opzione resta spenta.
+- Al ritorno il permesso si rilegge. Se manca con l'opzione accesa, sotto compare «Manca il permesso: Android chiederà conferma a ogni
+  aggiornamento» con [CONCEDI], che riapre il riquadro. Con il permesso già concesso il riquadro non compare.
+
 - [ ] **Step 1: Test che falliscono**
   - Un test per riga della tabella: testo, azioni e zone da toccare di almeno `kMobileTapSize`; nessun overflow a 360 px di larghezza.
   - `setMenuVisible(true)` solo con `_subScreen == "menu"`, rotta in cima e app in primo piano; falso aprendo impostazioni, manuale, replay o una partita e mandando l'app in secondo piano.
   - Opzione assente su desktop, disattivata su RC e con controllo spento.
+  - Senza permesso: accendere l'opzione mostra il riquadro e non apre ancora la pagina di Android; [APRI IMPOSTAZIONI] salva e poi la apre; [NON ORA] e il tasto Indietro lasciano l'opzione spenta. Con il permesso: nessun riquadro.
+  - Al ritorno in primo piano: riga «Manca il permesso» presente senza permesso, assente dopo averlo concesso.
+  - Riquadro leggibile a 360 px con testo ingrandito al 200%, senza overflow.
 - [ ] **Step 2: Eseguirli** → FAIL.
 - [ ] **Step 3: Implementare.** `UpdatedReceiver` riceve `MY_PACKAGE_REPLACED` e, solo se `UpdateInstaller` ha lasciato il segnaposto
   `updates/installing`, mostra la notifica «A.U.R.A. è stata aggiornata: toccala per riaprirla» e toglie il segnaposto. Un'installazione fatta a mano non notifica.
+  Se Android ha già riaperto l'app la notifica non serve: non si mostra con `MainActivity` in primo piano e `onResume` la toglie.
 - [ ] **Step 4: Tutti i test verdi** (`flutter test`, Kotlin), analisi pulita.
 - [ ] **Step 5: Commit** `feat(aggiornamenti): installazione automatica nel menu e nelle impostazioni`
 
@@ -308,7 +329,7 @@ Il server locale arriva al telefono con `adb reverse tcp:8765 tcp:8765`; il traf
 
 - [ ] **Step 1: Preparare** 0.91.1 e 0.91.2 (`developer_evaluation`), l'elenco `official` firmato con la chiave usa e getta e il server locale. Motore: modalità veloce (Gemini Nano), così non si scarica alcun modello.
 - [ ] **Step 2: Provare sul Pixel** e annotare ogni esito:
-  1. Accendere l'opzione: permesso, download, conto alla rovescia, installazione, notifica, riapertura in 0.91.2, impostazioni conservate, cartella `updates/` vuota.
+  1. Accendere l'opzione: riquadro di spiegazione, permesso, download, conto alla rovescia, installazione, riapertura in 0.91.2 senza notifica residua, impostazioni conservate, cartella `updates/` vuota.
   2. Interrompere il server a metà e riavviarlo: il download riprende.
   3. Entrare in un'altra schermata durante il conto: nessuna installazione.
   4. APK alterato sul server: rifiutato, versione invariata.
@@ -329,6 +350,6 @@ Il server locale arriva al telefono con `adb reverse tcp:8765 tcp:8765`; il traf
 
 - Conto alla rovescia di 10 secondi con [PIÙ TARDI]: l'installazione chiude l'app e non deve sorprendere.
 - Solo Wi-Fi, senza opzione per i dati mobili: l'APK pesa circa 230 MB e la pagina resta a un tocco.
-- Notifica dopo l'aggiornamento: Android chiude l'app e non le permette di riaprirsi da sola.
+- Notifica dopo l'aggiornamento: serve solo se Android non riapre l'app da solo, come invece fa sul Pixel di prova.
 - Una versione rifiutata non si ripropone da sola; la successiva sì.
 - Il controllo parte anche se il motore non si avvia, e l'avviso appare nella schermata d'errore: chi è bloccato ha più bisogno della correzione. Da lì non si installa nulla.

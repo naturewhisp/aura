@@ -50,7 +50,7 @@ final class FakeUpdateInstaller implements UpdateInstaller {
   }
 
   @override
-  UpdatePackagePlatform get platform => UpdatePackagePlatform.android;
+  UpdatePackagePlatform platform = UpdatePackagePlatform.android;
 
   @override
   Future<bool> canInstall() async {

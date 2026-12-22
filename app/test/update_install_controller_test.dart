@@ -944,6 +944,29 @@ void main() {
       expect(h.count('download $_apk1'), 1);
     });
 
+    _test(
+        'bloccato mentre si segue il download: versione saltata, non si '
+        'riscarica da sola, a richiesta sì', (h) async {
+      await h.start();
+      await h.native(_apk1, _failed(UpdateInstallError.blocked));
+      expect(h.controller.status, _failed(UpdateInstallError.blocked));
+      expect(h.controller.canRetry, isTrue);
+      expect(h.settings.saved!.updateSkippedVersion, '0.8.0');
+      await h.seconds(60);
+      expect(h.count('download $_apk1'), 1);
+
+      await h.relaunch();
+      await h.seconds(60);
+      expect(h.count('download $_apk1'), 0);
+
+      h.controller.setMenuVisible(true);
+      await h.tester.pump();
+      await h.controller.installNow();
+      await h.tester.pump();
+      expect(h.count('download $_apk1'), 1);
+      expect(h.controller.status, _downloading);
+    });
+
     _test('spazio finito a metà download: dice quanto', (h) async {
       await h.start();
       const failed = UpdateInstallStatus(

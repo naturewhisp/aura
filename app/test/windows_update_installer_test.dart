@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:ffi';
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:aura_app/src/platform/windows/windows_update_installer.dart';
 import 'package:aura_app/src/updates/update_installer.dart';
@@ -21,24 +22,104 @@ final _package = UpdatePackage(
   sha256: 'ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad',
 );
 
-/// Nessuna richiesta deve uscire: ogni uso del client si conta e fallisce.
-final class _NoNetwork implements HttpClient {
+/// Nessuna richiesta esce davvero: si contano tutte, e risponde solo se il
+/// test ha preparato un [body].
+final class _FakeNetwork implements HttpClient {
   int requests = 0;
 
   /// Completato alla prima richiesta.
   final Completer<void> used = Completer<void>();
 
+  Stream<List<int>> Function()? body;
+  int length = 0;
+
+  @override
+  Future<HttpClientRequest> openUrl(String method, Uri url) async {
+    _count();
+    final response = body;
+    if (response == null) throw const SocketException('rete vietata');
+    return _Request(_Response(response(), length));
+  }
+
   @override
   dynamic noSuchMethod(Invocation invocation) {
-    requests++;
-    if (!used.isCompleted) used.complete();
+    _count();
     throw const SocketException('rete vietata nei test');
   }
+
+  void _count() {
+    requests++;
+    if (!used.isCompleted) used.complete();
+  }
+}
+
+final class _Headers implements HttpHeaders {
+  @override
+  dynamic noSuchMethod(Invocation invocation) => null;
+}
+
+final class _Request implements HttpClientRequest {
+  final HttpClientResponse response;
+
+  _Request(this.response);
+
+  @override
+  final HttpHeaders headers = _Headers();
+
+  @override
+  Future<void> addStream(Stream<List<int>> stream) => stream.drain<void>();
+
+  @override
+  Future<HttpClientResponse> close() async => response;
+
+  // Le impostazioni della richiesta non interessano.
+  @override
+  dynamic noSuchMethod(Invocation invocation) => null;
+}
+
+final class _Response extends Stream<List<int>> implements HttpClientResponse {
+  final Stream<List<int>> content;
+
+  @override
+  final int contentLength;
+
+  _Response(this.content, this.contentLength);
+
+  @override
+  int get statusCode => 200;
+
+  @override
+  bool get isRedirect => false;
+
+  @override
+  bool get persistentConnection => false;
+
+  @override
+  String get reasonPhrase => 'OK';
+
+  @override
+  List<RedirectInfo> get redirects => const [];
+
+  @override
+  final HttpHeaders headers = _Headers();
+
+  @override
+  StreamSubscription<List<int>> listen(
+    void Function(List<int>)? onData, {
+    Function? onError,
+    void Function()? onDone,
+    bool? cancelOnError,
+  }) =>
+      content.listen(onData,
+          onError: onError, onDone: onDone, cancelOnError: cancelOnError);
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => null;
 }
 
 final class _Harness {
   final Directory root;
-  final _NoNetwork network = _NoNetwork();
+  final _FakeNetwork network = _FakeNetwork();
 
   final List<(String, List<String>)> launches = [];
   int exits = 0;
@@ -283,6 +364,56 @@ void main() {
     expect((await installer.status(_package)).phase,
         isNot(UpdateInstallPhase.failed));
     await installer.cancelDownload();
+    h.network.requests = 0;
+  });
+
+  test('scaricato e tolto prima di qualunque lettura: blocked', () async {
+    h.network
+      ..body = (() => Stream.value(utf8.encode('abc')))
+      ..length = 3;
+    final installer = h.installer();
+    await installer.download(_url, _package);
+    while (!h.file.existsSync()) {
+      await pumpEventQueue();
+    }
+    h.file.deleteSync();
+
+    var status = await installer.status(_package);
+    while (status.phase == UpdateInstallPhase.downloading ||
+        status.phase == UpdateInstallPhase.verifying) {
+      await pumpEventQueue();
+      status = await installer.status(_package);
+    }
+    expect(status.phase, UpdateInstallPhase.failed);
+    expect(status.error, UpdateInstallError.blocked);
+    expect(h.network.requests, 1);
+    h.network.requests = 0;
+  });
+
+  test('download annullato a metà: idle con la parte, non blocked', () async {
+    final big = UpdatePackage(
+      platform: _package.platform,
+      fileName: _package.fileName,
+      sizeBytes: 3 * 1024 * 1024,
+      sha256: 'ab' * 32,
+    );
+    // Arrivano 2 MB, poi il server tace.
+    final server = StreamController<List<int>>()
+      ..add(Uint8List(2 * 1024 * 1024));
+    h.network
+      ..body = (() => server.stream)
+      ..length = big.sizeBytes;
+    final installer = h.installer();
+    await installer.download(_url, big);
+    while ((await installer.status(big)).bytes == 0) {
+      await pumpEventQueue();
+    }
+    await installer.cancelDownload();
+
+    final status = await installer.status(big);
+    expect(status.phase, UpdateInstallPhase.idle);
+    expect(status.bytes, 2 * 1024 * 1024);
+    expect(h.network.requests, 1);
     h.network.requests = 0;
   });
 

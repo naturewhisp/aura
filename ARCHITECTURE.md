@@ -911,6 +911,15 @@ Tutte le sottofasi della Fase 6 (da 6.0 a 6.10) sono interamente implementate, t
 
 **Installazione senza conferma: che cosa è verificato.** Sul Pixel 10 Pro con Android 17 l'aggiornamento è silenzioso se l'utente ha concesso ad A.U.R.A. il permesso di installare app; senza permesso Android chiede conferma ogni volta. Con l'app in primo piano Android la chiude e la riapre da solo. Android limita anche gli aggiornamenti silenziosi ravvicinati: nelle prove, con il permesso concesso, un secondo aggiornamento dopo 23 secondi ha chiesto conferma e uno dopo 84 secondi no. Su Android 14, 15 e 16 non è stato provato nulla: né l'installazione silenziosa né la riapertura. In ogni caso A.U.R.A. mostra la conferma quando Android la chiede. Gli APK devono avere tutti la stessa firma; per l'installazione silenziosa serve anche un `targetSdk` abbastanza recente (almeno 35 su Android 17, secondo la documentazione di Android).
 
+**Aggiornamenti (tranche 3, 2026-12): installazione automatica su Windows.** Vale per le versioni ufficiali messe con l'installer; sullo ZIP portatile e su macOS l'opzione non compare. La regia è la stessa di Android (`UpdateInstallController`), dietro la stessa interfaccia `UpdateInstaller`.
+
+- **Divisione dei compiti:** `UpdatePackageStore` ([update_package_store.dart](lib/src/updates/update_package_store.dart)) scarica con ripresa e verifica l'installer (circa 1 GB) in `%LOCALAPPDATA%\AURA\updates`; `WindowsUpdateInstaller` ([windows_update_installer.dart](app/lib/src/platform/windows/windows_update_installer.dart)) ricalcola l'impronta, avvia l'installer senza shell e chiede la chiusura dell'app; [aura_installer.iss](tool/aura_installer.iss) aspetta, sostituisce i file e riapre l'app.
+- **Flusso:** elenco firmato valido → download → verifica → conto alla rovescia nel menu → salvataggio delle impostazioni → avvio dell'installer → chiusura tramite il coordinatore → copia → riapertura con `--after-update`.
+- **Protezioni:** finché esiste `AURA_UPDATE_IN_PROGRESS_MUTEX` l'app aperta a mano esce subito; un file bloccato ferma tutto prima della copia; un aggiornamento non riuscito non si ritenta da solo.
+- **Limiti:** nessuna distinzione delle reti a consumo; con il Controllo intelligente delle app Windows può bloccare l'installer, che non è firmato; se il PC si spegne durante la copia va rieseguito a mano; dalla 0.7.0 si passa a mano.
+
+Parametri e file sono nella [specifica dell'installer](docs/phase6/WINDOWS_INSTALLER_AND_UPDATE_SPEC.md#61-application-upgrade); come si prova, nella [guida al rilascio](docs/RELEASE_PROCESS.md#83-prova-dellaggiornamento-automatico-su-windows).
+
 **Chiusura (2026-12-10):** Collaudo multi-hardware e smoke test della `0.6.13-rc.1` dichiarati completati dall'utente il 2026-12-10: **la Fase 6 è chiusa**.
 
 **Fase 7 (2026-12-15):** prove tecniche Android concluse. Motore scelto: Gemini Nano Valutatore e Gemma 4 E4B Attore con LiteRT-LM su GPU. Tappe nel [piano di lavoro](docs/phase7/ANDROID_IMPLEMENTATION_PLAN.md), approvato; tappe A1-A4 e voce concluse, A5 (APK firmato) in corso. Come si distribuisce: [guida al rilascio](docs/RELEASE_PROCESS.md#12-apk-android).

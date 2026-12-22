@@ -238,6 +238,50 @@ Servono:
   ed è l'app di prova a inoltrare le richieste al server locale.
 - **Il collegamento** `adb reverse tcp:8765 tcp:8765` e il Wi-Fi acceso: l'aggiornamento si scarica solo con una rete non a consumo.
 
+### 8.3 Prova dell'aggiornamento automatico su Windows
+
+Come su Android, le RC non si installano da sole: il percorso completo si prova prima del rilascio con due versioni di prova sullo stesso
+PC, avviate da [update_probe_windows.dart](../app/tool/update_probe_windows.dart). Server locale, chiavi ed elenco firmato non sono nel
+repository: vanno preparati a parte. **La prova sostituisce la copia di A.U.R.A. installata** (stesso `AppId`, stessa cartella, stessi
+salvataggi e impostazioni): alla fine va rimessa una versione pubblicata, con un download di circa 1 GB.
+
+Che cosa preparare:
+
+- **Due build senza suffisso**, per esempio `0.91.1` e `0.91.2`, con dataset `developer_evaluation`. Il comando con tutti i parametri è
+  all'inizio di `update_probe_windows.dart`.
+- **Una coppia di chiavi Ed25519 usa e getta.** La pubblica va in `PROBE_PUBLIC_KEY`; la privata resta fuori dal repository.
+- **Il contenuto del pacchetto** di ciascuna versione: ciò che produce Flutter (senza eventuali `runtime/` e `speech/` rimaste nella
+  cartella di build) più runtime, voce, audio, manifest e licenze presi da una copia installata, così la dimensione è quella vera.
+- **Due installer** compilati con `ISCC.exe /DMyAppVersion=<versione> /DSourceDir=<cartella> /DOutputDir=<cartella>` su
+  [aura_installer.iss](../tool/aura_installer.iss). Si installa a mano il primo.
+- **L'elenco firmato della seconda versione**, creato con [sign_update_manifest.dart](../tool/updates/sign_update_manifest.dart) con
+  `--kind official`, `--key-id aura-catalog-release-2026-01` e `--key-file` con la privata usa e getta. Le variabili d'ambiente
+  `CATALOG_SIGNING_*` vanno tolte: la chiave privata presa dall'ambiente ha la precedenza su `--key-file`.
+- **Un server locale** su `127.0.0.1:8765` con gli stessi percorsi descritti al §8.2 (l'installer si chiama `aura_setup_v<version>.exe`). Deve
+  accettare `Range` e `If-Range` e dare un ETag forte. Conviene che registri le richieste e che si possa limitarne la velocità.
+
+Poi si accende «Installa automaticamente» e si aspetta il conto alla rovescia nel menu. La data dell'ultimo controllo sta nelle
+impostazioni: se la copia sostituita ha controllato nelle ultime 24 ore, la versione di prova non controlla subito.
+
+Casi da provare, con l'esito della prova del 2026-12-22:
+
+| Caso | Esito |
+|---|---|
+| Aggiornamento 0.91.1 -> 0.91.2 | copia in 52-54 s, app riaperta da sola; partita salvata identica, 135 replay, modelli intatti, una sola voce in «App installate», installer eliminato |
+| Rete interrotta al 25% | in attesa, ripresa da sola con `Range` dal byte esatto (206) |
+| App aperta a mano durante la copia | non parte; si riapre solo la nuova |
+| File della cartella bloccato oltre 60 s | nulla copiato, app riaperta alla vecchia versione, [RIPROVA], nessun nuovo tentativo da solo; poi installata senza riscaricare |
+| Un byte dell'installer cambiato | non avviato, file eliminato, [RIPROVA] |
+| `Zone.Identifier` e Defender | assente; nessuna minaccia, nessuna finestra di avviso |
+
+Per le ultime due righe: `Get-Item <installer> -Stream *` e `MpCmdRun.exe -Scan -ScanType 3 -File <installer>`. Se Defender interviene non si
+aggiungono esclusioni: se ne parla prima.
+
+Non ancora verificato: PC spento durante la copia, Controllo intelligente delle app attivo, una vera release firmata dalla CI.
+
+Il solo installer, senza toccare la copia vera, si prova con [installer_update_test.ps1](../tool/tests/installer_update_test.ps1), che usa
+`AppId`, mutex e cartelle propri.
+
 ---
 
 ## 9. Procedura di Cleanup Candidate (`cleanup-draft-release.yml`)

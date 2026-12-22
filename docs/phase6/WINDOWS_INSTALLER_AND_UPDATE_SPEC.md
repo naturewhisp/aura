@@ -144,6 +144,44 @@ The `ModelProvisioningService` contract orchestrates:
 - Upgrading the A.U.R.A. executable or Flutter shell **preserves all existing managed model store contents**, custom store paths, configuration, audio packs, and replay logs.
 - Existing verified models do not need to be re-downloaded upon app update.
 
+#### 6.1.1 Aggiornamento automatico (installazioni fatte con l'installer)
+
+Si attiva solo su una versione ufficiale installata con l'installer (nella cartella c'è `unins000.exe`), con il controllo degli
+aggiornamenti acceso e l'opzione «Installa automaticamente», spenta per impostazione predefinita.
+
+**Contratto tra versioni.** L'app vecchia avvia l'installer nuovo: parametri, nome del mutex e argomento di riapertura non si cambiano.
+
+| Elemento | Significato |
+|---|---|
+| `/SILENT /SUPPRESSMSGBOXES /NOCANCEL /NORESTART /SP-` | si vede solo l'avanzamento, senza domande, annullamento o riavvio del PC |
+| `/AURAUPDATE=1` | modalità aggiornamento; senza, l'installazione manuale si comporta come sempre |
+| `/DIR=<cartella dell'app>` | cartella da aggiornare |
+| `/LOG=<cartella updates>\install.log` | registro dell'installer |
+| mutex `AURA_UPDATE_IN_PROGRESS_MUTEX` | esiste da quando l'installer parte fino alla sua uscita |
+| `--after-update` | argomento con cui l'installer riapre l'app |
+
+**Flusso.**
+
+1. L'app scarica l'installer (circa 1 GB) con ripresa e ne controlla dimensione e SHA-256 contro l'elenco firmato.
+2. Dopo il conto alla rovescia nel menu salva le impostazioni, ricalcola l'impronta, controlla lo spazio libero, scrive il segnaposto
+   `installing.json` e avvia l'installer senza shell.
+3. Aspetta il mutex fino a 2 minuti. Se non compare, resta aperta e segnala che l'installer è stato bloccato; altrimenti si chiude
+   passando dal coordinatore di chiusura.
+4. L'installer aspetta fino a 60 secondi che l'app sia chiusa.
+5. Prima di copiare prova ad aprire in modo esclusivo ogni file della cartella e aspetta fino a 60 secondi quelli in uso. Se uno resta
+   bloccato rinuncia senza cambiare nulla.
+6. Alla fine, anche dopo una rinuncia o un errore, riapre l'app con `--after-update` (se non è già aperta): parte la versione che si trova
+   sul disco. Finché il mutex esiste, l'app aperta senza quell'argomento esce subito.
+7. La versione nuova elimina segnaposto e installer. Se invece trova il segnaposto per lo stesso file, l'aggiornamento non è riuscito:
+   mostra [RIPROVA] e non ritenta da sola, nemmeno ai prossimi avvii.
+
+**Limiti.**
+
+- Windows non distingue le reti a consumo: il download parte su qualunque rete.
+- Con il Controllo intelligente delle app attivo gli installer non firmati, come questo, possono essere bloccati.
+- Se il PC si spegne durante la copia l'installazione può restare a metà: l'installer va rieseguito a mano.
+- La `0.7.0` e le versioni precedenti non si aggiornano da sole: la prima versione con questa funzione si installa a mano.
+
 ### 6.2 Application Repair
 - Repair mode verifies app binaries, runtime sidecars, and model store integrity.
 - Corrupted model files are quarantined and re-downloaded or re-imported; intact models are left untouched.
@@ -175,4 +213,8 @@ When `DefaultApplicationBootstrap` resolves `executablePath`:
 
 ### 7.3 Artifact Retention & Uninstall Policy
 - **Transient Cleanup:** The application automatically cleans up temporary files in `%LOCALAPPDATA%\AURA\staging\` upon startup and after download completion.
+- **Aggiornamenti dell'app:** tutto sta in `%LOCALAPPDATA%\AURA\updates`: l'installer in `package\` (la parte scaricata in
+  `package\staging\`), il segnaposto `installing.json` e il registro `install.log`. La versione nuova elimina installer e segnaposto; la
+  disinstallazione elimina l'intera cartella, anche in modalità silenziosa. L'aggiornamento non legge, non scrive e non pulisce mai
+  `%LOCALAPPDATA%\AURA\staging`, che può contenere modelli dell'utente.
 - **Uninstallation Retention:** The Inno Setup uninstaller defaults to preserving user models, runtimes, and replays in `%LOCALAPPDATA%\AURA\` to prevent accidental data loss when upgrading or reinstalling A.U.R.A.

@@ -2,6 +2,8 @@ import 'dart:async';
 
 import 'package:aura_app/src/settings/app_settings.dart';
 import 'package:aura_app/src/settings/settings_repository.dart';
+import 'package:aura_app/src/state_management/application_shutdown_coordinator.dart';
+import 'package:aura_app/src/state_management/desktop_shell_controller.dart';
 import 'package:aura_app/src/state_management/game_controller_notifier.dart';
 import 'package:aura_app/src/updates/update_install_controller.dart';
 import 'package:aura_app/src/updates/update_installer.dart';
@@ -190,7 +192,93 @@ void _test(
   });
 }
 
+/// Il vero coordinatore dello spegnimento sul notifier della regia. La
+/// persistenza è già chiusa: nel test non c'è I/O su disco.
+ApplicationShutdownCoordinator _coordinator(_Harness h) {
+  final window = FakeDesktopWindowController();
+  final persistence = WindowGeometryPersistenceCoordinator(
+    repository:
+        const WindowPreferencesRepository(storeDirectoryPath: 'non-usata'),
+  )..dispose();
+  return ApplicationShutdownCoordinator(
+    notifier: h.notifier,
+    shellController: DesktopShellController(
+      windowController: window,
+      persistenceCoordinator: persistence,
+    ),
+    persistenceCoordinator: persistence,
+    windowController: window,
+    onNativeExit: () {},
+  );
+}
+
 void main() {
+  group('chiusura dell\'app', () {
+    _test('durante il conto, con uno spegnimento lento: non installa',
+        (h) async {
+      h.installer.statuses[_apk1] = _ready;
+      final gate = Completer<void>();
+      h.notifier.onDispose = () => gate.future;
+      final coordinator = _coordinator(h);
+      await h.start(menuVisible: true);
+      await h.seconds(3);
+      expect(h.controller.secondsLeft, isNotNull);
+
+      final closing = coordinator.requestShutdown();
+      expect(h.controller.secondsLeft, isNull);
+      expect(identical(coordinator.requestShutdown(), closing), isTrue);
+      await h.seconds(20);
+      await h.controller.installNow();
+      h.controller.setMenuVisible(false);
+      h.controller.setMenuVisible(true);
+      await h.seconds(20);
+      expect(h.count('install $_apk1'), 0);
+      expect(h.activeTimers, 0);
+
+      gate.complete();
+      await closing;
+      await coordinator.requestShutdown();
+    });
+
+    _test('durante il salvataggio che precede l\'installazione: non installa',
+        (h) async {
+      h.installer.statuses[_apk1] = _ready;
+      final gate = Completer<void>();
+      h.notifier.onDispose = () => gate.future;
+      final coordinator = _coordinator(h);
+      h.settings.gate = Completer<void>();
+      await h.start(menuVisible: true);
+      await h.seconds(UpdateInstallController.countdown.inSeconds + 1);
+      expect(h.count('save'), greaterThan(0));
+
+      final closing = coordinator.requestShutdown();
+      h.settings.gate!.complete();
+      await h.seconds(3);
+      expect(h.count('install $_apk1'), 0);
+
+      gate.complete();
+      await closing;
+    });
+
+    _test('chiesta dall\'installazione: invariata', (h) async {
+      h.installer.statuses[_apk1] = _ready;
+      h.notifier.onDispose = () async => h.close();
+      final coordinator = _coordinator(h);
+      var closed = false;
+      h.installer.onInstall = () async {
+        await coordinator.requestShutdown();
+        closed = true;
+      };
+      await h.start(menuVisible: true);
+      await h.seconds(UpdateInstallController.countdown.inSeconds + 1);
+
+      expect(h.count('install $_apk1'), 1);
+      expect(closed, isTrue);
+      expect(h.notifier.updateSkippedVersion, isNull);
+      expect(h.tester.takeException(), isNull);
+    });
+  });
+
   group('quando scaricare', () {
     _test('tiene solo il pacchetto nuovo, poi scarica', (h) async {
       await h.start();

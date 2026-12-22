@@ -59,6 +59,8 @@ final class WindowsDesktopWindowController
     for (var read = 0; read < _maxVisibilityReads; read++) {
       if (await wm.windowManager.isVisible()) return;
     }
+    debugPrint('[SHELL] Finestra ancora non visibile dopo '
+        '$_maxVisibilityReads letture: rinuncio ad aspettare.');
   }
 
   @override

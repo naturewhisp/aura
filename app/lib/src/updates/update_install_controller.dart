@@ -293,7 +293,7 @@ final class UpdateInstallController extends ChangeNotifier {
   /// Il timer gira solo durante trasferimento, conto, attesa di un modello o
   /// installazione, oppure se lo stato è da rileggere.
   void _updateTimer() {
-    final needed = !_disposed &&
+    final needed = !_isHalted &&
         (_secondsLeft != null ||
             _readErrors > 0 ||
             _installing != null ||
@@ -328,6 +328,12 @@ final class UpdateInstallController extends ChangeNotifier {
 
   void _wake() {
     if (_disposed || !isAllowedOnThisVersion) return;
+    if (_notifier.isClosing) {
+      _cancelLaunch();
+      _updateTimer();
+      _publish();
+      return;
+    }
     _wakeUp = true;
     if (!_running) unawaited(_run());
     _updateTimer();
@@ -337,7 +343,7 @@ final class UpdateInstallController extends ChangeNotifier {
   Future<void> _run() async {
     _running = true;
     try {
-      while (_wakeUp && !_disposed) {
+      while (_wakeUp && !_isHalted) {
         _wakeUp = false;
         await _step();
         _updateTimer();
@@ -439,7 +445,10 @@ final class UpdateInstallController extends ChangeNotifier {
     }
   }
 
-  bool _isStale(int generation) => _disposed || generation != _generation;
+  /// Con la regia chiusa o l'app in chiusura non si fa più nessuna mossa.
+  bool get _isHalted => _disposed || _notifier.isClosing;
+
+  bool _isStale(int generation) => _isHalted || generation != _generation;
 
   /// Nessuna versione da installare: ferma il download e toglie i file.
   Future<void> _cleanUp() async {

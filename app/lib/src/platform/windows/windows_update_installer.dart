@@ -30,6 +30,7 @@ final class WindowsUpdateInstaller implements UpdateInstaller {
   final bool Function(String) _mutexExists;
   final Future<void> Function(Duration) _wait;
   final int? Function(String) _freeSpace;
+  final bool Function()? _isClosing;
 
   /// Vero mentre [install] lavora e, se riesce, finché l'installer c'è.
   bool _installing = false;
@@ -52,6 +53,7 @@ final class WindowsUpdateInstaller implements UpdateInstaller {
     bool Function(String)? mutexExists,
     Future<void> Function(Duration)? wait,
     int? Function(String) freeSpace = freeDiskSpace,
+    bool Function()? isClosing,
   })  : _store = store,
         _updatesDirectory = updatesDirectory,
         _installDirectory = installDirectory,
@@ -59,12 +61,14 @@ final class WindowsUpdateInstaller implements UpdateInstaller {
         _launch = launch,
         _mutexExists = mutexExists ?? namedMutexExists,
         _wait = wait ?? Future<void>.delayed,
-        _freeSpace = freeSpace;
+        _freeSpace = freeSpace,
+        _isClosing = isClosing;
 
   /// `null` se questa copia non si può aggiornare da sola: ZIP portatile,
   /// sviluppo, o cartella dei dati locali non nota.
   static WindowsUpdateInstaller? forThisCopy({
     required Future<void> Function() requestExit,
+    required bool Function() isClosing,
   }) {
     final installDirectory = File(Platform.resolvedExecutable).parent.path;
     final localData = Platform.environment['LOCALAPPDATA'];
@@ -81,6 +85,7 @@ final class WindowsUpdateInstaller implements UpdateInstaller {
       updatesDirectory: updates,
       installDirectory: installDirectory,
       requestExit: requestExit,
+      isClosing: isClosing,
     );
   }
 
@@ -227,6 +232,11 @@ final class WindowsUpdateInstaller implements UpdateInstaller {
       flush: true,
     );
     try {
+      // La verifica dura secondi: se nel frattempo l'utente ha chiuso l'app,
+      // l'installer non parte, o la riaprirebbe.
+      if (_isClosing?.call() ?? false) {
+        throw const UpdateInstallerException(UpdateInstallError.unknown);
+      }
       await (_launch ?? _startDetached)(_store.pathOf(package), [
         '/SILENT',
         '/SUPPRESSMSGBOXES',

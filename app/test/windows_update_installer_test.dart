@@ -128,6 +128,8 @@ final class _Harness {
   Future<void> Function()? onWait;
   Object? launchError;
   Object? exitError;
+  bool closing = false;
+  void Function()? onFreeSpace;
   int? installFree = 10 * UpdatePackageStore.installReserveBytes;
   int? storeFree;
 
@@ -165,8 +167,10 @@ final class _Harness {
             waits++;
             await onWait?.call();
           },
+          isClosing: () => closing,
           freeSpace: (directory) {
             expect(directory, _installDirectory);
+            onFreeSpace?.call();
             return installFree;
           },
         ),
@@ -289,6 +293,18 @@ void main() {
     expect(h.exits, 0);
     expect(h.marker.existsSync(), isFalse);
     expect((await installer.status(_package)).phase, UpdateInstallPhase.ready);
+  });
+
+  test("app in chiusura durante la verifica: l'installer non si avvia",
+      () async {
+    h.download();
+    // Dopo l'impronta e subito prima dell'avvio.
+    h.onFreeSpace = () => h.closing = true;
+    await expectLater(h.installer().install(_package),
+        throwsA(isA<UpdateInstallerException>()));
+    expect(h.launches, isEmpty);
+    expect(h.exits, 0);
+    expect(h.marker.existsSync(), isFalse);
   });
 
   test('avvio rifiutato da Windows', () async {

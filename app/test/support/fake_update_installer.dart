@@ -25,6 +25,9 @@ final class FakeUpdateInstaller implements UpdateInstaller {
   final Map<String, Completer<void>> gates = {};
 
   final List<Uri> urls = [];
+
+  /// Eseguito dentro [install], come un installer che chiede di chiudere l'app.
+  Future<void> Function()? onInstall;
   bool permission = true;
   int statusCalls = 0;
   bool overlapped = false;
@@ -86,6 +89,7 @@ final class FakeUpdateInstaller implements UpdateInstaller {
   @override
   Future<void> install(UpdatePackage package) async {
     await _command('install', 'install ${package.fileName}');
+    await onInstall?.call();
     statuses[package.fileName] = afterInstall;
   }
 

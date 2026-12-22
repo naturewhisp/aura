@@ -2326,6 +2326,19 @@ Racchiudi il rapporto all'interno dei tag <rapporto>...</rapporto>. Non aggiunge
 
   Future<void>? _shutdownFuture;
 
+  bool _isClosing = false;
+
+  /// Vero da quando è stato chiesto lo spegnimento, prima ancora di [shutdown]:
+  /// da lì in poi non deve partire nessuna installazione.
+  bool get isClosing => _isClosing;
+
+  /// Annuncia lo spegnimento agli ascoltatori.
+  void beginShutdown() {
+    if (_isClosing) return;
+    _isClosing = true;
+    notifyListeners();
+  }
+
   /// Specifica se la procedura di shutdown delle risorse è stata avviata o completata.
   bool get isShutdown => _shutdownFuture != null;
 

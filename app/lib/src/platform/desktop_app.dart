@@ -20,10 +20,6 @@ AuraApp createDesktopApp({
   UpdateManifestVerifier? updateVerifier,
   UpdateInstaller? updateInstaller,
 }) {
-  final installer = updateInstaller ??
-      (Platform.isWindows
-          ? WindowsUpdateInstaller.forThisCopy(requestExit: _requestExit)
-          : null);
   final verifier = updateVerifier ??
       UpdateManifestVerifier(trustStore: BundledCatalogTrustStore());
   UpdateInstallController? updateInstall;
@@ -39,6 +35,13 @@ AuraApp createDesktopApp({
         UpdateChecker(transport: IoUpdateHttpTransport(), verifier: verifier),
     updateVerifier: verifier,
   );
+  final installer = updateInstaller ??
+      (Platform.isWindows
+          ? WindowsUpdateInstaller.forThisCopy(
+              requestExit: _requestExit,
+              isClosing: () => notifier.isClosing,
+            )
+          : null);
   if (installer != null) {
     updateInstall =
         UpdateInstallController(notifier: notifier, installer: installer);

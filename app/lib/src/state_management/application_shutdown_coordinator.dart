@@ -35,6 +35,8 @@ final class ApplicationShutdownCoordinator {
   }
 
   Future<void> _executeShutdown() async {
+    // Subito, prima di ogni attesa: ferma il conto dell'aggiornamento.
+    notifier.beginShutdown();
     try {
       debugPrint(
           '[SHUTDOWN] Avvio coordinato dello spegnimento dell\'applicazione...');

@@ -157,6 +157,31 @@ void main() {
       expectNoSecrets(verified);
     });
 
+    test('firma: ID della chiave con spazi o a capo intorno', () async {
+      final manifestPath =
+          '${dir.path}${Platform.pathSeparator}update-manifest.json';
+      final result = await run('sign_update_manifest.dart', [
+        '--version',
+        '0.7.1',
+        '--kind',
+        'official',
+        '--commit',
+        'abc123',
+        '--release-dir',
+        dir.path,
+        '--out',
+        manifestPath,
+        '--key-id',
+        ' $keyId ',
+        '--private-key-hex',
+        seedHex,
+      ]);
+      expect(result.exitCode, 0, reason: '${result.stderr}');
+      final envelope = jsonDecode(File(manifestPath).readAsStringSync())
+          as Map<String, dynamic>;
+      expect((envelope['signedPayload'] as Map)['keyId'], keyId);
+    });
+
     test('firma: cartella della versione inesistente', () async {
       expectFailClosed(await sign(releaseDir: inDir('assente')));
       expect(File(inDir('update-manifest.json')).existsSync(), isFalse);

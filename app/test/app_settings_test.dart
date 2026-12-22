@@ -334,6 +334,35 @@ void main() {
         expect(() => s.copyWith(updateFoundEnvelope: 5), throwsArgumentError);
       });
 
+      test('installazione automatica: spenta e senza versioni saltate', () {
+        final s = AppSettings.defaults();
+        expect(s.updateAutoInstall, isFalse);
+        expect(s.updateSkippedVersion, isNull);
+        expect(s.toJson()['update_auto_install'], isFalse);
+        expect(s.toJson().containsKey('update_skipped_version'), isFalse);
+        expect(AppSettings.fromJson(<String, dynamic>{}), equals(s));
+      });
+
+      test('installazione automatica: JSON, copyWith e tipi sbagliati', () {
+        final s = AppSettings.defaults().copyWith(
+          updateAutoInstall: true,
+          updateSkippedVersion: '0.8.0',
+        );
+        final json = s.toJson();
+        expect(json['update_auto_install'], isTrue);
+        expect(json['update_skipped_version'], '0.8.0');
+        expect(AppSettings.fromJson(json), equals(s));
+        expect(
+            s.copyWith(updateAutoInstall: false).updateSkippedVersion, '0.8.0');
+        expect(s.copyWith(updateSkippedVersion: null).updateSkippedVersion,
+            isNull);
+        expect(() => s.copyWith(updateSkippedVersion: 5), throwsArgumentError);
+        expect(() => AppSettings.fromJson({'update_auto_install': 'si'}),
+            throwsFormatException);
+        expect(() => AppSettings.fromJson({'update_skipped_version': 5}),
+            throwsFormatException);
+      });
+
       test('uguaglianza considera i campi degli aggiornamenti', () {
         final a = AppSettings.defaults();
         expect(a, isNot(equals(a.copyWith(updateFoundEnvelope: 'x'))));
@@ -341,6 +370,8 @@ void main() {
         expect(a, isNot(equals(a.copyWith(updateCheckEnabled: false))));
         expect(a, isNot(equals(a.copyWith(updateNoticeSeen: true))));
         expect(a, isNot(equals(a.copyWith(updateLastCheckAt: 'x'))));
+        expect(a, isNot(equals(a.copyWith(updateAutoInstall: true))));
+        expect(a, isNot(equals(a.copyWith(updateSkippedVersion: 'x'))));
       });
     });
   });

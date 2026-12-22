@@ -2837,6 +2837,7 @@ void _updateTests() {
           withChecker: false,
         );
         expect(notifier.availableUpdate, isNull);
+        expect(notifier.hasUnjudgedUpdate, isTrue);
         final stored = await stillStored(notifier);
         expect(jsonDecode(stored.updateFoundEnvelope!), _updEnvelope);
         expect(stored.updateFoundPageUrl, page);
@@ -2846,6 +2847,7 @@ void _updateTests() {
           () async {
         final notifier = await relaunch(settings());
         expect(notifier.availableUpdate, isNull);
+        expect(notifier.hasUnjudgedUpdate, isFalse);
         expect(repo.saveCallCount, 0);
       });
 
@@ -2987,6 +2989,33 @@ void _updateTests() {
       expect(notifier.updateNoticeSeen, isTrue);
       expect(repo.saved!.updateNoticeSeen, isTrue);
       expect(repo.saveCallCount, 1);
+    });
+
+    test('installazione automatica e versione saltata: lette e salvate',
+        () async {
+      repo.loaded = settings()
+          .copyWith(updateAutoInstall: true, updateSkippedVersion: '0.7.1');
+      final notifier = make(availableTransport);
+      expect(notifier.updateAutoInstall, isFalse);
+      await notifier.loadSettings();
+      expect(notifier.updateAutoInstall, isTrue);
+      expect(notifier.updateSkippedVersion, '0.7.1');
+
+      var notified = 0;
+      notifier.addListener(() => notified++);
+      await notifier.setUpdateAutoInstall(false);
+      expect(repo.saved!.updateAutoInstall, isFalse);
+      expect(repo.saved!.updateSkippedVersion, '0.7.1');
+      await notifier.setUpdateSkippedVersion(null);
+      expect(repo.saved!.updateSkippedVersion, isNull);
+      expect(notified, 2);
+    });
+
+    test('saveSettings dice se il salvataggio è riuscito', () async {
+      final notifier = make(availableTransport);
+      expect(await notifier.saveSettings(), isTrue);
+      repo.saveError = const FileSystemException('pieno');
+      expect(await notifier.saveSettings(), isFalse);
     });
 
     test('salvare un\'altra impostazione conserva i campi degli aggiornamenti',

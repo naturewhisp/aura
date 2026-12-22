@@ -1,0 +1,104 @@
+import 'package:aura_core/aura_core.dart';
+
+/// Fase del download o dell'installazione di un aggiornamento.
+enum UpdateInstallPhase {
+  idle,
+
+  /// In attesa di una rete non a consumo, o che finisca un altro download.
+  waiting,
+  downloading,
+  verifying,
+
+  /// Il file è sul dispositivo e si può installare.
+  ready,
+  installing,
+
+  /// Il sistema ha chiesto conferma all'utente.
+  needsConfirmation,
+  failed,
+}
+
+/// Codici d'errore a cui la regia reagisce; gli altri servono solo a spiegare.
+abstract final class UpdateInstallError {
+  /// Sta scaricando un modello: l'aggiornamento aspetta.
+  static const String busy = 'busy';
+
+  /// L'utente ha rifiutato la conferma.
+  static const String declined = 'declined';
+
+  /// Il file non è quello dell'elenco firmato.
+  static const String modelCorrupt = 'modelCorrupt';
+
+  /// La piattaforma non offre l'installazione.
+  static const String unavailable = 'unavailable';
+
+  /// Errore senza un codice proprio.
+  static const String unknown = 'unknown';
+}
+
+/// Stato di un pacchetto, letto dalla piattaforma.
+final class UpdateInstallStatus {
+  static const UpdateInstallStatus idle =
+      UpdateInstallStatus(phase: UpdateInstallPhase.idle);
+
+  final UpdateInstallPhase phase;
+
+  /// Byte trasferiti, o già sul dispositivo se il trasferimento è fermo.
+  final int bytes;
+
+  /// Solo un codice: niente percorsi né testi del sistema.
+  final String? error;
+
+  const UpdateInstallStatus({required this.phase, this.bytes = 0, this.error});
+
+  @override
+  bool operator ==(Object other) =>
+      other is UpdateInstallStatus &&
+      other.phase == phase &&
+      other.bytes == bytes &&
+      other.error == error;
+
+  @override
+  int get hashCode => Object.hash(phase, bytes, error);
+}
+
+/// Comando rifiutato dalla piattaforma.
+final class UpdateInstallerException implements Exception {
+  final String code;
+
+  const UpdateInstallerException(this.code);
+
+  @override
+  String toString() => 'UpdateInstallerException($code)';
+}
+
+/// Download e installazione su una piattaforma.
+///
+/// I comandi lanciano solo [UpdateInstallerException]. Le decisioni (quando
+/// scaricare, installare o rinunciare) spettano a `UpdateInstallController`.
+abstract interface class UpdateInstaller {
+  /// Pacchetto dell'elenco firmato adatto a questa piattaforma.
+  UpdatePackagePlatform get platform;
+
+  /// Se il sistema permette di installare senza chiedere ogni volta.
+  Future<bool> canInstall();
+
+  /// Apre la pagina del sistema dove si concede il permesso.
+  Future<void> requestPermission();
+
+  /// Non lancia: un errore di lettura è uno stato `failed`.
+  Future<UpdateInstallStatus> status(UpdatePackage package);
+
+  /// Avvia o riprende il download e dimentica il fallimento precedente di
+  /// [package]. Se il file c'è già o sta già scaricando non fa altro.
+  Future<void> download(Uri url, UpdatePackage package);
+
+  /// Ferma il download e conserva la parte scaricata.
+  Future<void> cancelDownload();
+
+  /// Avvia l'installazione; l'esito si legge con [status].
+  Future<void> install(UpdatePackage package);
+
+  /// Elimina i pacchetti scaricati tranne [keepFileName]. Può durare secondi.
+  Future<void> discard({String? keepFileName});
+}

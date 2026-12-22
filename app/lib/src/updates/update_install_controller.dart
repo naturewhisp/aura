@@ -1,0 +1,547 @@
+import 'dart:async';
+
+import 'package:aura_core/aura_core.dart';
+import 'package:flutter/foundation.dart';
+
+import '../state_management/game_controller_notifier.dart';
+import 'update_installer.dart';
+
+/// Versione da installare, con il suo pacchetto per questa piattaforma.
+final class _Target {
+  final UpdatePackage package;
+  final String version;
+  final Uri url;
+
+  const _Target(this.package, this.version, this.url);
+
+  bool isSameAs(_Target? other) =>
+      other != null &&
+      other.version == version &&
+      other.package.fileName == package.fileName &&
+      other.package.sizeBytes == package.sizeBytes &&
+      other.package.sha256 == package.sha256;
+}
+
+/// A che punto è la regia con [_Target].
+enum _Stage {
+  /// Stato della piattaforma ancora da leggere.
+  unknown,
+
+  /// Download in corso, o da richiedere di nuovo se la piattaforma è occupata.
+  transfer,
+
+  /// File pronto: conto alla rovescia, rinvio o richiesta dell'utente.
+  ready,
+
+  /// Installazione avviata: si aspetta l'esito.
+  install,
+}
+
+/// Decide quando scaricare e installare la versione nuova.
+///
+/// Ogni evento (notifier, menu, timer, utente) aggiorna subito lo stato e
+/// sveglia un solo ciclo, che esegue una mossa per volta e la ricalcola dopo
+/// ogni attesa: i comandi non si sovrappongono e vince l'ultima scelta. Un
+/// esito arrivato quando l'obiettivo è cambiato si ignora ([_generation]).
+final class UpdateInstallController extends ChangeNotifier {
+  /// Tempo per rimandare prima che l'app si chiuda.
+  static const Duration countdown = Duration(seconds: 10);
+
+  /// Pausa tra due richieste mentre scarica un modello.
+  static const Duration busyRetry = Duration(seconds: 15);
+
+  static const Duration _tick = Duration(seconds: 1);
+
+  final GameControllerNotifier _notifier;
+  final UpdateInstaller _installer;
+
+  _Target? _target;
+  int _generation = 0;
+  _Stage _stage = _Stage.unknown;
+  UpdateInstallStatus _status = UpdateInstallStatus.idle;
+  bool? _canInstall;
+
+  bool _running = false;
+  bool _wakeUp = false;
+  bool _disposed = false;
+
+  Timer? _timer;
+  bool _pollDue = false;
+
+  /// Secondi alla prossima richiesta di download; `null` se è stata accettata.
+  int? _retryIn;
+
+  int? _secondsLeft;
+  bool _countdownOver = false;
+  bool _menuVisible = false;
+
+  /// Niente installazione da sola fino al prossimo avvio.
+  bool _postponed = false;
+
+  /// L'utente ha chiesto questa versione: non conta che sia stata saltata.
+  bool _requested = false;
+
+  /// La richiesta vale subito, senza conto, finché non si lascia il menu.
+  bool _installNow = false;
+
+  /// Versione fallita in questo avvio, con lo stato da mostrare.
+  String? _failedVersion;
+  UpdateInstallStatus _failure = UpdateInstallStatus.idle;
+
+  /// Il file sul dispositivo è alterato: `download` lo troverebbe pronto.
+  bool _corrupt = false;
+  bool _corruptDiscardTried = false;
+
+  /// Cartella già ripulita in questo avvio, tranne [_keptFile].
+  bool _folderClean = false;
+  String? _keptFile;
+
+  Object? _published;
+
+  UpdateInstallController({
+    required GameControllerNotifier notifier,
+    required UpdateInstaller installer,
+  })  : _notifier = notifier,
+        _installer = installer {
+    _notifier.addListener(_onChange);
+    _onChange();
+  }
+
+  /// Vero sulle versioni ufficiali. Altrimenti la piattaforma non si interroga
+  /// mai, nemmeno per ripulire.
+  bool get isAllowedOnThisVersion =>
+      !_notifier.isDevelopmentBuild &&
+      !hasPreReleasePart(_notifier.installedVersion);
+
+  /// Stato da mostrare. `ready` senza [secondsLeft] vuol dire rimandato.
+  UpdateInstallStatus get status => _status;
+
+  /// Secondi all'installazione; `null` se il conto non è attivo.
+  int? get secondsLeft => _secondsLeft;
+
+  /// Vero se la versione è stata rifiutata o è fallita: resta [installNow].
+  bool get canRetry => _target != null && _isBlocked;
+
+  /// Permesso di installare; `null` finché non è stato letto.
+  bool? get canInstall => _canInstall;
+
+  Future<void> refreshPermission() async {
+    if (_disposed || !isAllowedOnThisVersion) return;
+    await _command(() async => _canInstall = await _installer.canInstall());
+    _publish();
+  }
+
+  /// Accende o spegne l'installazione automatica. Attende solo il salvataggio:
+  /// la pulizia prosegue da sola. Non apre la pagina del permesso.
+  Future<void> setEnabled(bool value) => _notifier.setUpdateAutoInstall(value);
+
+  /// Apre la pagina del permesso a impostazioni salvate: Android può chiudere
+  /// l'app quando il permesso cambia. Un salvataggio fallito non la blocca,
+  /// perché è l'utente ad averla chiesta.
+  Future<void> openPermissionSettings() async {
+    if (_disposed || !isAllowedOnThisVersion) return;
+    await _notifier.saveSettings();
+    if (_disposed) return;
+    await _command(_installer.requestPermission);
+  }
+
+  /// Vero solo con il menu principale in vista e l'app in primo piano.
+  void setMenuVisible(bool visible) {
+    if (_menuVisible == visible) return;
+    _menuVisible = visible;
+    if (!visible) _cancelLaunch();
+    _wake();
+  }
+
+  /// Rimanda l'installazione al prossimo avvio dell'app.
+  void postpone() {
+    _postponed = true;
+    _cancelLaunch();
+    _wake();
+  }
+
+  /// Installa appena possibile, anche dopo un rifiuto o un fallimento; se il
+  /// file non c'è prima lo scarica. Vale solo per questo tentativo.
+  Future<void> installNow() async {
+    if (_target == null) return;
+    if (_stage == _Stage.install &&
+        _status.phase != UpdateInstallPhase.needsConfirmation) {
+      return;
+    }
+    if (_isBlocked) _status = UpdateInstallStatus.idle;
+    _requested = true;
+    _installNow = true;
+    _postponed = false;
+    _secondsLeft = null;
+    if (_retryIn != null) {
+      _retryIn = 0;
+      _pollDue = true;
+    }
+    _wake();
+  }
+
+  @override
+  void dispose() {
+    _disposed = true;
+    _timer?.cancel();
+    _notifier.removeListener(_onChange);
+    super.dispose();
+  }
+
+  bool get _isEnabled =>
+      _notifier.updateCheckEnabled && _notifier.updateAutoInstall;
+
+  bool get _isBlocked {
+    final version = _target?.version;
+    return version != null &&
+        !_requested &&
+        (version == _failedVersion ||
+            version == _notifier.updateSkippedVersion);
+  }
+
+  _Target? _wanted() {
+    final manifest = _notifier.availableUpdate?.manifest;
+    if (!_isEnabled || !isAllowedOnThisVersion || manifest == null) return null;
+    final package = manifest.packageFor(_installer.platform);
+    if (package == null) return null;
+    return _Target(
+        package, manifest.version, updatePackageUri(manifest, package));
+  }
+
+  void _onChange() {
+    if (_disposed) return;
+    final wanted = _wanted();
+    final current = _target;
+    if (wanted == null ? current != null : !wanted.isSameAs(current)) {
+      _target = wanted;
+      _generation++;
+      _stage = _Stage.unknown;
+      _requested = false;
+      _retryIn = null;
+      _pollDue = false;
+      _cancelLaunch();
+      final failed = wanted != null && wanted.version == _failedVersion;
+      _status = failed ? _failure : UpdateInstallStatus.idle;
+      // Un altro file: quello alterato lo toglie la pulizia ordinaria.
+      if (wanted != null && !failed) _corrupt = false;
+    }
+    _wake();
+  }
+
+  void _cancelLaunch() {
+    _secondsLeft = null;
+    _countdownOver = false;
+    _installNow = false;
+  }
+
+  void _onTick(Timer _) {
+    final left = _secondsLeft;
+    if (left != null) {
+      _secondsLeft = left > 1 ? left - 1 : null;
+      _countdownOver = left <= 1;
+    } else {
+      final retryIn = _retryIn;
+      if (retryIn != null && retryIn > 0) _retryIn = retryIn - 1;
+      _pollDue = true;
+    }
+    _wake();
+  }
+
+  /// Il timer gira solo durante trasferimento, conto o installazione.
+  void _updateTimer() {
+    final needed = !_disposed &&
+        (_secondsLeft != null ||
+            _stage == _Stage.transfer ||
+            _stage == _Stage.install);
+    if (!needed) {
+      _timer?.cancel();
+      _timer = null;
+    } else {
+      _timer ??= Timer.periodic(_tick, _onTick);
+    }
+  }
+
+  /// Avvisa gli ascoltatori solo se è cambiato qualcosa che possono leggere.
+  void _publish() {
+    if (_disposed) return;
+    final visible = (_status, _secondsLeft, canRetry, _canInstall);
+    if (visible == _published) return;
+    _published = visible;
+    notifyListeners();
+  }
+
+  void _wake() {
+    if (_disposed || !isAllowedOnThisVersion) return;
+    _wakeUp = true;
+    if (!_running) unawaited(_run());
+    _updateTimer();
+    _publish();
+  }
+
+  Future<void> _run() async {
+    _running = true;
+    try {
+      while (_wakeUp && !_disposed) {
+        _wakeUp = false;
+        await _step();
+        _updateTimer();
+        _publish();
+      }
+    } finally {
+      _running = false;
+    }
+  }
+
+  /// Esegue [action] e restituisce il codice d'errore, o `null` se riesce.
+  Future<String?> _command(Future<void> Function() action) async {
+    try {
+      await action();
+      return null;
+    } on UpdateInstallerException catch (error) {
+      return error.code;
+    } catch (_) {
+      return UpdateInstallError.unknown;
+    }
+  }
+
+  Future<UpdateInstallStatus> _readStatus(_Target target) async {
+    var status = UpdateInstallStatus.idle;
+    final error = await _command(
+        () async => status = await _installer.status(target.package));
+    return error == null
+        ? status
+        : UpdateInstallStatus(phase: UpdateInstallPhase.failed, error: error);
+  }
+
+  /// Una sola mossa; chi ne lascia un'altra da fare alza [_wakeUp].
+  Future<void> _step() async {
+    final target = _target;
+    if (target == null) return _cleanUp();
+    final generation = _generation;
+    final fileName = target.package.fileName;
+
+    if (_corrupt && !(_isBlocked && _corruptDiscardTried)) {
+      _corruptDiscardTried = true;
+      final error = await _command(_installer.discard);
+      if (error == null) {
+        _corrupt = false;
+        _keptFile = fileName;
+      } else if (!_isStale(generation) && !_isBlocked) {
+        // Con il file alterato ancora lì si reinstallerebbe quello.
+        await _fail(target, error);
+      }
+      _wakeUp = true;
+      return;
+    }
+    if (!_folderClean || _keptFile != fileName) {
+      // Se fallisce resta solo spazio occupato: ci pensa il prossimo avvio.
+      await _command(() => _installer.discard(keepFileName: fileName));
+      _folderClean = true;
+      _keptFile = fileName;
+      _wakeUp = true;
+      return;
+    }
+    if (_isBlocked) return;
+
+    switch (_stage) {
+      case _Stage.unknown:
+        await _inspect(target, generation);
+      case _Stage.transfer:
+        await _followTransfer(target, generation);
+      case _Stage.ready:
+        await _launchWhenDue(target, generation);
+      case _Stage.install:
+        await _followInstall(target, generation);
+    }
+  }
+
+  bool _isStale(int generation) => _disposed || generation != _generation;
+
+  /// Nessuna versione da installare: ferma il download e toglie i file.
+  Future<void> _cleanUp() async {
+    if (_folderClean && _keptFile == null) return;
+    // Prima del ripristino non si sa se il file pronto serve ancora.
+    if (!_folderClean && !_notifier.updateRestoreDone) return;
+    if (_isEnabled && _notifier.hasUnjudgedUpdate) return;
+    if (!_isEnabled) {
+      await _command(_installer.cancelDownload);
+      // Riacceso nel frattempo: la parte scaricata serve ancora.
+      if (_disposed || _target != null) return;
+    }
+    final error = await _command(_installer.discard);
+    _folderClean = true;
+    _keptFile = null;
+    if (error == null) _corrupt = false;
+  }
+
+  Future<void> _inspect(_Target target, int generation) async {
+    final status = await _readStatus(target);
+    if (_isStale(generation)) return;
+    switch (status.phase) {
+      case UpdateInstallPhase.ready:
+        _status = status;
+        _stage = _Stage.ready;
+        _wakeUp = true;
+      case UpdateInstallPhase.installing:
+      case UpdateInstallPhase.needsConfirmation:
+        _status = status;
+        _stage = _Stage.install;
+      case UpdateInstallPhase.failed
+          when status.error == UpdateInstallError.declined && !_requested:
+        // Rifiuto mai registrato: arrivato con la regia spenta o chiusa.
+        await _fail(target, UpdateInstallError.declined, skip: true);
+      default:
+        // Un altro fallimento è di prima: `download` lo cancella.
+        await _requestDownload(target, generation, status.bytes);
+    }
+  }
+
+  Future<void> _requestDownload(
+      _Target target, int generation, int bytes) async {
+    final error =
+        await _command(() => _installer.download(target.url, target.package));
+    if (_isStale(generation)) return;
+    if (error == null) {
+      _stage = _Stage.transfer;
+      _retryIn = null;
+      _pollDue = true;
+      _wakeUp = true;
+    } else if (error == UpdateInstallError.busy) {
+      _waitTurn(bytes);
+    } else {
+      await _fail(target, error);
+    }
+  }
+
+  /// La piattaforma sta scaricando un modello: si richiede più tardi.
+  void _waitTurn(int bytes) {
+    _stage = _Stage.transfer;
+    _retryIn = busyRetry.inSeconds;
+    _status =
+        UpdateInstallStatus(phase: UpdateInstallPhase.waiting, bytes: bytes);
+  }
+
+  Future<void> _followTransfer(_Target target, int generation) async {
+    if (!_pollDue) return;
+    _pollDue = false;
+    final status = await _readStatus(target);
+    if (_isStale(generation)) return;
+    final retryIn = _retryIn;
+    switch (status.phase) {
+      case UpdateInstallPhase.waiting:
+      case UpdateInstallPhase.downloading:
+      case UpdateInstallPhase.verifying:
+        _status = status;
+        _retryIn = null;
+      case UpdateInstallPhase.ready:
+        _status = status;
+        _retryIn = null;
+        _stage = _Stage.ready;
+        _wakeUp = true;
+      case UpdateInstallPhase.installing:
+      case UpdateInstallPhase.needsConfirmation:
+        _status = status;
+        _retryIn = null;
+        _stage = _Stage.install;
+      case UpdateInstallPhase.failed when retryIn == null:
+        _status = status;
+        await _fail(target, status.error ?? UpdateInstallError.unknown);
+      case UpdateInstallPhase.failed:
+      case UpdateInstallPhase.idle:
+        // Richiesta non ancora accettata, oppure un modello ha preso il posto.
+        if (retryIn == null) {
+          _waitTurn(status.bytes);
+        } else if (retryIn == 0) {
+          await _requestDownload(target, generation, status.bytes);
+        }
+    }
+  }
+
+  Future<void> _launchWhenDue(_Target target, int generation) async {
+    if (!_menuVisible) return;
+    if (_installNow || _countdownOver) return _launch(target, generation);
+    if (_postponed || _secondsLeft != null) return;
+    _secondsLeft = countdown.inSeconds;
+  }
+
+  /// Salva e installa. Android chiude il processo: senza salvataggio si
+  /// perderebbero le impostazioni di questa sessione. Se il salvataggio
+  /// fallisce non si installa da soli e resta il pulsante; una richiesta
+  /// esplicita invece prosegue, o su un disco pieno non si aggiornerebbe mai.
+  Future<void> _launch(_Target target, int generation) async {
+    final before = _status;
+    _status = UpdateInstallStatus(
+        phase: UpdateInstallPhase.installing, bytes: before.bytes);
+    _publish();
+    final saved = await _notifier.saveSettings();
+    if (_isStale(generation)) return;
+    final leftMenu = !_installNow && !_countdownOver;
+    if (leftMenu || (!saved && !_installNow)) {
+      if (!leftMenu) _postponed = true;
+      _countdownOver = false;
+      _status = before;
+      _wakeUp = true;
+      return;
+    }
+    _cancelLaunch();
+    _stage = _Stage.install;
+    final error = await _command(() => _installer.install(target.package));
+    if (_isStale(generation)) return;
+    if (error != null) return _fail(target, error, skip: true);
+    _pollDue = true;
+    _wakeUp = true;
+  }
+
+  Future<void> _followInstall(_Target target, int generation) async {
+    // Solo a richiesta: l'utente può aver lasciato la finestra senza rispondere.
+    if (_installNow && _status.phase == UpdateInstallPhase.needsConfirmation) {
+      return _launch(target, generation);
+    }
+    if (!_pollDue) return;
+    _pollDue = false;
+    final status = await _readStatus(target);
+    if (_isStale(generation)) return;
+    switch (status.phase) {
+      case UpdateInstallPhase.installing:
+      case UpdateInstallPhase.needsConfirmation:
+        _status = status;
+      case UpdateInstallPhase.failed:
+        _status = status;
+        await _fail(target, status.error ?? UpdateInstallError.unknown,
+            skip: true);
+      default:
+        // Finita senza un esito: riprovare da soli rischia un ciclo.
+        _postponed = true;
+        _stage = _Stage.unknown;
+        _wakeUp = true;
+    }
+  }
+
+  /// Ferma i tentativi automatici per [target]: in questo avvio, e con [skip]
+  /// anche nei prossimi. Un file alterato si elimina e si riscarica al
+  /// prossimo avvio, quindi non salta la versione.
+  Future<void> _fail(
+    _Target target,
+    String code, {
+    bool skip = false,
+  }) async {
+    _stage = _Stage.unknown;
+    _requested = false;
+    _retryIn = null;
+    _cancelLaunch();
+    _failedVersion = target.version;
+    _status = _failure = UpdateInstallStatus(
+      phase: UpdateInstallPhase.failed,
+      bytes: _status.bytes,
+      error: code,
+    );
+    if (code == UpdateInstallError.modelCorrupt) {
+      _corrupt = true;
+      _corruptDiscardTried = false;
+    }
+    _wakeUp = true;
+    if (skip && !_corrupt) {
+      await _notifier.setUpdateSkippedVersion(target.version);
+    }
+  }
+}

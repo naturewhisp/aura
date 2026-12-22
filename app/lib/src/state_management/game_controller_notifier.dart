@@ -417,6 +417,17 @@ class GameControllerNotifier extends ChangeNotifier {
   String? _updateFoundEnvelope;
   String? _updateFoundPageUrl;
 
+  /// Vero se resta un aggiornamento conservato che questa build non può
+  /// giudicare (nessun verificatore, versione di sviluppo).
+  bool get hasUnjudgedUpdate =>
+      availableUpdate == null && _updateFoundEnvelope != null;
+
+  /// Se la versione nuova si scarica e si installa da sola.
+  bool updateAutoInstall = false;
+
+  /// Versione rifiutata o non installabile: non si riprova da soli.
+  String? updateSkippedVersion;
+
   bool _updateCheckInFlight = false;
 
   /// Controllo di questo avvio: conservato perché sia uno solo.
@@ -697,6 +708,8 @@ class GameControllerNotifier extends ChangeNotifier {
       updateNoticeSeen: updateNoticeSeen,
       updateFoundEnvelope: _updateFoundEnvelope,
       updateFoundPageUrl: _updateFoundPageUrl,
+      updateAutoInstall: updateAutoInstall,
+      updateSkippedVersion: updateSkippedVersion,
     );
   }
 
@@ -723,6 +736,8 @@ class GameControllerNotifier extends ChangeNotifier {
     updateNoticeSeen = settings.updateNoticeSeen;
     _updateFoundEnvelope = settings.updateFoundEnvelope;
     _updateFoundPageUrl = settings.updateFoundPageUrl;
+    updateAutoInstall = settings.updateAutoInstall;
+    updateSkippedVersion = settings.updateSkippedVersion;
   }
 
   // ---------------------------------------------------------------------------
@@ -758,14 +773,17 @@ class GameControllerNotifier extends ChangeNotifier {
 
   /// Salva la configurazione corrente tramite [_settingsRepository].
   ///
-  /// Gli errori vengono loggati senza propagazione per non bloccare la UI.
-  Future<void> saveSettings() async {
+  /// Gli errori vengono loggati senza propagazione per non bloccare la UI;
+  /// falso se il salvataggio non è riuscito.
+  Future<bool> saveSettings() async {
     try {
       await _settingsRepository.save(_currentSettings());
       debugPrint('[SETTINGS] Impostazioni salvate.');
+      return true;
     } catch (error) {
       debugPrint(
           '[SETTINGS] Errore durante il salvataggio delle impostazioni: $error');
+      return false;
     }
   }
 
@@ -1141,6 +1159,20 @@ class GameControllerNotifier extends ChangeNotifier {
       _updateFoundEnvelope = null;
       _updateFoundPageUrl = null;
     }
+    notifyListeners();
+    await saveSettings();
+  }
+
+  /// Accende o spegne l'installazione automatica degli aggiornamenti.
+  Future<void> setUpdateAutoInstall(bool value) async {
+    updateAutoInstall = value;
+    notifyListeners();
+    await saveSettings();
+  }
+
+  /// Ricorda la versione da non riprovare da soli; `null` la dimentica.
+  Future<void> setUpdateSkippedVersion(String? version) async {
+    updateSkippedVersion = version;
     notifyListeners();
     await saveSettings();
   }

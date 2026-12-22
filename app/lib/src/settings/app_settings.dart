@@ -53,6 +53,12 @@ final class AppSettings {
   /// Pagina della release a cui rimanda l'aggiornamento trovato.
   final String? updateFoundPageUrl;
 
+  /// Se la versione nuova si scarica e si installa da sola.
+  final bool updateAutoInstall;
+
+  /// Versione rifiutata o non installabile: non si riprova da soli.
+  final String? updateSkippedVersion;
+
   /// Crea un'istanza di [AppSettings] con tutti i campi obbligatori.
   const AppSettings({
     required this.evaluatorModelId,
@@ -69,6 +75,8 @@ final class AppSettings {
     this.updateNoticeSeen = false,
     this.updateFoundEnvelope,
     this.updateFoundPageUrl,
+    this.updateAutoInstall = false,
+    this.updateSkippedVersion,
   });
 
   /// Restituisce le impostazioni predefinite di fabbrica.
@@ -138,6 +146,9 @@ final class AppSettings {
       updateFoundEnvelope:
           _readOptionalRawString(json, 'update_found_envelope'),
       updateFoundPageUrl: _readOptionalRawString(json, 'update_found_page_url'),
+      updateAutoInstall: _readBool(json, 'update_auto_install', false),
+      updateSkippedVersion:
+          _readOptionalRawString(json, 'update_skipped_version'),
     );
   }
 
@@ -165,6 +176,9 @@ final class AppSettings {
         'update_found_envelope': updateFoundEnvelope,
       if (updateFoundPageUrl != null)
         'update_found_page_url': updateFoundPageUrl,
+      'update_auto_install': updateAutoInstall,
+      if (updateSkippedVersion != null)
+        'update_skipped_version': updateSkippedVersion,
     };
   }
 
@@ -187,6 +201,8 @@ final class AppSettings {
     bool? updateNoticeSeen,
     Object? updateFoundEnvelope = _unset,
     Object? updateFoundPageUrl = _unset,
+    bool? updateAutoInstall,
+    Object? updateSkippedVersion = _unset,
   }) {
     final String? nextUserDisplayName;
     if (identical(userDisplayName, _unset)) {
@@ -234,6 +250,9 @@ final class AppSettings {
           updateFoundEnvelope, this.updateFoundEnvelope, 'updateFoundEnvelope'),
       updateFoundPageUrl: optionalString(
           updateFoundPageUrl, this.updateFoundPageUrl, 'updateFoundPageUrl'),
+      updateAutoInstall: updateAutoInstall ?? this.updateAutoInstall,
+      updateSkippedVersion: optionalString(updateSkippedVersion,
+          this.updateSkippedVersion, 'updateSkippedVersion'),
     );
   }
 
@@ -259,7 +278,9 @@ final class AppSettings {
         other.updateLastCheckAt == updateLastCheckAt &&
         other.updateNoticeSeen == updateNoticeSeen &&
         other.updateFoundEnvelope == updateFoundEnvelope &&
-        other.updateFoundPageUrl == updateFoundPageUrl;
+        other.updateFoundPageUrl == updateFoundPageUrl &&
+        other.updateAutoInstall == updateAutoInstall &&
+        other.updateSkippedVersion == updateSkippedVersion;
   }
 
   @override
@@ -278,6 +299,8 @@ final class AppSettings {
         updateNoticeSeen,
         updateFoundEnvelope,
         updateFoundPageUrl,
+        updateAutoInstall,
+        updateSkippedVersion,
       );
 
   @override

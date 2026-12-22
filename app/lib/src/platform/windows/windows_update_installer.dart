@@ -38,6 +38,11 @@ final class WindowsUpdateInstaller implements UpdateInstaller {
   /// sparito vuol dire che ha rinunciato.
   bool _exitAsked = false;
 
+  /// Pacchetti visti pronti in questo avvio. Se uno sparisce lo ha tolto
+  /// qualcuno, di solito l'antivirus: riscaricarlo da soli si ripeterebbe
+  /// senza fine.
+  final Set<(String, int, String)> _seenReady = {};
+
   WindowsUpdateInstaller({
     required UpdatePackageStore store,
     required String updatesDirectory,
@@ -102,6 +107,9 @@ final class WindowsUpdateInstaller implements UpdateInstaller {
       );
     }
     final stored = await _store.status(package);
+    if (stored.state == UpdatePackageState.ready) {
+      _seenReady.add(_keyOf(package));
+    }
     final marker = await _readMarker();
     if (marker != null &&
         marker.fileName == package.fileName &&
@@ -110,6 +118,14 @@ final class WindowsUpdateInstaller implements UpdateInstaller {
         phase: UpdateInstallPhase.failed,
         bytes: stored.bytes,
         error: UpdateInstallError.notInstalled,
+      );
+    }
+    if (stored.state == UpdatePackageState.absent &&
+        _seenReady.contains(_keyOf(package))) {
+      return UpdateInstallStatus(
+        phase: UpdateInstallPhase.failed,
+        error: UpdateInstallError.blocked,
+        missingBytes: stored.missingBytes,
       );
     }
     return UpdateInstallStatus(
@@ -130,6 +146,7 @@ final class WindowsUpdateInstaller implements UpdateInstaller {
   @override
   Future<void> download(Uri url, UpdatePackage package) async {
     await _deleteMarker();
+    _seenReady.remove(_keyOf(package));
     await _store.download(url, package);
     final stored = await _store.status(package);
     if (stored.state == UpdatePackageState.failed) {
@@ -166,6 +183,7 @@ final class WindowsUpdateInstaller implements UpdateInstaller {
     if (marker != null && marker.fileName != keepFileName) {
       await _deleteMarker();
     }
+    _seenReady.removeWhere((key) => key.$1 != keepFileName);
     await _store.discard(keepFileName: keepFileName);
   }
 
@@ -178,10 +196,20 @@ final class WindowsUpdateInstaller implements UpdateInstaller {
 
   /// Avvia l'installer e ritorna quando è partito davvero.
   Future<void> _startInstaller(UpdatePackage package) async {
+    if (!await File(_store.pathOf(package)).exists()) {
+      _seenReady.add(_keyOf(package));
+      throw const UpdateInstallerException(UpdateInstallError.blocked);
+    }
     // Impronta ricalcolata subito prima di avviare.
     if (!await _store.verify(package)) {
+      // Ancora pronto: non è stato eliminato come alterato, è illeggibile.
+      if ((await _store.status(package)).state == UpdatePackageState.ready) {
+        throw const UpdateInstallerException(UpdateInstallError.blocked);
+      }
+      _seenReady.remove(_keyOf(package));
       throw const UpdateInstallerException(UpdateInstallError.modelCorrupt);
     }
+    _seenReady.add(_keyOf(package));
     final free = _freeSpace(_installDirectory);
     if (free != null && free < UpdatePackageStore.installReserveBytes) {
       throw const UpdateInstallerException(UpdateInstallError.noSpace);
@@ -258,6 +286,9 @@ final class WindowsUpdateInstaller implements UpdateInstaller {
       // Assente, oppure bloccato: si ritenta al prossimo comando.
     }
   }
+
+  static (String, int, String) _keyOf(UpdatePackage package) =>
+      (package.fileName, package.sizeBytes, package.sha256);
 
   static String _codeOf(UpdatePackageFailure? failure) => switch (failure) {
         UpdatePackageFailure.download => UpdateInstallError.download,

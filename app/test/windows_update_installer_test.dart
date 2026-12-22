@@ -1,4 +1,6 @@
+import 'dart:async';
 import 'dart:convert';
+import 'dart:ffi';
 import 'dart:io';
 
 import 'package:aura_app/src/platform/windows/windows_update_installer.dart';
@@ -23,9 +25,13 @@ final _package = UpdatePackage(
 final class _NoNetwork implements HttpClient {
   int requests = 0;
 
+  /// Completato alla prima richiesta.
+  final Completer<void> used = Completer<void>();
+
   @override
   dynamic noSuchMethod(Invocation invocation) {
     requests++;
+    if (!used.isCompleted) used.complete();
     throw const SocketException('rete vietata nei test');
   }
 }
@@ -99,6 +105,36 @@ final class _Harness {
           'sha256': _package.sha256,
         }));
   }
+}
+
+/// Apre [path] senza condividerlo, come fa un antivirus che lo sta esaminando:
+/// gli altri ne leggono la dimensione ma non il contenuto. Restituisce la
+/// funzione che lo rilascia.
+void Function() _openExclusively(String path) {
+  final kernel = DynamicLibrary.open('kernel32.dll');
+  final alloc = kernel.lookupFunction<Pointer<Uint16> Function(Uint32, IntPtr),
+      Pointer<Uint16> Function(int, int)>('LocalAlloc');
+  final free = kernel.lookupFunction<Pointer<Void> Function(Pointer<Uint16>),
+      Pointer<Void> Function(Pointer<Uint16>)>('LocalFree');
+  final create = kernel.lookupFunction<
+      IntPtr Function(Pointer<Uint16>, Uint32, Uint32, Pointer<Void>, Uint32,
+          Uint32, IntPtr),
+      int Function(Pointer<Uint16>, int, int, Pointer<Void>, int, int,
+          int)>('CreateFileW');
+  final close = kernel
+      .lookupFunction<Int32 Function(IntPtr), int Function(int)>('CloseHandle');
+
+  const genericRead = 0x80000000;
+  const openExisting = 3;
+  final units = path.codeUnits;
+  final text = alloc(0x40, (units.length + 1) * 2);
+  for (var i = 0; i < units.length; i++) {
+    text[i] = units[i];
+  }
+  final handle = create(text, genericRead, 0, nullptr, openExisting, 0x80, 0);
+  free(text);
+  expect(handle, isNot(-1));
+  return () => close(handle);
 }
 
 Matcher _refused(String code) => throwsA(isA<UpdateInstallerException>()
@@ -191,6 +227,87 @@ void main() {
     expect(h.launches, isEmpty);
     expect(h.marker.existsSync(), isFalse);
     expect(h.exits, 0);
+  });
+
+  test(
+    'file intatto ma illeggibile: blocked, e resta dov\'è',
+    () async {
+      h.download();
+      final installer = h.installer();
+      final release = _openExclusively(h.file.path);
+      try {
+        await expectLater(
+            installer.install(_package), _refused(UpdateInstallError.blocked));
+      } finally {
+        release();
+      }
+      expect(h.launches, isEmpty);
+      expect(h.marker.existsSync(), isFalse);
+      expect(h.file.readAsStringSync(), 'abc');
+      expect(
+          (await installer.status(_package)).phase, UpdateInstallPhase.ready);
+    },
+    // La condivisione esclusiva esiste solo su Windows.
+    skip: !Platform.isWindows,
+  );
+
+  test('file pronto sparito: blocked, senza riscaricare da solo', () async {
+    h.download();
+    final installer = h.installer();
+    expect((await installer.status(_package)).phase, UpdateInstallPhase.ready);
+    h.file.deleteSync();
+
+    for (var i = 0; i < 2; i++) {
+      final status = await installer.status(_package);
+      expect(status.phase, UpdateInstallPhase.failed);
+      expect(status.error, UpdateInstallError.blocked);
+    }
+    await expectLater(
+        installer.install(_package), _refused(UpdateInstallError.blocked));
+    expect(h.launches, isEmpty);
+    expect(h.marker.existsSync(), isFalse);
+
+    // Un altro pacchetto non ne risente.
+    final other = UpdatePackage(
+      platform: _package.platform,
+      fileName: _package.fileName,
+      sizeBytes: _package.sizeBytes,
+      sha256: 'ab' * 32,
+    );
+    expect((await installer.status(other)).phase, UpdateInstallPhase.idle);
+
+    // Solo una richiesta di download lo riscarica.
+    expect(h.network.requests, 0);
+    await installer.download(_url, _package);
+    await h.network.used.future;
+    expect((await installer.status(_package)).phase,
+        isNot(UpdateInstallPhase.failed));
+    await installer.cancelDownload();
+    h.network.requests = 0;
+  });
+
+  test('installare un file già sparito: blocked', () async {
+    await expectLater(
+        h.installer().install(_package), _refused(UpdateInstallError.blocked));
+    expect(h.launches, isEmpty);
+  });
+
+  test('pacchetto eliminato con discard: non risulta bloccato', () async {
+    h.download();
+    final installer = h.installer();
+    await installer.status(_package);
+    await installer.discard(keepFileName: 'altro.exe');
+    expect((await installer.status(_package)).phase, UpdateInstallPhase.idle);
+  });
+
+  test('file alterato e rimosso dalla verifica: non risulta bloccato',
+      () async {
+    h.download('abd');
+    final installer = h.installer();
+    await installer.status(_package);
+    await expectLater(
+        installer.install(_package), _refused(UpdateInstallError.modelCorrupt));
+    expect((await installer.status(_package)).phase, UpdateInstallPhase.idle);
   });
 
   test('spazio finito prima di installare', () async {

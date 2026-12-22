@@ -1035,6 +1035,17 @@ void main() {
       expect(h.notifier.updateSkippedVersion, '0.8.0');
     });
 
+    _test('file pronto bloccato durante il conto: nessun secondo download',
+        (h) async {
+      h.installer.statuses[_apk1] = _ready;
+      await h.start(menuVisible: true);
+      await h.native(_apk1, _failed(UpdateInstallError.blocked));
+      await h.seconds(30);
+      expect(h.commands, ['discard $_apk1']);
+      expect(h.controller.status.error, UpdateInstallError.blocked);
+      expect(h.settings.saved!.updateSkippedVersion, '0.8.0');
+    });
+
     _test('installazione non riuscita: al riavvio non riprova da sola',
         (h) async {
       h.installer.statuses[_apk1] = _failed(UpdateInstallError.notInstalled);

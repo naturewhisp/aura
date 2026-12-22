@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
 import 'dart:math';
 import 'dart:typed_data';
@@ -518,6 +519,81 @@ void main() {
     expect(model.readAsStringSync(), 'pesi');
     expect(beside.existsSync(), isTrue);
     expect(File(store.pathOf(package)).existsSync(), isFalse);
+  });
+
+  test('cancel durante la verifica: parte conservata, poi pronto senza rete',
+      () async {
+    // Parte completa e checkpoint già sul disco: il download va dritto alla
+    // verifica, abbastanza lunga da poterla interrompere.
+    final content = Uint8List(64 * _mega);
+    final package = _package(content);
+    final staging = '$directory${_sep}staging$_sep';
+    final part = File('${staging}aura_setup_v9_0_0_exe.part')
+      ..createSync(recursive: true)
+      ..writeAsBytesSync(content);
+    final checkpoint = File('${staging}aura_setup_v9_0_0_exe.checkpoint.json')
+      ..writeAsStringSync(jsonEncode(DownloadCheckpoint(
+        operationId: package.fileName,
+        artifactId: package.fileName,
+        sourceUri: _url.toString(),
+        strongEtag: _etag,
+        downloadedBytes: content.length,
+        expectedSizeBytes: content.length,
+        createdAtUtc: DateTime.utc(2026),
+        updatedAtUtc: DateTime.utc(2026),
+      ).toJson()));
+    final saved = checkpoint.readAsStringSync();
+    final store = newStore((r) async => throw StateError('rete non ammessa'));
+
+    Future<void> cancelWhileVerifying() async {
+      await store.download(_url, package);
+      await until(
+        store,
+        package,
+        (s) => s.state == UpdatePackageState.verifying,
+      );
+      await store.cancel();
+    }
+
+    await cancelWhileVerifying();
+
+    final status = await store.status(package);
+    expect(status.state, UpdatePackageState.absent);
+    expect(status.failure, isNull);
+    expect(status.bytes, package.sizeBytes);
+    expect(part.existsSync(), isTrue);
+    expect(checkpoint.existsSync(), isTrue);
+
+    await store.download(_url, package);
+    expect((await settled(store, package)).state, UpdatePackageState.ready);
+    expect(requests, isEmpty);
+
+    // Il file interrotto non resta aperto: si può eliminare subito.
+    File(store.pathOf(package)).renameSync(part.path);
+    checkpoint.writeAsStringSync(saved);
+    await cancelWhileVerifying();
+    await store.discard();
+    expect(Directory(directory).listSync(), isEmpty);
+  });
+
+  test('spazio non interrogabile: nessuna eccezione e magazzino usabile',
+      () async {
+    final content = _bytes(3000);
+    final package = _package(content);
+    final store = newStore(
+      (r) async => requests.length == 1
+          ? http.StreamedResponse(const Stream.empty(), 404)
+          : _serve(r, content),
+      freeSpace: (path) => throw FileSystemException('illeggibile', path),
+    );
+
+    expect((await store.status(package)).missingBytes, 0);
+    await store.download(_url, package);
+    final failed = await settled(store, package);
+    expect(failed.failure, UpdatePackageFailure.download);
+
+    await store.download(_url, package);
+    expect((await settled(store, package)).state, UpdatePackageState.ready);
   });
 
   test('freeDiskSpace: positivo per la cartella temporanea, null altrove', () {

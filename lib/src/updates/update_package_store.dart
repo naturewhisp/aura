@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
 import 'dart:isolate';
 import 'dart:math';
@@ -223,16 +224,20 @@ final class UpdatePackageStore {
   }
 
   Future<void> _run(_Job job, Uri url, UpdatePackage package) async {
-    UpdatePackageFailure? failure;
     try {
-      failure = await _fetch(job, url, package);
-    } catch (_) {
-      failure = await _spaceOr(UpdatePackageFailure.download, package);
+      UpdatePackageFailure? failure;
+      try {
+        failure = await _fetch(job, url, package);
+      } catch (_) {
+        failure = await _spaceOr(UpdatePackageFailure.download, package);
+      }
+      if (failure != null && !job.abort.isCancelled) {
+        _failures[job.key] = failure;
+      }
+    } finally {
+      // Il magazzino non deve restare occupato, qualunque cosa succeda.
+      if (identical(_job, job)) _job = null;
     }
-    if (failure != null && !job.abort.isCancelled) {
-      _failures[job.key] = failure;
-    }
-    if (identical(_job, job)) _job = null;
   }
 
   /// Scarica e verifica; `null` se è riuscito o è stato annullato.
@@ -279,7 +284,12 @@ final class UpdatePackageStore {
         final artifact = result.stagingArtifact;
         if (artifact != null) {
           job.state = UpdatePackageState.verifying;
-          return await _promote(artifact.stagingPath, package, checkpoints);
+          return await _promote(
+            artifact.stagingPath,
+            package,
+            checkpoints,
+            job.abort,
+          );
         }
         if (!result.isRetryable || client.refused) {
           return await _spaceOr(UpdatePackageFailure.download, package);
@@ -297,13 +307,19 @@ final class UpdatePackageStore {
   }
 
   /// Dà il nome definitivo alla parte scaricata, solo se l'impronta coincide.
+  /// Se la verifica viene annullata, parte e checkpoint restano per la prossima.
   Future<UpdatePackageFailure?> _promote(
     String partPath,
     UpdatePackage package,
     DownloadCheckpointRepository checkpoints,
+    DownloadCancellationToken abort,
   ) async {
-    final matches = await _sizeOf(partPath) == package.sizeBytes &&
-        await _sha256Of(partPath) == package.sha256;
+    var matches = await _sizeOf(partPath) == package.sizeBytes;
+    if (matches) {
+      final digest = await _abortableSha256Of(partPath, abort);
+      if (digest == null) return null;
+      matches = digest == package.sha256;
+    }
     if (matches) {
       await _files.renameFile(partPath, pathOf(package));
     } else {
@@ -338,14 +354,22 @@ final class UpdatePackageStore {
           : other;
 
   int _missingBytes(UpdatePackage package, int downloaded) {
-    // La cartella può non esistere ancora: si interroga il primo antenato.
-    var folder = Directory(directory).absolute;
-    while (!folder.existsSync() && folder.parent.path != folder.path) {
-      folder = folder.parent;
+    try {
+      // La cartella può non esistere ancora: si interroga il primo antenato.
+      var folder = Directory(directory).absolute;
+      while (!folder.existsSync() && folder.parent.path != folder.path) {
+        folder = folder.parent;
+      }
+      final free = _freeSpace(folder.path);
+      if (free == null) return 0;
+      return max(
+        0,
+        package.sizeBytes - downloaded + installReserveBytes - free,
+      );
+    } catch (_) {
+      // Spazio non interrogabile (per esempio rete assente): non è noto.
+      return 0;
     }
-    final free = _freeSpace(folder.path);
-    if (free == null) return 0;
-    return max(0, package.sizeBytes - downloaded + installReserveBytes - free);
   }
 
   Future<int> _partBytes(UpdatePackage package) async {
@@ -387,6 +411,68 @@ final class UpdatePackageStore {
 Future<String> _sha256Of(String path) => Isolate.run(
       () async => (await sha256.bind(File(path).openRead()).first).toString(),
     );
+
+/// Come [_sha256Of], ma si ferma quando [abort] viene annullato e allora
+/// restituisce `null`. Ritorna solo a isolate uscito, cioè a file chiuso.
+Future<String?> _abortableSha256Of(
+  String path,
+  DownloadCancellationToken abort,
+) async {
+  final messages = ReceivePort();
+  SendPort? stop;
+  unawaited(abort.whenCancelled.then((_) => stop?.send(null)));
+  String? digest;
+  try {
+    await Isolate.spawn(
+      _hashWorker,
+      (path, messages.sendPort),
+      onExit: messages.sendPort,
+    );
+    await for (final message in messages) {
+      if (message == null) break; // Isolate uscito.
+      if (message is SendPort) {
+        stop = message;
+        if (abort.isCancelled) message.send(null);
+      } else {
+        digest = message as String;
+      }
+    }
+  } finally {
+    messages.close();
+  }
+  if (abort.isCancelled) return null;
+  // Senza impronta non si sa nulla del file: non è un'impronta diversa.
+  if (digest == null) throw StateError('Impronta non calcolata.');
+  return digest;
+}
+
+/// Legge a blocchi; tra un blocco e l'altro riceve la richiesta di fermarsi.
+/// Uscire dal ciclo chiude il file, cosa che uccidere l'isolate non assicura.
+Future<void> _hashWorker((String, SendPort) arguments) async {
+  final (path, reply) = arguments;
+  var stopped = false;
+  final control = ReceivePort()..listen((_) => stopped = true);
+  reply.send(control.sendPort);
+  try {
+    Digest? digest;
+    final input = sha256.startChunkedConversion(
+      ChunkedConversionSink.withCallback((all) => digest = all.single),
+    );
+    await for (final chunk in File(path).openRead()) {
+      if (stopped) break;
+      input.add(chunk);
+    }
+    if (!stopped) {
+      input.close();
+      reply.send(digest.toString());
+    }
+  } catch (_) {
+    // Niente impronta: chi aspetta lo capisce dall'uscita. L'errore non va
+    // stampato, contiene il percorso.
+  } finally {
+    control.close();
+  }
+}
 
 /// Download in corso.
 final class _Job {

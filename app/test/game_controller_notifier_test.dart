@@ -203,6 +203,9 @@ void main() {
       expect(notifier.evaluatorModelId, equals("custom-eval-model"));
       expect(notifier.actorModelId, equals("gemma-4-12b-it-qat-q4-0"));
 
+      // I salvataggi sono in coda: finito questo, lo sono anche i precedenti.
+      await notifier.saveSettings();
+
       // Now create a new notifier and load settings
       final anotherNotifier = GameControllerNotifier(
         bridge: mockApiBridge,

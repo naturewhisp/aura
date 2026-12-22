@@ -129,5 +129,74 @@ void main() {
       final loaded = await repo.load();
       expect(loaded!.defaultDifficulty, equals('hard'));
     });
+
+    group('salvataggi sovrapposti e interrotti', () {
+      AppSettings numbered(int i) =>
+          AppSettings.defaults().copyWith(evaluatorModelId: 'modello-$i');
+
+      File settingsFile() => File('${tempDir.path}/settings.json');
+      List<String> names() => [
+            for (final entry in tempDir.listSync())
+              entry.uri.pathSegments.lastWhere((s) => s.isNotEmpty)
+          ];
+
+      test('vince l\'ultimo, e ogni salvataggio si conclude', () async {
+        await Future.wait([
+          // Lunghezze diverse: una scrittura mista darebbe JSON non valido.
+          for (var i = 0; i < 20; i++)
+            repo.save(
+                numbered(i).copyWith(actorModelId: 'x' * (4000 - i * 200)))
+        ]);
+        expect((await repo.load())!.evaluatorModelId, 'modello-19');
+        expect(names(), ['settings.json']);
+      });
+
+      test('si salva lo stato di quando è stato chiesto, in ordine', () async {
+        final order = <int>[];
+        await Future.wait([
+          for (var i = 0; i < 5; i++)
+            repo.save(numbered(i)).then((_) => order.add(i))
+        ]);
+        expect(order, [0, 1, 2, 3, 4]);
+      });
+
+      test('scrittura non riuscita: il file resta quello di prima', () async {
+        await repo.save(numbered(1));
+        // Una cartella al posto del file temporaneo impedisce di scriverlo.
+        final obstacle = Directory('${settingsFile().path}.tmp')..createSync();
+        await expectLater(
+            repo.save(numbered(2)), throwsA(isA<FileSystemException>()));
+        expect((await repo.load())!.evaluatorModelId, 'modello-1');
+
+        obstacle.deleteSync();
+        await repo.save(numbered(3));
+        expect((await repo.load())!.evaluatorModelId, 'modello-3');
+      });
+
+      test('un salvataggio fallito non blocca quelli in coda', () async {
+        // La destinazione è una cartella non vuota: non si può sostituire.
+        final obstacle = Directory(settingsFile().path)..createSync();
+        File('${obstacle.path}/x').createSync();
+        final first = repo.save(numbered(1));
+        final second = repo.save(numbered(2));
+        final removed = first.then<void>((_) => fail('doveva fallire'),
+            onError: (_) => obstacle.deleteSync(recursive: true));
+        await removed;
+        await second;
+        expect((await repo.load())!.evaluatorModelId, 'modello-2');
+        expect(names(), ['settings.json']);
+      });
+
+      test('un file temporaneo rimasto da un\'interruzione è innocuo',
+          () async {
+        await repo.save(numbered(1));
+        final leftover = File('${settingsFile().path}.tmp')
+          ..writeAsStringSync('{"evaluator_mod');
+        expect((await repo.load())!.evaluatorModelId, 'modello-1');
+        await repo.save(numbered(2));
+        expect((await repo.load())!.evaluatorModelId, 'modello-2');
+        expect(leftover.existsSync(), isFalse);
+      });
+    });
   });
 }

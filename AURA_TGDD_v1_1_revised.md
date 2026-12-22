@@ -1601,6 +1601,8 @@ Il client finale non deve dipendere da Python o dalla CLI Hugging Face.
 
 App, runtime e modelli hanno cicli di aggiornamento indipendenti. Il Model Manager conserva almeno la versione precedente fino al completamento dello smoke test della nuova variante.
 
+Per l'app, ogni versione porta un elenco firmato dei pacchetti e A.U.R.A. avvisa nel menu quando ne esce una nuova. Su Android può anche installarla da sola, se l'utente lo sceglie: solo versioni ufficiali e solo dal menu, mai durante una partita. Regole e limiti in [ARCHITECTURE.md](ARCHITECTURE.md#1116-stato-di-avanzamento-e-transizione-verso-la-fase-7).
+
 Stati possibili:
 
 ```text

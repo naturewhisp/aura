@@ -156,6 +156,10 @@ JCS del catalogo dei modelli, con `keyId` e algoritmo dentro la parte firmata.
 - **Cosa verifica `tool/verify_release_assets.ps1`:** firma e trust store (stesso dell'app), versione e tipo uguali a quelli richiesti,
   nome, dimensione e SHA-256 dei pacchetti uguali ai file presenti, e la presenza dell'installer e dell'APK quando sono richiesti.
   Se manca o non torna, il rilascio si ferma.
+- **Nome e posizione dell'APK:** chi ha acceso l'installazione automatica scarica da
+  `https://github.com/naturewhisp/aura/releases/download/v<version>/<nome nell'elenco firmato>`. L'indirizzo si ricava dall'elenco, non
+  dalla pagina. Dopo la firma non si rinomina l'APK, non lo si sostituisce e non si cambia il tag: il download fallirebbe, oppure il file
+  verrebbe rifiutato.
 
 ---
 
@@ -206,6 +210,19 @@ Una volta superato il collaudo manuale:
 Una candidate (`-rc.N`) che ha superato il collaudo in bozza si pubblica come **pre-release**: al punto 4 si spunta anche **Set as a pre-release**
 (da riga di comando `gh release edit <tag> --draft=false --prerelease`), sempre con il sì esplicito dell'utente. Così non diventa mai
 «l'ultima release» di GitHub e il link fisso `releases/latest` continua a indicare l'ultima versione ufficiale. Chi ha una RC vede la RC successiva e la versione ufficiale corrispondente o più recente; chi ha una versione ufficiale non vede mai una RC.
+
+---
+
+### 8.2 Prima prova dell'aggiornamento automatico su Android
+
+Le RC non si installano mai da sole, quindi una candidate non può provare l'aggiornamento automatico dall'inizio alla fine. La prima prova
+reale è tra due versioni **ufficiali** che contengono entrambe questa funzione: si installa la prima, si accende l'opzione e si pubblica la
+seconda. Chi ha la `0.7.0` o una versione precedente deve installare a mano la prima versione che la contiene.
+
+- L'app controlla al massimo una volta ogni 24 ore: la versione nuova può comparire il giorno dopo.
+- Una versione ufficiale segnata come pre-release su GitHub non viene proposta a chi ha una versione ufficiale.
+- Prima del rilascio si può provare lo stesso percorso con versioni di sviluppo e un server locale, avviando l'app da
+  [update_probe.dart](../app/tool/update_probe.dart).
 
 ---
 

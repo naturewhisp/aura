@@ -25,6 +25,32 @@ Chi ha una build di sviluppo deve disinstallarla prima: ha una firma diversa e A
 
 Se nelle impostazioni è acceso «Controlla aggiornamenti», una volta al giorno A.U.R.A. chiede a GitHub se c'è una versione nuova e, in caso, mostra una riga nel menu con il link alla pagina. L'[ultima versione ufficiale](https://github.com/naturewhisp/aura/releases/latest) è sempre raggiungibile dalle impostazioni.
 
+### Aggiornamento automatico
+
+Solo per chi ha una versione ufficiale: sulle versioni di prova l'opzione è disattivata. All'inizio è spenta.
+
+1. Nel menu apri «Configura canale» e, nella sezione «Aggiornamenti», accendi «Installa automaticamente». «Controlla aggiornamenti» deve
+   essere acceso.
+2. Se manca il permesso, A.U.R.A. spiega a che cosa serve. Tocca «Apri impostazioni», scegli «Consenti sempre» (su altre versioni di Android
+   attiva l'interruttore) e torna indietro. Con «Non ora» l'opzione resta com'era.
+
+Da quel momento A.U.R.A. scarica la versione ufficiale nuova (circa 230 MB) solo con una rete non a consumo, di solito il Wi-Fi, e la
+controlla con l'elenco firmato. L'installazione parte solo dal menu principale, mai durante una partita, dopo un conto di 10 secondi:
+«Più tardi» la rimanda al prossimo avvio, «Installa ora» la fa partire subito.
+
+**L'app si chiude** mentre Android la aggiorna. Sul Pixel 10 Pro con Android 17 si riapre da sola; se non succede, riaprila tu o tocca la
+notifica «A.U.R.A. è stata aggiornata». Partite, impostazioni e modelli restano.
+
+Android può chiedere comunque una conferma: sempre se manca il permesso, a volte se due aggiornamenti sono molto vicini.
+
+- **Se rifiuti**, A.U.R.A. non riprova da sola con quella versione. Nel menu restano «Riprova» e «Apri pagina»; la versione successiva
+  verrà proposta normalmente.
+- **Se esci dalla finestra di Android senza rispondere**, «Riprendi» nel menu la riapre.
+
+**Per disattivarlo** spegni «Installa automaticamente»: il download si ferma e il file scaricato si elimina. Il permesso si toglie nelle
+impostazioni di Android, tra gli accessi speciali delle app, alla voce per installare app sconosciute (il nome cambia da telefono a
+telefono). Se togli solo il permesso, Android chiederà conferma a ogni aggiornamento.
+
 ## Avvisi di Android
 
 A.U.R.A. non è sul Play Store, quindi Android può mostrare un avviso. Google sta introducendo la registrazione obbligatoria degli

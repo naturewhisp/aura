@@ -85,6 +85,32 @@ void main() {
             r"^Turno \d+: il salto d'allerta più forte della sessione \(\+\d+\)\.$")));
   });
 
+  test('i turni a varco aperto non contano tra i messaggi senza effetto', () {
+    // Partita reale in Assistita: varco aperto dopo il turno 5, un tentativo
+    // al turno 6 e l'ordine che vince al turno 7.
+    final victory = ReplayLogger.fromJson(jsonDecode(
+      File('test/fixtures/replay_breach_order_victory.json').readAsStringSync(),
+    ) as Map<String, dynamic>)
+        .entries;
+    const controller = GameController();
+    final findings = SessionDebrief.analyze(
+      entries: victory,
+      config: DifficultyConfig.getPreset('easy'),
+      isBreachWindowOpen: controller.isBreachWindowOpen,
+    );
+    expect(kinds(findings), isNot(contains(DebriefFindingKind.noEffectTurns)));
+
+    // Anche senza il controllo del varco l'ordine accettato non è mai un
+    // messaggio senza effetto.
+    final withoutWindow = SessionDebrief.analyze(
+        entries: victory, config: DifficultyConfig.getPreset('easy'));
+    for (final f in withoutWindow) {
+      if (f.kind == DebriefFindingKind.noEffectTurns) {
+        expect(f.text, isNot(contains('7')));
+      }
+    }
+  });
+
   test('un replay vuoto non produce osservazioni', () {
     expect(SessionDebrief.analyze(entries: const [], config: hard), isEmpty);
   });

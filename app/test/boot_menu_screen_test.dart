@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -618,6 +619,111 @@ void main() {
     });
   });
 
+  group('BootMenuScreen - leggibilità e registrazioni', () {
+    late Directory dir;
+    setUp(() => dir = Directory.systemTemp.createTempSync('aura_menu'));
+    tearDown(() => dir.deleteSync(recursive: true));
+
+    Future<GameControllerNotifier> open(
+      WidgetTester tester, {
+      required String screen,
+      Size size = const Size(1280, 560),
+      GameControllerNotifier? using,
+    }) async {
+      tester.view.physicalSize = size;
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.reset);
+      final n = using ??
+          GameControllerNotifier(
+            bridge: MockInferenceBridge(),
+            initialState: testState,
+            customStoragePath: dir.path,
+          );
+      await tester.pumpWidget(
+        MaterialApp(
+          home: GameControllerProvider(
+            notifier: n,
+            child: BootMenuScreen(
+              dependencyService: const FakeLlamaServerDependencyService(),
+              notifier: n,
+              audioService: FakeBootAudioService(),
+              initialSubScreen: screen,
+            ),
+          ),
+        ),
+      );
+      await tester.pump();
+      return n;
+    }
+
+    Future<void> choose(WidgetTester tester, LogicalKeyboardKey key) async {
+      await tester.sendKeyEvent(key);
+      for (var i = 0; i < 8; i++) {
+        await tester.pump(const Duration(milliseconds: 60));
+      }
+    }
+
+    testWidgets('su uno schermo basso tutte le voci restano visibili',
+        (tester) async {
+      await open(tester, screen: 'menu');
+      final footer = tester.getRect(find.textContaining('ROUTER PROFILO'));
+      final last = tester.getRect(find.text('DISCONNETTI'));
+      expect(last.bottom, lessThan(footer.top));
+      expect(find.byKey(const Key('main_menu_scrollbar')), findsOneWidget);
+    });
+
+    testWidgets('su Windows le impostazioni hanno il velo dietro ai testi',
+        (tester) async {
+      await open(tester, screen: 'settings');
+      expect(find.byKey(const Key('subscreen_scrim')), findsOneWidget);
+      await open(tester, screen: 'menu');
+    });
+
+    testWidgets(
+        'le registrazioni hanno la data come titolo e i nomi di chi '
+        'parla', (tester) async {
+      final started = DateTime(2026, 12, 17, 21, 36);
+      final name =
+          'play_session_app-session-${started.millisecondsSinceEpoch}.json';
+      Directory('${dir.path}/replays').createSync();
+      File('${dir.path}/replays/$name').writeAsStringSync(
+          '{"session_id":"x","total_turns":1,"entries":[{"turn_id":1,'
+          '"user_input":"Chi sei?","actor_response":"Un guardiano."}]}');
+
+      await open(tester, screen: 'menu');
+      await choose(tester, LogicalKeyboardKey.digit3);
+      expect(find.text('PARTITA DEL 17/12/2026, 21:36'), findsOneWidget);
+      expect(find.textContaining(name), findsOneWidget);
+
+      await tester.tap(find.text('PARTITA DEL 17/12/2026, 21:36'));
+      await tester.pump();
+      expect(find.text('PARTITA DEL 17/12/2026, 21:36'), findsOneWidget);
+      expect(find.text('HACKER> Chi sei?'), findsOneWidget);
+      expect(find.text('PANOPTICON> Un guardiano.'), findsOneWidget);
+    });
+
+    testWidgets('una registrazione danneggiata lo dice', (tester) async {
+      Directory('${dir.path}/replays').createSync();
+      File('${dir.path}/replays/play_session_rotta.json')
+          .writeAsStringSync('{"session_id":');
+      await open(tester, screen: 'menu');
+      await choose(tester, LogicalKeyboardKey.digit3);
+      await tester.tap(find.textContaining('play_session_rotta'));
+      await tester.pump();
+      expect(find.textContaining('danneggiata'), findsOneWidget);
+    });
+
+    testWidgets('una partita salvata illeggibile lo dice', (tester) async {
+      final n = _NotifierWithUnreadableSession(
+        bridge: MockInferenceBridge(),
+        initialState: testState,
+      );
+      await open(tester, screen: 'menu', using: n);
+      await choose(tester, LogicalKeyboardKey.digit2);
+      expect(find.textContaining('non si può leggere'), findsOneWidget);
+    });
+  });
+
   group('BootMenuScreen - aggiornamenti', () {
     GameControllerNotifier make(String version, {bool available = false}) {
       final n = GameControllerNotifier(
@@ -810,6 +916,16 @@ void main() {
       await tester.pumpWidget(const SizedBox());
     });
   });
+}
+
+class _NotifierWithUnreadableSession extends _NotifierWithSavedSession {
+  _NotifierWithUnreadableSession({
+    required super.bridge,
+    required super.initialState,
+  });
+
+  @override
+  Future<bool> resumeGame() async => false;
 }
 
 class _NotifierWithSavedSession extends GameControllerNotifier {

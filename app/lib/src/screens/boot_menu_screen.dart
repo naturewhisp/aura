@@ -132,6 +132,7 @@ class _BootMenuScreenState extends State<BootMenuScreen>
       _replayFiles = [];
   Map<String, dynamic>? _selectedReplayData;
   String _selectedReplayName = "";
+  String _selectedReplayTitle = "";
 
   // Indici e chiavi globali per la navigazione del menu ed effetti di lampeggiamento
   int _selectedMenuIndex = 0;
@@ -233,6 +234,7 @@ class _BootMenuScreenState extends State<BootMenuScreen>
     _lifecycle?.dispose();
     widget.updateInstall?.setMenuVisible(false);
     _settingsDisplayNameController.dispose();
+    _menuScrollController.dispose();
     _focusNode.dispose();
     super.dispose();
   }
@@ -604,7 +606,10 @@ class _BootMenuScreenState extends State<BootMenuScreen>
         });
         break;
       case 2:
-        await widget.notifier.resumeGame();
+        if (!await widget.notifier.resumeGame()) {
+          _showProblem('La partita salvata non si può leggere: '
+              'inizia una nuova connessione.');
+        }
         break;
       case 3:
         _loadReplays();
@@ -684,6 +689,8 @@ class _BootMenuScreenState extends State<BootMenuScreen>
     }
   }
 
+  final ScrollController _menuScrollController = ScrollController();
+
   void _loadReplays() {
     try {
       final baseDir = widget.notifier.appDataPath;
@@ -725,11 +732,33 @@ class _BootMenuScreenState extends State<BootMenuScreen>
       setState(() {
         _selectedReplayData = data;
         _selectedReplayName = file.path.split(RegExp(r'[/\\]')).last;
+        _selectedReplayTitle =
+            _replayTitle(_selectedReplayName, file.lastModifiedSync());
         _subScreen = "replay_detail";
       });
     } catch (e) {
       debugPrint("[REPLAY] Failed to parse replay file: $e");
+      _showProblem('Questa registrazione è danneggiata: non si può aprire.');
     }
+  }
+
+  void _showProblem(String message) {
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(content: Text(message), backgroundColor: Colors.red.shade900),
+    );
+  }
+
+  /// Titolo di una registrazione: quando è iniziata la partita, ricavato dal
+  /// nome del file; [modified] se il nome non lo dice.
+  static String _replayTitle(String name, DateTime modified) {
+    final millis = RegExp(r'session-(\d{13})').firstMatch(name)?.group(1);
+    final date = millis == null
+        ? modified.toLocal()
+        : DateTime.fromMillisecondsSinceEpoch(int.parse(millis));
+    String two(int value) => value.toString().padLeft(2, '0');
+    return 'PARTITA DEL ${two(date.day)}/${two(date.month)}/${date.year}, '
+        '${two(date.hour)}:${two(date.minute)}';
   }
 
   void _handleKeyEvent(KeyEvent event) {
@@ -878,11 +907,10 @@ class _BootMenuScreenState extends State<BootMenuScreen>
                     ),
                   SafeArea(
                     child: Container(
-                      // Sul telefono i testi coprono tutta la larghezza: senza un velo
-                      // l'elica dello sfondo li rende faticosi da leggere.
-                      color: isMobileLayout &&
-                              _subScreen != "boot" &&
-                              _subScreen != "menu"
+                      key: _hasScrim ? const Key('subscreen_scrim') : null,
+                      // Senza un velo l'elica dello sfondo rende i testi
+                      // faticosi da leggere.
+                      color: _hasScrim
                           ? Colors.black.withValues(alpha: 0.75)
                           : null,
                       padding: EdgeInsets.all(isMobileLayout ? 16.0 : 24.0),
@@ -897,6 +925,8 @@ class _BootMenuScreenState extends State<BootMenuScreen>
       },
     );
   }
+
+  bool get _hasScrim => _subScreen != "boot" && _subScreen != "menu";
 
   Widget _buildCurrentSubScreen() {
     switch (_subScreen) {
@@ -1339,68 +1369,88 @@ class _BootMenuScreenState extends State<BootMenuScreen>
 
         // Menu Choices (Scrollable if vertical space is tight)
         Expanded(
-          child: SingleChildScrollView(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                _buildMenuButton(
-                  0,
-                  "0",
-                  "PROGETTO SINDROME (TUTORIAL)",
-                  "Simulazione guidata per apprendere le meccaniche di persuasione dell'IA",
-                  _optionHandler(0),
+          child: LayoutBuilder(
+            builder: (context, constraints) {
+              // Su uno schermo basso le voci si stringono, così si vedono tutte.
+              final compact = constraints.maxHeight < 620.0;
+              final gap = SizedBox(height: compact ? 4.0 : 12.0);
+              return Scrollbar(
+                key: const Key('main_menu_scrollbar'),
+                controller: _menuScrollController,
+                thumbVisibility: true,
+                child: SingleChildScrollView(
+                  controller: _menuScrollController,
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      _buildMenuButton(
+                        0,
+                        "0",
+                        "PROGETTO SINDROME (TUTORIAL)",
+                        "Simulazione guidata per apprendere le meccaniche di persuasione dell'IA",
+                        _optionHandler(0),
+                        compact: compact,
+                      ),
+                      gap,
+                      _buildMenuButton(
+                        1,
+                        "1",
+                        "NUOVA CONNESSIONE",
+                        "Inizia una nuova sessione e sovrascrivi la cache",
+                        _optionHandler(1),
+                        compact: compact,
+                      ),
+                      gap,
+                      _buildMenuButton(
+                        2,
+                        "2",
+                        "RIPRISTINA CONNESSIONE",
+                        "Ripristina la sessione interrotta dall'ultimo checkpoint",
+                        _optionHandler(2),
+                        compact: compact,
+                        isActiveSession: widget.notifier.activeSessionExists,
+                      ),
+                      gap,
+                      _buildMenuButton(
+                        3,
+                        "3",
+                        "ARMED LOGS REPLAY",
+                        "Esplora i log e la cronologia delle sessioni precedenti",
+                        _optionHandler(3),
+                        compact: compact,
+                      ),
+                      gap,
+                      _buildMenuButton(
+                        4,
+                        "4",
+                        "CONFIGURA CANALE",
+                        "Runtime, modelli neurali, profilo, audio e grafica",
+                        _optionHandler(4),
+                        compact: compact,
+                      ),
+                      gap,
+                      _buildMenuButton(
+                        5,
+                        "5",
+                        "MANUALE OPERATIVO",
+                        "Cosa significano gli eventi del canale: allerta, pilastri, override",
+                        _optionHandler(5),
+                        compact: compact,
+                      ),
+                      gap,
+                      _buildMenuButton(
+                        6,
+                        "6",
+                        "DISCONNETTI",
+                        "Chiudi il terminale e disconnetti il link neurale",
+                        _optionHandler(6),
+                        compact: compact,
+                      ),
+                    ],
+                  ),
                 ),
-                const SizedBox(height: 12.0),
-                _buildMenuButton(
-                  1,
-                  "1",
-                  "NUOVA CONNESSIONE",
-                  "Inizia una nuova sessione e sovrascrivi la cache",
-                  _optionHandler(1),
-                ),
-                const SizedBox(height: 12.0),
-                _buildMenuButton(
-                  2,
-                  "2",
-                  "RIPRISTINA CONNESSIONE",
-                  "Ripristina la sessione interrotta dall'ultimo checkpoint",
-                  _optionHandler(2),
-                  isActiveSession: widget.notifier.activeSessionExists,
-                ),
-                const SizedBox(height: 12.0),
-                _buildMenuButton(
-                  3,
-                  "3",
-                  "ARMED LOGS REPLAY",
-                  "Esplora i log e la cronologia delle sessioni precedenti",
-                  _optionHandler(3),
-                ),
-                const SizedBox(height: 12.0),
-                _buildMenuButton(
-                  4,
-                  "4",
-                  "CONFIGURA CANALE",
-                  "Runtime, modelli neurali, profilo, audio e grafica",
-                  _optionHandler(4),
-                ),
-                const SizedBox(height: 12.0),
-                _buildMenuButton(
-                  5,
-                  "5",
-                  "MANUALE OPERATIVO",
-                  "Cosa significano gli eventi del canale: allerta, pilastri, override",
-                  _optionHandler(5),
-                ),
-                const SizedBox(height: 12.0),
-                _buildMenuButton(
-                  6,
-                  "6",
-                  "DISCONNETTI",
-                  "Chiudi il terminale e disconnetti il link neurale",
-                  _optionHandler(6),
-                ),
-              ],
-            ),
+              );
+            },
           ),
         ),
 
@@ -1523,7 +1573,7 @@ class _BootMenuScreenState extends State<BootMenuScreen>
                           leading: const Icon(Icons.history,
                               color: Color(0xFF00FF66)),
                           title: Text(
-                            name,
+                            _replayTitle(name, lastModified),
                             style: const TextStyle(
                               fontFamily: 'monospace',
                               color: Color(0xFF00FF66),
@@ -1531,7 +1581,7 @@ class _BootMenuScreenState extends State<BootMenuScreen>
                             ),
                           ),
                           subtitle: Text(
-                            "Data: ${lastModified.toLocal().toString().substring(0, 19)} | Dimensione: $kbSize KB",
+                            "$name | $kbSize KB",
                             style: const TextStyle(
                               fontFamily: 'monospace',
                               color: Color(0xFF009944),
@@ -1569,7 +1619,7 @@ class _BootMenuScreenState extends State<BootMenuScreen>
           ),
           const SizedBox(height: 8.0),
           Text(
-            "TURNI TOTALI: ${_selectedReplayData!['total_turns']}\n$_selectedReplayName",
+            "TURNI TOTALI: ${_selectedReplayData!['total_turns']}\n$_selectedReplayTitle",
             style: const TextStyle(
               fontFamily: 'monospace',
               color: Color(0xFF00FF66),
@@ -1577,7 +1627,7 @@ class _BootMenuScreenState extends State<BootMenuScreen>
             ),
           ),
         ] else ...[
-          _buildBorderHeader("ANALISI LOG: $_selectedReplayName"),
+          _buildBorderHeader(_selectedReplayTitle),
           const SizedBox(height: 12.0),
           Row(
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
@@ -1667,7 +1717,7 @@ class _BootMenuScreenState extends State<BootMenuScreen>
 
                       // PANOPTICON Response
                       Text(
-                        actorResponse,
+                        "PANOPTICON> $actorResponse",
                         style: const TextStyle(
                           fontFamily: 'monospace',
                           color: Color(0xFFFF5555),
@@ -2087,6 +2137,7 @@ class _BootMenuScreenState extends State<BootMenuScreen>
     String desc,
     VoidCallback? onPressed, {
     bool isActiveSession = true,
+    bool compact = false,
   }) {
     final isEnabled = onPressed != null;
     final isSelected = _selectedMenuIndex == index;
@@ -2162,7 +2213,8 @@ class _BootMenuScreenState extends State<BootMenuScreen>
               : null,
           padding: isMobileLayout
               ? const EdgeInsets.symmetric(horizontal: 12.0, vertical: 7.0)
-              : const EdgeInsets.all(16.0),
+              : EdgeInsets.symmetric(
+                  horizontal: 16.0, vertical: compact ? 4.0 : 16.0),
           decoration: BoxDecoration(
             color: backgroundColor,
             border: Border.all(

@@ -75,9 +75,14 @@ class SessionDebrief {
   static const int telemetryGapThreshold = 10;
 
   /// Restituisce le osservazioni in ordine di turno.
+  ///
+  /// [isBreachWindowOpen] dice se il varco era aperto prima di un turno: in quel
+  /// caso il gioco non applica effetti per regola, quindi il turno non conta tra
+  /// i messaggi senza effetto. Senza, si esclude solo l'ordine accettato.
   static List<DebriefFinding> analyze({
     required List<ReplayEntry> entries,
     required DifficultyConfig config,
+    bool Function(GameState state)? isBreachWindowOpen,
   }) {
     final turns = entries
         .where((e) =>
@@ -190,7 +195,7 @@ class SessionDebrief {
     }
 
     // 5. Momenti chiave, validi in ogni difficoltà.
-    findings.addAll(_keyMoments(turns, alerts));
+    findings.addAll(_keyMoments(turns, alerts, isBreachWindowOpen));
 
     findings.sort((a, b) => a.turn.compareTo(b.turn));
     return findings;
@@ -200,8 +205,8 @@ class SessionDebrief {
   static const int spikeThreshold = 10;
   static const int dropThreshold = 5;
 
-  static List<DebriefFinding> _keyMoments(
-      List<ReplayEntry> turns, List<int> alerts) {
+  static List<DebriefFinding> _keyMoments(List<ReplayEntry> turns,
+      List<int> alerts, bool Function(GameState state)? isBreachWindowOpen) {
     final out = <DebriefFinding>[];
     var spike = 0, drop = 0, gain = 0;
     int? spikeTurn, dropTurn, gainTurn;
@@ -226,7 +231,10 @@ class SessionDebrief {
         gain = g;
         gainTurn = e.gameplayTurnId;
       }
-      if (d == 0 && g == 0 && e.eventType == ReplayEventType.userTurn) {
+      if (d == 0 &&
+          g == 0 &&
+          e.eventType == ReplayEventType.userTurn &&
+          !_atOpenBreach(e, isBreachWindowOpen)) {
         noEffect.add(e.gameplayTurnId);
       }
     }
@@ -260,6 +268,19 @@ class SessionDebrief {
               'estranei alla griglia.'));
     }
     return out;
+  }
+
+  /// Vero per i turni a varco aperto, compreso l'ordine che vince.
+  static bool _atOpenBreach(
+      ReplayEntry e, bool Function(GameState state)? isBreachWindowOpen) {
+    if (e.stateAfter['breach_ordered'] == true) return true;
+    if (isBreachWindowOpen == null) return false;
+    try {
+      return isBreachWindowOpen(GameState.fromJson(e.stateBefore));
+    } catch (_) {
+      // Replay vecchi o incompleti: il turno resta tra quelli valutati.
+      return false;
+    }
   }
 
   static GameMetrics _metrics(Map<String, dynamic> state) {

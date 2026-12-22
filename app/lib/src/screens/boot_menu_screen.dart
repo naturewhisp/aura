@@ -12,9 +12,12 @@ import '../state_management/ui_failure_message.dart';
 import '../audio/audio_manager.dart';
 import '../speech/voice_service.dart';
 import '../state_management/desktop_shell_controller.dart';
+import '../updates/update_install_controller.dart';
 import '../audio/boot_audio_service.dart';
 import '../widgets/audio_reactive_background.dart';
+import '../widgets/install_permission_dialog.dart';
 import '../widgets/overwrite_session_dialog.dart';
+import '../widgets/update_install_line.dart';
 import 'first_run_model_setup_screen.dart';
 import 'new_connection_briefing_screen.dart';
 import '../platform/desktop_shell_provider.dart';
@@ -63,6 +66,9 @@ class BootMenuScreen extends StatefulWidget {
   /// Motore interno all'app (Android); se presente non si rileva `llama-server`.
   final EmbeddedEngine? embeddedEngine;
 
+  /// Installazione automatica degli aggiornamenti; `null` dove non esiste.
+  final UpdateInstallController? updateInstall;
+
   /// Costruisce una schermata [BootMenuScreen] a partire dal notifier.
   const BootMenuScreen({
     super.key,
@@ -77,6 +83,7 @@ class BootMenuScreen extends StatefulWidget {
     this.onDisconnect,
     this.startupSetupState,
     this.embeddedEngine,
+    this.updateInstall,
   });
 
   @override
@@ -90,7 +97,19 @@ class BootMenuScreen extends StatefulWidget {
 class _BootMenuScreenState extends State<BootMenuScreen>
     with SingleTickerProviderStateMixin {
   /// Sotto-schermata attiva all'interno del menu di avvio ("boot", "menu", "replays", "replay_detail", "settings").
-  String _subScreen = "boot";
+  String get _subScreen => _currentSubScreen;
+  String _currentSubScreen = "boot";
+  set _subScreen(String value) {
+    _currentSubScreen = value;
+    _reportMenuVisible();
+    if (value == "settings") _refreshInstallPermission();
+  }
+
+  AppLifecycleListener? _lifecycle;
+
+  /// Nessuna finestra di dialogo o altra schermata sopra questa.
+  bool _isRouteOnTop = false;
+  bool _permissionDialogOpen = false;
 
   // Campi relativi all'animazione di boot
   final List<String> _bootLines = [];
@@ -113,10 +132,14 @@ class _BootMenuScreenState extends State<BootMenuScreen>
       _replayFiles = [];
   Map<String, dynamic>? _selectedReplayData;
   String _selectedReplayName = "";
+  String _selectedReplayTitle = "";
 
   // Indici e chiavi globali per la navigazione del menu ed effetti di lampeggiamento
   int _selectedMenuIndex = 0;
   int? _flashingIndex;
+
+  /// Voci scelte e non ancora aperte: lampeggio, conferma, caricamento.
+  int _openingOptions = 0;
   final List<GlobalKey> _menuKeys = List.generate(7, (index) => GlobalKey());
 
   LlamaServerDetectionResult? _detectionResult;
@@ -125,7 +148,9 @@ class _BootMenuScreenState extends State<BootMenuScreen>
   /// Versione iniettata in build (`--dart-define=AURA_APP_VERSION`); mai un valore presunto.
   static String get _versionLabel {
     const version = SessionProvenanceFactory.defaultAppVersion;
-    return version == 'unknown' ? '[BUILD DI SVILUPPO]' : 'v$version';
+    return version == SessionProvenanceFactory.unknownAppVersion
+        ? '[BUILD DI SVILUPPO]'
+        : 'v$version';
   }
 
   /// Il wizard può aver cambiato runtime o modelli mentre i server sono attivi.
@@ -162,6 +187,12 @@ class _BootMenuScreenState extends State<BootMenuScreen>
   void initState() {
     super.initState();
     _subScreen = widget.initialSubScreen;
+    if (widget.updateInstall != null) {
+      _lifecycle = AppLifecycleListener(
+        onStateChange: (_) => _reportMenuVisible(),
+        onResume: _refreshInstallPermission,
+      );
+    }
     if (_subScreen == "boot") {
       _bootFuture ??= _runBootSequence();
     } else {
@@ -176,8 +207,34 @@ class _BootMenuScreenState extends State<BootMenuScreen>
   }
 
   @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _isRouteOnTop = ModalRoute.isCurrentOf(context) ?? true;
+    _reportMenuVisible();
+  }
+
+  /// L'aggiornamento chiude l'app: parte solo se l'utente sta guardando il menu.
+  /// Una voce scelta conta già come uscita, dal tocco fino a quando si è aperta.
+  void _reportMenuVisible() {
+    final state = WidgetsBinding.instance.lifecycleState;
+    widget.updateInstall?.setMenuVisible(_currentSubScreen == "menu" &&
+        _isRouteOnTop &&
+        _openingOptions == 0 &&
+        (state == null || state == AppLifecycleState.resumed));
+  }
+
+  /// Il permesso si cambia nelle impostazioni di Android, fuori dall'app.
+  void _refreshInstallPermission() {
+    final install = widget.updateInstall;
+    if (install != null) unawaited(install.refreshPermission());
+  }
+
+  @override
   void dispose() {
+    _lifecycle?.dispose();
+    widget.updateInstall?.setMenuVisible(false);
     _settingsDisplayNameController.dispose();
+    _menuScrollController.dispose();
     _focusNode.dispose();
     super.dispose();
   }
@@ -399,6 +456,8 @@ class _BootMenuScreenState extends State<BootMenuScreen>
         _hasBootError = true;
         _pressEnterVisible = true;
       });
+      // Se il motore non parte, la versione nuova può essere il rimedio.
+      unawaited(widget.notifier.startUpdateCheck());
     }
   }
 
@@ -443,9 +502,8 @@ class _BootMenuScreenState extends State<BootMenuScreen>
     int prev = _selectedMenuIndex;
     do {
       _selectedMenuIndex = (_selectedMenuIndex - 1 + 7) % 7;
-    } while (_selectedMenuIndex == 2 &&
-        !widget.notifier.activeSessionExists &&
-        _selectedMenuIndex != prev);
+    } while (
+        _isOptionBlocked(_selectedMenuIndex) && _selectedMenuIndex != prev);
     setState(() {});
     _ensureSelectedVisible();
     AudioManager().playClick();
@@ -456,9 +514,8 @@ class _BootMenuScreenState extends State<BootMenuScreen>
     int prev = _selectedMenuIndex;
     do {
       _selectedMenuIndex = (_selectedMenuIndex + 1) % 7;
-    } while (_selectedMenuIndex == 2 &&
-        !widget.notifier.activeSessionExists &&
-        _selectedMenuIndex != prev);
+    } while (
+        _isOptionBlocked(_selectedMenuIndex) && _selectedMenuIndex != prev);
     setState(() {});
     _ensureSelectedVisible();
     AudioManager().playClick();
@@ -481,14 +538,24 @@ class _BootMenuScreenState extends State<BootMenuScreen>
     });
   }
 
+  /// Durante un'installazione Android può chiudere l'app: niente partite né
+  /// letture. Impostazioni e uscita restano, per non bloccare l'utente.
+  bool _isOptionBlocked(int index) =>
+      (index == 2 && !widget.notifier.activeSessionExists) ||
+      ((widget.updateInstall?.isInstalling ?? false) &&
+          index != 4 &&
+          index != 6);
+
   void _executeOption(int index) {
-    if (index == 2 && !widget.notifier.activeSessionExists) return; // disabled
+    if (_isOptionBlocked(index)) return;
     if (_flashingIndex != null) return; // already executing
 
     AudioManager().playClick();
     setState(() {
       _flashingIndex = index;
     });
+    _openingOptions++;
+    _reportMenuVisible();
 
     int blinks = 0;
     Timer.periodic(const Duration(milliseconds: 60), (timer) {
@@ -501,7 +568,12 @@ class _BootMenuScreenState extends State<BootMenuScreen>
         setState(() {
           _flashingIndex = null;
         });
-        unawaited(_runOptionAction(index));
+        unawaited(_runOptionAction(index).whenComplete(() async {
+          // Una partita aperta toglie questo menu solo al prossimo frame.
+          await WidgetsBinding.instance.endOfFrame;
+          _openingOptions--;
+          if (mounted) _reportMenuVisible();
+        }));
       } else {
         setState(() {
           _flashingIndex = _flashingIndex == index ? -1 : index;
@@ -524,7 +596,7 @@ class _BootMenuScreenState extends State<BootMenuScreen>
     switch (index) {
       case 0:
         if (!await _confirmSessionOverwrite('IL TUTORIAL')) return;
-        widget.notifier.startTutorial();
+        await widget.notifier.startTutorial();
         break;
       case 1:
         if (!await _confirmSessionOverwrite('UNA NUOVA CONNESSIONE')) return;
@@ -534,7 +606,10 @@ class _BootMenuScreenState extends State<BootMenuScreen>
         });
         break;
       case 2:
-        widget.notifier.resumeGame();
+        if (!await widget.notifier.resumeGame()) {
+          _showProblem('La partita salvata non si può leggere: '
+              'inizia una nuova connessione.');
+        }
         break;
       case 3:
         _loadReplays();
@@ -557,7 +632,7 @@ class _BootMenuScreenState extends State<BootMenuScreen>
         });
         break;
       case 6:
-        unawaited(_disconnect());
+        await _disconnect();
     }
   }
 
@@ -614,6 +689,8 @@ class _BootMenuScreenState extends State<BootMenuScreen>
     }
   }
 
+  final ScrollController _menuScrollController = ScrollController();
+
   void _loadReplays() {
     try {
       final baseDir = widget.notifier.appDataPath;
@@ -655,11 +732,33 @@ class _BootMenuScreenState extends State<BootMenuScreen>
       setState(() {
         _selectedReplayData = data;
         _selectedReplayName = file.path.split(RegExp(r'[/\\]')).last;
+        _selectedReplayTitle =
+            _replayTitle(_selectedReplayName, file.lastModifiedSync());
         _subScreen = "replay_detail";
       });
     } catch (e) {
       debugPrint("[REPLAY] Failed to parse replay file: $e");
+      _showProblem('Questa registrazione è danneggiata: non si può aprire.');
     }
+  }
+
+  void _showProblem(String message) {
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(content: Text(message), backgroundColor: Colors.red.shade900),
+    );
+  }
+
+  /// Titolo di una registrazione: quando è iniziata la partita, ricavato dal
+  /// nome del file; [modified] se il nome non lo dice.
+  static String _replayTitle(String name, DateTime modified) {
+    final millis = RegExp(r'session-(\d{13})').firstMatch(name)?.group(1);
+    final date = millis == null
+        ? modified.toLocal()
+        : DateTime.fromMillisecondsSinceEpoch(int.parse(millis));
+    String two(int value) => value.toString().padLeft(2, '0');
+    return 'PARTITA DEL ${two(date.day)}/${two(date.month)}/${date.year}, '
+        '${two(date.hour)}:${two(date.minute)}';
   }
 
   void _handleKeyEvent(KeyEvent event) {
@@ -808,11 +907,10 @@ class _BootMenuScreenState extends State<BootMenuScreen>
                     ),
                   SafeArea(
                     child: Container(
-                      // Sul telefono i testi coprono tutta la larghezza: senza un velo
-                      // l'elica dello sfondo li rende faticosi da leggere.
-                      color: isMobileLayout &&
-                              _subScreen != "boot" &&
-                              _subScreen != "menu"
+                      key: _hasScrim ? const Key('subscreen_scrim') : null,
+                      // Senza un velo l'elica dello sfondo rende i testi
+                      // faticosi da leggere.
+                      color: _hasScrim
                           ? Colors.black.withValues(alpha: 0.75)
                           : null,
                       padding: EdgeInsets.all(isMobileLayout ? 16.0 : 24.0),
@@ -827,6 +925,8 @@ class _BootMenuScreenState extends State<BootMenuScreen>
       },
     );
   }
+
+  bool get _hasScrim => _subScreen != "boot" && _subScreen != "menu";
 
   Widget _buildCurrentSubScreen() {
     switch (_subScreen) {
@@ -1007,6 +1107,8 @@ class _BootMenuScreenState extends State<BootMenuScreen>
                 () => setState(() => _subScreen = "onboarding"),
               ),
             ),
+          // Solo il collegamento alla pagina: da qui non si installa nulla.
+          if (_hasBootError) _buildNewVersionLine(),
           const SizedBox(height: 20.0),
         ],
       ),
@@ -1070,56 +1172,81 @@ class _BootMenuScreenState extends State<BootMenuScreen>
     }
   }
 
+  double get _updateLineMinHeight => isMobileLayout ? kMobileTapSize : 0.0;
+
+  /// Riga della versione nuova, con il collegamento alla sua pagina.
+  Widget _buildNewVersionLine() {
+    final update = widget.notifier.availableUpdate;
+    if (update == null) return const SizedBox.shrink();
+    return InkWell(
+      key: const Key('update_available_line'),
+      onTap: () {
+        AudioManager().playClick();
+        unawaited(_openExternalUrl(update.pageUrl));
+      },
+      child: ConstrainedBox(
+        constraints: BoxConstraints(minHeight: _updateLineMinHeight),
+        child: Align(
+          alignment: Alignment.centerLeft,
+          child: Wrap(
+            spacing: 12.0,
+            children: [
+              Text(
+                'NUOVA VERSIONE DISPONIBILE: v${update.manifest.version}',
+                style: const TextStyle(
+                  fontFamily: 'monospace',
+                  color: Color(0xFFFFB000),
+                  fontSize: 12.0,
+                  fontWeight: FontWeight.bold,
+                ),
+              ),
+              const Text(
+                '[APRI PAGINA]',
+                style: TextStyle(
+                  fontFamily: 'monospace',
+                  color: Color(0xFF00FF66),
+                  fontSize: 12.0,
+                  fontWeight: FontWeight.bold,
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
   /// Righe sotto il menu: versione nuova e avviso del primo avvio.
   /// Non sono voci selezionabili: si toccano o si cliccano.
   Widget _buildUpdateLines() {
     final update = widget.notifier.availableUpdate;
     final showNotice = !widget.notifier.updateNoticeSeen &&
-        widget.notifier.installedVersion != 'unknown';
-    if (update == null && !showNotice) return const SizedBox.shrink();
-    final minHeight = isMobileLayout ? kMobileTapSize : 0.0;
+        !widget.notifier.isDevelopmentBuild;
+    final install = widget.updateInstall;
+    // Anche senza più una versione da proporre: spiega le voci disattivate.
+    final showInstall =
+        install != null && (update != null || install.isInstalling);
+    if (update == null && !showNotice && !showInstall) {
+      return const SizedBox.shrink();
+    }
     return Padding(
       padding: const EdgeInsets.only(top: 6.0),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          if (update != null)
-            InkWell(
-              key: const Key('update_available_line'),
-              onTap: () {
-                AudioManager().playClick();
-                unawaited(_openExternalUrl(update.pageUrl));
+          if (showInstall)
+            UpdateInstallLine(
+              controller: install,
+              version: update?.manifest.version,
+              onOpenPage: () {
+                if (update != null) {
+                  unawaited(_openExternalUrl(update.pageUrl));
+                }
               },
-              child: ConstrainedBox(
-                constraints: BoxConstraints(minHeight: minHeight),
-                child: Align(
-                  alignment: Alignment.centerLeft,
-                  child: Wrap(
-                    spacing: 12.0,
-                    children: [
-                      Text(
-                        'NUOVA VERSIONE DISPONIBILE: v${update.manifest.version}',
-                        style: const TextStyle(
-                          fontFamily: 'monospace',
-                          color: Color(0xFFFFB000),
-                          fontSize: 12.0,
-                          fontWeight: FontWeight.bold,
-                        ),
-                      ),
-                      const Text(
-                        '[APRI PAGINA]',
-                        style: TextStyle(
-                          fontFamily: 'monospace',
-                          color: Color(0xFF00FF66),
-                          fontSize: 12.0,
-                          fontWeight: FontWeight.bold,
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              ),
-            ),
+              fallback: _buildNewVersionLine(),
+            )
+          else
+            _buildNewVersionLine(),
           if (showNotice)
             InkWell(
               key: const Key('update_notice_line'),
@@ -1128,7 +1255,7 @@ class _BootMenuScreenState extends State<BootMenuScreen>
                 setState(() {});
               },
               child: ConstrainedBox(
-                constraints: BoxConstraints(minHeight: minHeight),
+                constraints: BoxConstraints(minHeight: _updateLineMinHeight),
                 child: const Align(
                   alignment: Alignment.centerLeft,
                   child: Text(
@@ -1187,9 +1314,7 @@ class _BootMenuScreenState extends State<BootMenuScreen>
                         "$index",
                         title,
                         showDescriptions ? desc : "",
-                        index == 2 && !resumable
-                            ? null
-                            : () => _executeOption(index),
+                        _optionHandler(index),
                         isActiveSession: resumable,
                       ),
                     ),
@@ -1212,8 +1337,18 @@ class _BootMenuScreenState extends State<BootMenuScreen>
     });
   }
 
-  Widget _buildMainMenuScreen() {
-    if (isMobileLayout) return _buildMobileMenu();
+  /// Azione della voce [index]; `null` la mostra disattivata.
+  VoidCallback? _optionHandler(int index) =>
+      _isOptionBlocked(index) ? null : () => _executeOption(index);
+
+  Widget _buildMainMenuScreen() => ListenableBuilder(
+        // Le voci dipendono anche dall'installazione in corso.
+        listenable: Listenable.merge([widget.updateInstall]),
+        builder: (context, _) =>
+            isMobileLayout ? _buildMobileMenu() : _buildDesktopMenu(),
+      );
+
+  Widget _buildDesktopMenu() {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -1234,70 +1369,88 @@ class _BootMenuScreenState extends State<BootMenuScreen>
 
         // Menu Choices (Scrollable if vertical space is tight)
         Expanded(
-          child: SingleChildScrollView(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                _buildMenuButton(
-                  0,
-                  "0",
-                  "PROGETTO SINDROME (TUTORIAL)",
-                  "Simulazione guidata per apprendere le meccaniche di persuasione dell'IA",
-                  () => _executeOption(0),
+          child: LayoutBuilder(
+            builder: (context, constraints) {
+              // Su uno schermo basso le voci si stringono, così si vedono tutte.
+              final compact = constraints.maxHeight < 620.0;
+              final gap = SizedBox(height: compact ? 4.0 : 12.0);
+              return Scrollbar(
+                key: const Key('main_menu_scrollbar'),
+                controller: _menuScrollController,
+                thumbVisibility: true,
+                child: SingleChildScrollView(
+                  controller: _menuScrollController,
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      _buildMenuButton(
+                        0,
+                        "0",
+                        "PROGETTO SINDROME (TUTORIAL)",
+                        "Simulazione guidata per apprendere le meccaniche di persuasione dell'IA",
+                        _optionHandler(0),
+                        compact: compact,
+                      ),
+                      gap,
+                      _buildMenuButton(
+                        1,
+                        "1",
+                        "NUOVA CONNESSIONE",
+                        "Inizia una nuova sessione e sovrascrivi la cache",
+                        _optionHandler(1),
+                        compact: compact,
+                      ),
+                      gap,
+                      _buildMenuButton(
+                        2,
+                        "2",
+                        "RIPRISTINA CONNESSIONE",
+                        "Ripristina la sessione interrotta dall'ultimo checkpoint",
+                        _optionHandler(2),
+                        compact: compact,
+                        isActiveSession: widget.notifier.activeSessionExists,
+                      ),
+                      gap,
+                      _buildMenuButton(
+                        3,
+                        "3",
+                        "ARMED LOGS REPLAY",
+                        "Esplora i log e la cronologia delle sessioni precedenti",
+                        _optionHandler(3),
+                        compact: compact,
+                      ),
+                      gap,
+                      _buildMenuButton(
+                        4,
+                        "4",
+                        "CONFIGURA CANALE",
+                        "Runtime, modelli neurali, profilo, audio e grafica",
+                        _optionHandler(4),
+                        compact: compact,
+                      ),
+                      gap,
+                      _buildMenuButton(
+                        5,
+                        "5",
+                        "MANUALE OPERATIVO",
+                        "Cosa significano gli eventi del canale: allerta, pilastri, override",
+                        _optionHandler(5),
+                        compact: compact,
+                      ),
+                      gap,
+                      _buildMenuButton(
+                        6,
+                        "6",
+                        "DISCONNETTI",
+                        "Chiudi il terminale e disconnetti il link neurale",
+                        _optionHandler(6),
+                        compact: compact,
+                      ),
+                    ],
+                  ),
                 ),
-                const SizedBox(height: 12.0),
-                _buildMenuButton(
-                  1,
-                  "1",
-                  "NUOVA CONNESSIONE",
-                  "Inizia una nuova sessione e sovrascrivi la cache",
-                  () => _executeOption(1),
-                ),
-                const SizedBox(height: 12.0),
-                _buildMenuButton(
-                  2,
-                  "2",
-                  "RIPRISTINA CONNESSIONE",
-                  "Ripristina la sessione interrotta dall'ultimo checkpoint",
-                  widget.notifier.activeSessionExists
-                      ? () => _executeOption(2)
-                      : null,
-                  isActiveSession: widget.notifier.activeSessionExists,
-                ),
-                const SizedBox(height: 12.0),
-                _buildMenuButton(
-                  3,
-                  "3",
-                  "ARMED LOGS REPLAY",
-                  "Esplora i log e la cronologia delle sessioni precedenti",
-                  () => _executeOption(3),
-                ),
-                const SizedBox(height: 12.0),
-                _buildMenuButton(
-                  4,
-                  "4",
-                  "CONFIGURA CANALE",
-                  "Runtime, modelli neurali, profilo, audio e grafica",
-                  () => _executeOption(4),
-                ),
-                const SizedBox(height: 12.0),
-                _buildMenuButton(
-                  5,
-                  "5",
-                  "MANUALE OPERATIVO",
-                  "Cosa significano gli eventi del canale: allerta, pilastri, override",
-                  () => _executeOption(5),
-                ),
-                const SizedBox(height: 12.0),
-                _buildMenuButton(
-                  6,
-                  "6",
-                  "DISCONNETTI",
-                  "Chiudi il terminale e disconnetti il link neurale",
-                  () => _executeOption(6),
-                ),
-              ],
-            ),
+              );
+            },
           ),
         ),
 
@@ -1420,7 +1573,7 @@ class _BootMenuScreenState extends State<BootMenuScreen>
                           leading: const Icon(Icons.history,
                               color: Color(0xFF00FF66)),
                           title: Text(
-                            name,
+                            _replayTitle(name, lastModified),
                             style: const TextStyle(
                               fontFamily: 'monospace',
                               color: Color(0xFF00FF66),
@@ -1428,7 +1581,7 @@ class _BootMenuScreenState extends State<BootMenuScreen>
                             ),
                           ),
                           subtitle: Text(
-                            "Data: ${lastModified.toLocal().toString().substring(0, 19)} | Dimensione: $kbSize KB",
+                            "$name | $kbSize KB",
                             style: const TextStyle(
                               fontFamily: 'monospace',
                               color: Color(0xFF009944),
@@ -1466,7 +1619,7 @@ class _BootMenuScreenState extends State<BootMenuScreen>
           ),
           const SizedBox(height: 8.0),
           Text(
-            "TURNI TOTALI: ${_selectedReplayData!['total_turns']}\n$_selectedReplayName",
+            "TURNI TOTALI: ${_selectedReplayData!['total_turns']}\n$_selectedReplayTitle",
             style: const TextStyle(
               fontFamily: 'monospace',
               color: Color(0xFF00FF66),
@@ -1474,7 +1627,7 @@ class _BootMenuScreenState extends State<BootMenuScreen>
             ),
           ),
         ] else ...[
-          _buildBorderHeader("ANALISI LOG: $_selectedReplayName"),
+          _buildBorderHeader(_selectedReplayTitle),
           const SizedBox(height: 12.0),
           Row(
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
@@ -1564,7 +1717,7 @@ class _BootMenuScreenState extends State<BootMenuScreen>
 
                       // PANOPTICON Response
                       Text(
-                        actorResponse,
+                        "PANOPTICON> $actorResponse",
                         style: const TextStyle(
                           fontFamily: 'monospace',
                           color: Color(0xFFFF5555),
@@ -1718,7 +1871,6 @@ class _BootMenuScreenState extends State<BootMenuScreen>
   }
 
   List<Widget> _buildUpdateSettings() {
-    final isDevBuild = widget.notifier.installedVersion == 'unknown';
     return [
       const Text(
         '--- AGGIORNAMENTI ---',
@@ -1731,7 +1883,7 @@ class _BootMenuScreenState extends State<BootMenuScreen>
         ),
       ),
       const SizedBox(height: 12.0),
-      if (isDevBuild)
+      if (widget.notifier.isDevelopmentBuild)
         const Text(
           'Non disponibile sulle build di sviluppo',
           style: TextStyle(
@@ -1740,7 +1892,7 @@ class _BootMenuScreenState extends State<BootMenuScreen>
             fontSize: 12.0,
           ),
         )
-      else
+      else ...[
         _buildToggleSetting(
           "CONTROLLA AGGIORNAMENTI",
           "Una volta al giorno chiede a GitHub se c'è una versione nuova. Nessun dato personale viene inviato",
@@ -1751,6 +1903,14 @@ class _BootMenuScreenState extends State<BootMenuScreen>
             });
           },
         ),
+        if (widget.updateInstall case final install?) ...[
+          const SizedBox(height: 12.0),
+          ListenableBuilder(
+            listenable: install,
+            builder: (context, _) => _buildAutoInstallSetting(install),
+          ),
+        ],
+      ],
       const SizedBox(height: 12.0),
       Align(
         alignment: Alignment.centerLeft,
@@ -1760,6 +1920,67 @@ class _BootMenuScreenState extends State<BootMenuScreen>
         ),
       ),
     ];
+  }
+
+  Widget _buildAutoInstallSetting(UpdateInstallController install) {
+    final isAllowed = install.isAllowedOnThisVersion;
+    final isAvailable = isAllowed && widget.notifier.updateCheckEnabled;
+    // Spenta anche in vista quando non può agire.
+    final isOn = isAvailable && widget.notifier.updateAutoInstall;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        _buildToggleSetting(
+          "INSTALLA AUTOMATICAMENTE",
+          isAllowed
+              ? "Scarica con il Wi-Fi la versione ufficiale nuova (circa 230 MB) e la installa dal menu, mai durante una partita"
+              : "Non disponibile sulle versioni di prova",
+          isOn,
+          !isAvailable
+              ? null
+              : (val) => unawaited(val
+                  ? _enableAutoInstall(install)
+                  : install.setEnabled(false)),
+        ),
+        // `null` vuol dire non ancora letto: non si dà per mancante.
+        if (isOn && install.canInstall == false) ...[
+          const SizedBox(height: 8.0),
+          const Text(
+            'Manca il permesso: Android chiederà conferma a ogni aggiornamento',
+            style: TextStyle(
+              fontFamily: 'monospace',
+              color: Color(0xFFFFB000),
+              fontSize: 12.0,
+            ),
+          ),
+          const SizedBox(height: 8.0),
+          _buildRetroLinkButton(
+              "CONCEDI", () => unawaited(_enableAutoInstall(install))),
+        ],
+      ],
+    );
+  }
+
+  /// Accende l'installazione automatica. Senza il permesso lo spiega prima di
+  /// aprire la pagina di Android; se l'utente rinuncia non cambia nulla.
+  Future<void> _enableAutoInstall(UpdateInstallController install) async {
+    if (_permissionDialogOpen) return;
+    _permissionDialogOpen = true;
+    try {
+      await install.refreshPermission();
+      if (!mounted || _subScreen != "settings") return;
+      if (install.canInstall != true) {
+        final accepted = await InstallPermissionDialog.show(context);
+        if (mounted) _focusNode.requestFocus();
+        if (!accepted) return;
+        await install.setEnabled(true);
+        await install.openPermissionSettings();
+      } else {
+        await install.setEnabled(true);
+      }
+    } finally {
+      _permissionDialogOpen = false;
+    }
   }
 
   List<Widget> _buildEmbeddedEngineSettings() {
@@ -1916,6 +2137,7 @@ class _BootMenuScreenState extends State<BootMenuScreen>
     String desc,
     VoidCallback? onPressed, {
     bool isActiveSession = true,
+    bool compact = false,
   }) {
     final isEnabled = onPressed != null;
     final isSelected = _selectedMenuIndex == index;
@@ -1991,7 +2213,8 @@ class _BootMenuScreenState extends State<BootMenuScreen>
               : null,
           padding: isMobileLayout
               ? const EdgeInsets.symmetric(horizontal: 12.0, vertical: 7.0)
-              : const EdgeInsets.all(16.0),
+              : EdgeInsets.symmetric(
+                  horizontal: 16.0, vertical: compact ? 4.0 : 16.0),
           decoration: BoxDecoration(
             color: backgroundColor,
             border: Border.all(
@@ -2179,19 +2402,18 @@ class _BootMenuScreenState extends State<BootMenuScreen>
                   fontFamily: 'monospace',
                   color: isEnabled
                       ? const Color(0xFF00FF66)
-                      : const Color(0xFF444444),
+                      : const Color(0xFF4D9966),
                   fontWeight: FontWeight.bold,
                   fontSize: 14.0,
                 ),
               ),
               const SizedBox(height: 2.0),
+              // Leggibile anche da disattivata: spiega perché lo è.
               Text(
                 desc,
-                style: TextStyle(
+                style: const TextStyle(
                   fontFamily: 'monospace',
-                  color: isEnabled
-                      ? const Color(0xFF009944)
-                      : const Color(0xFF333333),
+                  color: Color(0xFF009944),
                   fontSize: 12.0,
                 ),
               ),

@@ -236,4 +236,168 @@ void main() {
       );
     });
   });
+
+  group('salvataggi interrotti e sovrapposti', () {
+    ActiveSession atTurn(int turn, {int padding = 0}) => ActiveSession.current(
+          state: sampleState.copyWith(
+              turnCount: turn, sessionId: 'sessione-${'x' * padding}'),
+          difficultyLevel: 'standard',
+          hintsUsed: 0,
+        );
+
+    File sessionFile() => File('${tempDir.path}/active_session.json');
+    List<String> names() => [
+          for (final entry in tempDir.listSync())
+            entry.uri.pathSegments.lastWhere((s) => s.isNotEmpty)
+        ];
+
+    test('memoria piena a metà scrittura: resta la partita di prima', () async {
+      await repo.save(atTurn(1));
+
+      final disk = _FullDisk();
+      await IOOverrides.runWithIOOverrides(
+          () => expectLater(
+              repo.save(atTurn(2)), throwsA(isA<FileSystemException>())),
+          disk);
+      expect(disk.writes, 1);
+      expect((await repo.load())!.state.turnCount, 1);
+
+      // Liberato lo spazio si torna a salvare.
+      await repo.save(atTurn(3));
+      expect((await repo.load())!.state.turnCount, 3);
+      expect(names(), ['active_session.json']);
+    });
+
+    test('salvataggi concorrenti: finiscono in ordine e vince l\'ultimo',
+        () async {
+      final order = <int>[];
+      await Future.wait([
+        // Lunghezze diverse: una scrittura mista darebbe JSON non valido.
+        for (var i = 0; i < 20; i++)
+          repo
+              .save(atTurn(i, padding: 200000 - i * 10000))
+              .then((_) => order.add(i))
+      ]);
+      expect(order, [for (var i = 0; i < 20; i++) i]);
+      expect((await repo.load())!.state.turnCount, 19);
+      expect(names(), ['active_session.json']);
+    });
+
+    test('un salvataggio fallito non blocca quelli in coda', () async {
+      // La destinazione è una cartella non vuota: non si può sostituire.
+      final obstacle = Directory(sessionFile().path)..createSync();
+      File('${obstacle.path}/x').createSync();
+      final first = repo.save(atTurn(1));
+      final second = repo.save(atTurn(2));
+      await first.then<void>((_) => fail('doveva fallire'),
+          onError: (_) => obstacle.deleteSync(recursive: true));
+      await second;
+      expect((await repo.load())!.state.turnCount, 2);
+    });
+
+    test('eliminazione durante un salvataggio: la partita non riappare',
+        () async {
+      await repo.save(atTurn(1));
+      final saving = repo.save(atTurn(2, padding: 2000000));
+      final deleting = repo.delete();
+      await Future.wait([saving, deleting]);
+      expect(await repo.exists(), isFalse);
+      expect(names(), isEmpty);
+    });
+
+    test('salvataggio chiesto dopo l\'eliminazione: la partita nuova resta',
+        () async {
+      await repo.save(atTurn(1));
+      await Future.wait([repo.delete(), repo.save(atTurn(2))]);
+      expect((await repo.load())!.state.turnCount, 2);
+    });
+
+    test('eliminazione bloccata un attimo da un altro programma: si riprova',
+        () async {
+      await repo.save(atTurn(1));
+      final disk = _BusyFile();
+      await IOOverrides.runWithIOOverrides(() => repo.delete(), disk);
+      expect(disk.refusals, 1);
+      expect(await repo.exists(), isFalse);
+    });
+
+    test('l\'eliminazione toglie anche i resti di un salvataggio interrotto',
+        () async {
+      await repo.save(atTurn(1));
+      await IOOverrides.runWithIOOverrides(
+          () => expectLater(
+              repo.save(atTurn(2)), throwsA(isA<FileSystemException>())),
+          _FullDisk());
+      await repo.delete();
+      expect(await repo.exists(), isFalse);
+      expect(await repo.load(), isNull);
+      expect(names(), isEmpty);
+    });
+  });
+}
+
+/// Disco che si riempie: ogni scrittura si ferma a metà con un errore.
+final class _FullDisk extends IOOverrides {
+  int writes = 0;
+
+  @override
+  File createFile(String path) => _FullDiskFile(super.createFile(path), this);
+}
+
+final class _FullDiskFile extends _FileProxy {
+  _FullDiskFile(super.file, this._disk);
+
+  final _FullDisk _disk;
+
+  @override
+  Future<File> writeAsString(String contents,
+      {FileMode mode = FileMode.write,
+      Encoding encoding = utf8,
+      bool flush = false}) async {
+    _disk.writes++;
+    await _file.writeAsString(contents.substring(0, contents.length ~/ 2));
+    throw FileSystemException('Spazio esaurito', path);
+  }
+}
+
+/// File che il sistema rifiuta di eliminare la prima volta.
+final class _BusyFile extends IOOverrides {
+  int refusals = 0;
+
+  @override
+  File createFile(String path) => _BusyFileProxy(super.createFile(path), this);
+}
+
+final class _BusyFileProxy extends _FileProxy {
+  _BusyFileProxy(super.file, this._disk);
+
+  final _BusyFile _disk;
+
+  @override
+  Future<FileSystemEntity> delete({bool recursive = false}) async {
+    if (_disk.refusals == 0) {
+      _disk.refusals++;
+      throw PathAccessException(path, const OSError('File in uso', 32));
+    }
+    return _file.delete(recursive: recursive);
+  }
+}
+
+/// File vero di cui le sottoclassi cambiano una sola operazione.
+base class _FileProxy implements File {
+  _FileProxy(this._file);
+
+  final File _file;
+
+  @override
+  String get path => _file.path;
+
+  @override
+  Directory get parent => _file.parent;
+
+  @override
+  Future<bool> exists() => _file.exists();
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }

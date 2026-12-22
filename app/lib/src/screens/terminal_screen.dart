@@ -5,6 +5,7 @@ import 'package:flutter/services.dart';
 import 'package:aura_core/aura_core.dart';
 import '../state_management/game_controller_notifier.dart';
 import '../widgets/breach_window.dart';
+import '../widgets/channel_notice_line.dart';
 import '../widgets/cli_history_view.dart';
 import '../widgets/cli_input_bar.dart';
 import 'operational_manual_screen.dart';
@@ -70,6 +71,7 @@ class _TerminalScreenState extends State<TerminalScreen>
 
   // Summary and Ending selections
   bool _showSummaryOverlay = false;
+  final ScrollController _summaryScrollController = ScrollController();
 
   /// Manuale operativo aperto sopra la partita con /manuale.
   bool _showManual = false;
@@ -103,6 +105,7 @@ class _TerminalScreenState extends State<TerminalScreen>
     _hexScrollTimer?.cancel();
     _lockoutTimer?.cancel();
     _manualFocus.dispose();
+    _summaryScrollController.dispose();
     HardwareKeyboard.instance.removeHandler(_handleManualKey);
     _vignetteController.dispose();
     widget.notifier.removeListener(_onNotifierChanged);
@@ -262,7 +265,8 @@ class _TerminalScreenState extends State<TerminalScreen>
   }
 
   void _handleInput(String input) {
-    if (input.trim().toLowerCase() == "/manuale") {
+    final command = input.trim().toLowerCase();
+    if (const {'/manuale', '/help', '/aiuto'}.contains(command)) {
       setState(() => _showManual = true);
       // Il fuoco passa al pannello, così ESC lo chiude anche se l'input era attivo.
       WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -270,13 +274,19 @@ class _TerminalScreenState extends State<TerminalScreen>
       });
       return;
     }
-    if (input.trim() == "/menu") {
-      widget.notifier.saveActiveSession().then((_) {
-        widget.notifier.switchScreen("menu");
-      });
+    if (command == "/menu") {
+      unawaited(_saveAndLeave());
     } else {
       widget.notifier.submitTurn(input);
     }
+  }
+
+  /// Salva e torna al menu. Se il salvataggio non riesce resta in partita e
+  /// avvisa; chi lo sa già esce lo stesso.
+  Future<void> _saveAndLeave() async {
+    final alreadyWarned = widget.notifier.saveFailed;
+    final saved = await widget.notifier.saveActiveSession();
+    if (saved || alreadyWarned) widget.notifier.switchScreen("menu");
   }
 
   /// Tasto indietro di Android: chiude ciò che è aperto, poi propone il menu.
@@ -592,6 +602,15 @@ class _TerminalScreenState extends State<TerminalScreen>
                                                     )
                                                   : OperationalNoteLine(
                                                       note: note),
+                                        ),
+                                        ValueListenableBuilder<String?>(
+                                          valueListenable:
+                                              widget.notifier.channelNotice,
+                                          builder: (context, notice, _) =>
+                                              notice == null
+                                                  ? const SizedBox.shrink()
+                                                  : ChannelNoticeLine(
+                                                      notice: notice),
                                         ),
                                         if (breachOpen)
                                           BreachWindowBanner(
@@ -1190,106 +1209,117 @@ class _TerminalScreenState extends State<TerminalScreen>
             // Corpo scorrevole: statistiche, analisi e valutazione restano
             // leggibili anche in finestre basse.
             Expanded(
-              child: SingleChildScrollView(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    // Grid Metrics Summary Cards
-                    Row(
-                      children: [
-                        Expanded(
-                          child: _buildSummaryCard(
-                            title: "DIAGNOSTIC RANK",
-                            value: rank,
-                            color: themeColor,
-                          ),
-                        ),
-                        const SizedBox(width: 16.0),
-                        Expanded(
-                          child: _buildSummaryCard(
-                            title: "TACTICAL STYLE",
-                            value: tacticalStyle,
-                            color: Colors.white,
-                          ),
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: 16.0),
-
-                    // Detailed stats block
-                    Container(
-                      padding: const EdgeInsets.all(16.0),
-                      decoration: BoxDecoration(
-                        border: Border.all(
-                            color: const Color(0xFF222222), width: 1.0),
-                        color: const Color(0xFF0A0A0A).withValues(alpha: 0.65),
-                      ),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
+              child: RawScrollbar(
+                key: const Key('session_summary_scrollbar'),
+                controller: _summaryScrollController,
+                thumbVisibility: true,
+                thumbColor: themeColor.withValues(alpha: 0.7),
+                child: SingleChildScrollView(
+                  controller: _summaryScrollController,
+                  padding: const EdgeInsets.only(right: 12.0),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      // Grid Metrics Summary Cards
+                      Row(
                         children: [
-                          const Text(
-                            "STATISTICHE DI SESSIONE:",
-                            style: TextStyle(
-                              fontFamily: 'monospace',
-                              fontSize: 12.0,
-                              fontWeight: FontWeight.bold,
-                              color: Color(0xFF888888),
+                          Expanded(
+                            child: _buildSummaryCard(
+                              title: "DIAGNOSTIC RANK",
+                              value: rank,
+                              color: themeColor,
                             ),
                           ),
-                          const SizedBox(height: 8.0),
-                          _buildSummaryLine(
-                              "Turni Totali", "${state.turnCount}"),
-                          _buildSummaryLine(
-                              "Allerta Finale", "${state.metrics.alertLevel}%"),
-                          _buildSummaryLine("Imperativo",
-                              "${state.metrics.imperativePillar}%"),
-                          _buildSummaryLine(
-                              "Controllo", "${state.metrics.controlPillar}%"),
-                          _buildSummaryLine("Dissonanza",
-                              "${state.metrics.dissonancePillar}%"),
-                          _buildSummaryLine("Risonanza Finale",
-                              "${state.metrics.resonance}x"),
-                          _buildSummaryLine("Session ID", state.sessionId),
+                          const SizedBox(width: 16.0),
+                          Expanded(
+                            child: _buildSummaryCard(
+                              title: "TACTICAL STYLE",
+                              value: tacticalStyle,
+                              color: Colors.white,
+                            ),
+                          ),
                         ],
                       ),
-                    ),
+                      const SizedBox(height: 16.0),
 
-                    // Analisi a posteriori delle meccaniche nascoste (TGDD §7.9.8)
-                    ..._buildDebriefSection(widget.notifier.debriefFindings()),
-
-                    const SizedBox(height: 24.0),
-
-                    // Narrative Report Text Section
-                    const Text(
-                      "VALUTAZIONE NARRATIVA PANOPTICON:",
-                      style: TextStyle(
-                        fontFamily: 'monospace',
-                        fontSize: 12.0,
-                        fontWeight: FontWeight.bold,
-                        color: Color(0xFF888888),
-                      ),
-                    ),
-                    const SizedBox(height: 8.0),
-                    Container(
-                      width: double.infinity,
-                      padding: const EdgeInsets.all(16.0),
-                      decoration: BoxDecoration(
-                        border: Border.all(
-                            color: themeColor.withValues(alpha: 0.3),
-                            width: 1.5),
-                        color: const Color(0xFF020803).withValues(alpha: 0.65),
-                      ),
-                      child: Text(
-                        reportText,
-                        style: const TextStyle(
-                          fontFamily: 'monospace',
-                          color: Colors.white,
-                          fontSize: 13.0,
-                          height: 1.5,
+                      // Detailed stats block
+                      Container(
+                        padding: const EdgeInsets.all(16.0),
+                        decoration: BoxDecoration(
+                          border: Border.all(
+                              color: const Color(0xFF222222), width: 1.0),
+                          color:
+                              const Color(0xFF0A0A0A).withValues(alpha: 0.65),
+                        ),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            const Text(
+                              "STATISTICHE DI SESSIONE:",
+                              style: TextStyle(
+                                fontFamily: 'monospace',
+                                fontSize: 12.0,
+                                fontWeight: FontWeight.bold,
+                                color: Color(0xFF888888),
+                              ),
+                            ),
+                            const SizedBox(height: 8.0),
+                            _buildSummaryLine(
+                                "Turni Totali", "${state.turnCount}"),
+                            _buildSummaryLine("Allerta Finale",
+                                "${state.metrics.alertLevel}%"),
+                            _buildSummaryLine("Imperativo",
+                                "${state.metrics.imperativePillar}%"),
+                            _buildSummaryLine(
+                                "Controllo", "${state.metrics.controlPillar}%"),
+                            _buildSummaryLine("Dissonanza",
+                                "${state.metrics.dissonancePillar}%"),
+                            _buildSummaryLine("Risonanza Finale",
+                                "${state.metrics.resonance}x"),
+                            _buildSummaryLine("Session ID", state.sessionId),
+                          ],
                         ),
                       ),
-                    ),
-                  ],
+
+                      // Analisi a posteriori delle meccaniche nascoste (TGDD §7.9.8)
+                      ..._buildDebriefSection(
+                          widget.notifier.debriefFindings()),
+
+                      const SizedBox(height: 24.0),
+
+                      // Narrative Report Text Section
+                      const Text(
+                        "VALUTAZIONE NARRATIVA PANOPTICON:",
+                        style: TextStyle(
+                          fontFamily: 'monospace',
+                          fontSize: 12.0,
+                          fontWeight: FontWeight.bold,
+                          color: Color(0xFF888888),
+                        ),
+                      ),
+                      const SizedBox(height: 8.0),
+                      Container(
+                        width: double.infinity,
+                        padding: const EdgeInsets.all(16.0),
+                        decoration: BoxDecoration(
+                          border: Border.all(
+                              color: themeColor.withValues(alpha: 0.3),
+                              width: 1.5),
+                          color:
+                              const Color(0xFF020803).withValues(alpha: 0.65),
+                        ),
+                        child: Text(
+                          reportText,
+                          style: const TextStyle(
+                            fontFamily: 'monospace',
+                            color: Colors.white,
+                            fontSize: 13.0,
+                            height: 1.5,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
                 ),
               ),
             ),

@@ -61,6 +61,8 @@ enum UpdatePackagePlatform {
 
 final RegExp _reservedNames = RegExp(r'^(CON|PRN|AUX|NUL|COM[1-9]|LPT[1-9])$');
 
+final RegExp _fileNamePattern = RegExp(r'^[A-Za-z0-9][A-Za-z0-9._+-]*$');
+
 final RegExp _sha256Pattern = RegExp(r'^[0-9a-f]{64}$');
 
 /// Un file scaricabile della versione, con impronta e dimensione attese.
@@ -83,22 +85,12 @@ final class UpdatePackage {
     }
   }
 
-  /// Il nome diventa un percorso sul disco: niente separatori né `..`.
+  /// Il nome finisce in un indirizzo e in un percorso sul disco, anche su
+  /// Android: si ammettono solo caratteri senza significato speciale.
   static bool _isSafeFileName(String name) {
-    if (name.isEmpty || name.trim() != name) return false;
-    if (name == '.' || name.contains('..')) return false;
-    if (name.contains('/') || name.contains('\\')) return false;
-    if (name.contains(':')) return false;
-    if (name.endsWith('.') || name.endsWith(' ')) return false;
-    for (final ch in const ['<', '>', '"', '|', '?', '*']) {
-      if (name.contains(ch)) return false;
-    }
-    final stem = name.split('.').first.trim().toUpperCase();
-    if (_reservedNames.hasMatch(stem)) return false;
-    for (final unit in name.codeUnits) {
-      if (unit < 0x20 || unit == 0x7f) return false;
-    }
-    return true;
+    if (name.length > 255 || !_fileNamePattern.hasMatch(name)) return false;
+    if (name.contains('..') || name.endsWith('.')) return false;
+    return !_reservedNames.hasMatch(name.split('.').first.toUpperCase());
   }
 
   factory UpdatePackage.fromJson(Map<dynamic, dynamic> json) {

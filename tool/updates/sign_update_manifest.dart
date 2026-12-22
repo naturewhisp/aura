@@ -5,6 +5,8 @@ import 'dart:typed_data';
 import 'package:aura_core/aura_core.dart';
 import 'package:cryptography/cryptography.dart' as crypto;
 
+import 'update_tool_support.dart';
+
 /// Firma l'elenco degli aggiornamenti di una versione (Ed25519 + JCS RFC 8785).
 ///
 /// Uso:
@@ -14,74 +16,57 @@ import 'package:cryptography/cryptography.dart' as crypto;
 ///
 /// Chiave: argomento > CATALOG_SIGNING_PRIVATE_KEY / CATALOG_SIGNING_KEY_ID >
 /// file in .local/catalog-keys/.
-Future<void> main(List<String> args) async {
-  String? version;
-  String? kindArg;
-  String? commit;
-  String? releaseDir;
-  String? outPath;
-  String? keyIdArg;
-  String? privateKeyHexArg;
-  String keyFilePath =
-      '.local/catalog-keys/aura-catalog-development-2026-01.private';
+Future<void> main(List<String> args) => runFailClosed(() => _sign(args));
 
-  for (var i = 0; i < args.length; i++) {
-    final arg = args[i];
-    if (i + 1 >= args.length) break;
-    switch (arg) {
-      case '--version':
-        version = args[++i];
-      case '--kind':
-        kindArg = args[++i];
-      case '--commit':
-        commit = args[++i];
-      case '--release-dir':
-        releaseDir = args[++i];
-      case '--out':
-        outPath = args[++i];
-      case '--key-id':
-        keyIdArg = args[++i];
-      case '--private-key-hex':
-        privateKeyHexArg = args[++i];
-      case '--key-file':
-        keyFilePath = args[++i];
-    }
-  }
-
-  final kind = UpdateReleaseKind.tryParse(kindArg);
+Future<void> _sign(List<String> args) async {
+  final options = parseToolOptions(args, const {
+    '--version',
+    '--kind',
+    '--commit',
+    '--release-dir',
+    '--out',
+    '--key-id',
+    '--private-key-hex',
+    '--key-file',
+  });
+  final version = options['--version'];
+  final kind = UpdateReleaseKind.tryParse(options['--kind']);
+  final commit = options['--commit'];
+  final releaseDir = options['--release-dir'];
+  final outPath = options['--out'];
   if (version == null ||
       kind == null ||
       commit == null ||
       releaseDir == null ||
       outPath == null) {
-    stderr.writeln(
-      '[FAIL-CLOSED] Uso: --version V --kind official|candidate --commit SHA '
+    throw const UpdateToolFailure(
+      'Uso: --version V --kind official|candidate --commit SHA '
       '--release-dir DIR --out FILE',
     );
-    exit(1);
   }
+  await requireReleaseDir(releaseDir);
 
-  final keyId = keyIdArg ??
+  final keyId = options['--key-id'] ??
       Platform.environment['CATALOG_SIGNING_KEY_ID'] ??
       'aura-catalog-development-2026-01';
-  var privateKeyHex =
-      privateKeyHexArg ?? Platform.environment['CATALOG_SIGNING_PRIVATE_KEY'];
+  var privateKeyHex = options['--private-key-hex'] ??
+      Platform.environment['CATALOG_SIGNING_PRIVATE_KEY'];
   if (privateKeyHex == null || privateKeyHex.trim().isEmpty) {
-    final keyFile = File(keyFilePath);
-    if (await keyFile.exists()) {
-      privateKeyHex = (await keyFile.readAsString()).trim();
-    } else {
-      stderr.writeln(
-        '[FAIL-CLOSED] Nessuna chiave privata in CATALOG_SIGNING_PRIVATE_KEY '
+    final keyFile = File(
+      options['--key-file'] ??
+          '.local/catalog-keys/aura-catalog-development-2026-01.private',
+    );
+    if (!await keyFile.exists()) {
+      throw const UpdateToolFailure(
+        'Nessuna chiave privata in CATALOG_SIGNING_PRIVATE_KEY '
         'né nel file delle chiavi locali.',
       );
-      exit(1);
     }
+    privateKeyHex = await keyFile.readAsString();
   }
-  final seed = _hexToBytes(privateKeyHex.trim());
+  final seed = hexToBytes(privateKeyHex.trim());
   if (seed == null || seed.length != 32) {
-    stderr.writeln('[FAIL-CLOSED] La chiave privata non è un seme a 32 byte.');
-    exit(1);
+    throw const UpdateToolFailure('La chiave privata non è un seme a 32 byte.');
   }
 
   // Pacchetti presenti nella cartella della versione.
@@ -96,48 +81,35 @@ Future<void> main(List<String> args) async {
     files[UpdatePackagePlatform.android] = apk;
   }
 
-  try {
-    final manifest = await buildUpdateManifest(
-      version: version,
-      kind: kind,
-      sourceCommit: commit,
+  final manifest = await buildUpdateManifest(
+    version: version,
+    kind: kind,
+    sourceCommit: commit,
+    keyId: keyId,
+    files: files,
+    issuedAt: DateTime.now().toUtc(),
+  );
+  final envelope = await signUpdateManifest(manifest, seed);
+
+  // Auto-verifica con la chiave pubblica derivata dal seme.
+  final keyPair = await crypto.Ed25519().newKeyPairFromSeed(seed);
+  final publicKey = await keyPair.extractPublicKey();
+  final trustStore = InMemoryCatalogTrustStore.fromKeys([
+    CatalogPublicKey(
       keyId: keyId,
-      files: files,
-      issuedAt: DateTime.now().toUtc(),
-    );
-    final envelope = await signUpdateManifest(manifest, seed);
+      algorithm: 'ed25519-v1',
+      rawKeyBytes: Uint8List.fromList(publicKey.bytes),
+    ),
+  ]);
+  await UpdateManifestVerifier(trustStore: trustStore).verify(envelope);
 
-    // Auto-verifica con la chiave pubblica derivata dal seme.
-    final keyPair = await crypto.Ed25519().newKeyPairFromSeed(seed);
-    final publicKey = await keyPair.extractPublicKey();
-    final trustStore = InMemoryCatalogTrustStore.fromKeys([
-      CatalogPublicKey(
-        keyId: keyId,
-        algorithm: 'ed25519-v1',
-        rawKeyBytes: Uint8List.fromList(publicKey.bytes),
-      ),
-    ]);
-    await UpdateManifestVerifier(trustStore: trustStore).verify(envelope);
-
-    final outFile = File(outPath);
-    await outFile.parent.create(recursive: true);
-    await outFile.writeAsString(
-      const JsonEncoder.withIndent('  ').convert(envelope),
-    );
-    stdout.writeln(
-      'Elenco aggiornamenti firmato e verificato: ${outFile.path} '
-      '(KeyId: $keyId, pacchetti: ${manifest.packages.length})',
-    );
-  } on UpdateCheckException catch (e) {
-    stderr.writeln('[FAIL-CLOSED] Elenco non valido: ${e.reason.name}');
-    exit(1);
-  }
-}
-
-List<int>? _hexToBytes(String hex) {
-  if (hex.length.isOdd || !RegExp(r'^[0-9a-fA-F]*$').hasMatch(hex)) return null;
-  return [
-    for (var i = 0; i < hex.length; i += 2)
-      int.parse(hex.substring(i, i + 2), radix: 16),
-  ];
+  final outFile = File(outPath);
+  await outFile.parent.create(recursive: true);
+  await outFile.writeAsString(
+    const JsonEncoder.withIndent('  ').convert(envelope),
+  );
+  stdout.writeln(
+    'Elenco aggiornamenti firmato e verificato '
+    '(KeyId: $keyId, pacchetti: ${manifest.packages.length})',
+  );
 }

@@ -5,21 +5,52 @@ import java.io.InputStream
 import java.security.MessageDigest
 
 /** Un file accettato: indirizzo, nome, dimensione e impronta arrivano dal lato Dart. */
-data class ModelSpec(val url: String, val fileName: String, val sizeBytes: Long, val sha256: String)
+data class ModelSpec(
+    val url: String,
+    val fileName: String,
+    val sizeBytes: Long,
+    val sha256: String,
+    /** Sottocartella della memoria dell'app: [MODELS] o [UPDATES]. */
+    val folder: String = MODELS,
+) {
+    init {
+        require(folder == MODELS || folder == UPDATES) { "Cartella non prevista." }
+        require(isPlainFileName(fileName)) { "Nome di file non valido." }
+    }
 
-/** File del modello nella memoria privata dell'app: definitivo, parte scaricata e cache della GPU. */
-class ModelStore(filesDir: File, private val cacheDir: File, val spec: ModelSpec) {
-    private val dir = File(filesDir, "models")
+    val isUpdate get() = folder == UPDATES
+
+    fun isSameFile(other: ModelSpec) = fileName == other.fileName && folder == other.folder
+
+    companion object {
+        const val MODELS = "models"
+        const val UPDATES = "updates"
+    }
+}
+
+/** I nomi arrivano da Dart: vale solo un file dentro la sua cartella, senza percorsi. */
+internal fun isPlainFileName(name: String) =
+    name.isNotEmpty() && name != "." && ".." !in name && '/' !in name && '\\' !in name
+
+/** File scaricato nella memoria privata dell'app: definitivo, parte scaricata e cache della GPU. */
+class ModelStore(private val filesDir: File, private val cacheDir: File, val spec: ModelSpec) {
+    private val dir = File(filesDir, spec.folder)
     private val file = File(dir, spec.fileName)
-    private val importing = File(dir, spec.fileName + ".import")
+    private val importing = File(dir, spec.fileName + IMPORT)
     private val model = ModelFile(file, spec.sizeBytes, spec.sha256)
-    val part = File(dir, spec.fileName + ".part")
+    val part = File(dir, spec.fileName + PART)
     val path: String get() = file.path
 
     /** Il file c'è ed è intero; l'impronta si controlla all'installazione e al caricamento. */
     val isPresent get() = file.length() == spec.sizeBytes
     val partBytes get() = part.length()
-    val freeBytes get() = dir.usableSpace
+
+    /** Di [filesDir], che esiste sempre: di una cartella ancora da creare Android direbbe zero. */
+    val freeBytes get() = filesDir.usableSpace
+
+    /** Byte da liberare per scaricare e installare un aggiornamento; 0 se lo spazio basta. */
+    fun missingUpdateBytes(freeBytes: Long = this.freeBytes) =
+        missingUpdateBytes(spec.sizeBytes, if (isPresent) spec.sizeBytes else partBytes, freeBytes)
 
     fun prepare() {
         dir.mkdirs()
@@ -94,6 +125,23 @@ class ModelStore(filesDir: File, private val cacheDir: File, val spec: ModelSpec
         EngineException.MODEL_CORRUPT,
         "Il file non è quello previsto, oppure è incompleto o alterato.",
     )
+
+    companion object {
+        /** Aggiunta al nome della parte scaricata. */
+        const val PART = ".part"
+
+        /** Aggiunta al nome della copia che un'importazione sta scrivendo. */
+        const val IMPORT = ".import"
+    }
+}
+
+/** Spazio da lasciare libero durante un aggiornamento: serve al telefono e all'installazione di Android. */
+private const val UPDATE_MARGIN_BYTES = 500_000_000L
+
+/** Oltre al file da scaricare serve posto per la copia che Android ne fa installando. */
+internal fun missingUpdateBytes(sizeBytes: Long, savedBytes: Long, freeBytes: Long): Long {
+    val remaining = (sizeBytes - savedBytes).coerceAtLeast(0)
+    return (remaining + sizeBytes + UPDATE_MARGIN_BYTES - freeBytes).coerceAtLeast(0)
 }
 
 /** SHA-256 di [input] a blocchi; null se interrotta da [stopped]. */

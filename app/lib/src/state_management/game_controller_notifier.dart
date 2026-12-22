@@ -14,6 +14,7 @@ import 'package:aura_app/src/settings/app_settings.dart';
 import 'package:aura_app/src/settings/file_settings_repository.dart';
 import 'package:aura_app/src/settings/operational_notes_store.dart';
 import 'package:aura_app/src/settings/settings_repository.dart';
+import 'package:aura_app/src/storage/atomic_text_file.dart';
 import 'flutter_asset_config_source.dart';
 import 'ui_failure_message.dart';
 import 'package:aura_app/src/tutorial/tutorial_session_controller.dart';
@@ -396,6 +397,10 @@ class GameControllerNotifier extends ChangeNotifier {
   /// Versione installata (`unknown` sulle build di sviluppo).
   String get installedVersion => _installedVersion;
 
+  /// Vero sulle build di sviluppo: senza versione non c'è nulla da confrontare.
+  bool get isDevelopmentBuild =>
+      _installedVersion == SessionProvenanceFactory.unknownAppVersion;
+
   /// Se il controllo degli aggiornamenti è acceso.
   bool updateCheckEnabled = true;
 
@@ -413,8 +418,33 @@ class GameControllerNotifier extends ChangeNotifier {
   String? _updateFoundEnvelope;
   String? _updateFoundPageUrl;
 
+  /// Vero se resta un aggiornamento conservato che questa build non può
+  /// giudicare (nessun verificatore, versione di sviluppo).
+  bool get hasUnjudgedUpdate =>
+      availableUpdate == null && _updateFoundEnvelope != null;
+
+  /// Se la versione nuova si scarica e si installa da sola.
+  bool updateAutoInstall = false;
+
+  /// Versione rifiutata o non installabile: non si riprova da soli.
+  String? updateSkippedVersion;
+
   bool _updateCheckInFlight = false;
-  bool _updateCheckStarted = false;
+
+  /// Controllo di questo avvio: conservato perché sia uno solo.
+  Future<void>? _updateCheckFuture;
+
+  /// Se le impostazioni sono state lette (o il file non esiste ancora).
+  bool _settingsLoaded = false;
+
+  /// Lettura delle impostazioni in corso.
+  Future<void>? _settingsLoad;
+
+  bool _updateRestoreDone = false;
+
+  /// Vero quando si sa se l'avvio aveva un aggiornamento conservato: prima,
+  /// [availableUpdate] nullo non vuol dire che non ce ne sia uno.
+  bool get updateRestoreDone => _updateRestoreDone;
 
   /// Interrompe le risposte ancora in corso quando la partita che le aspettava non c'è più.
   final void Function()? cancelInference;
@@ -507,6 +537,7 @@ class GameControllerNotifier extends ChangeNotifier {
   List<DebriefFinding> debriefFindings() => SessionDebrief.analyze(
         entries: logger.entries,
         config: DifficultyConfig.getPreset(difficultyLevel),
+        isBreachWindowOpen: controller.isBreachWindowOpen,
       );
 
   // ---------------------------------------------------------------------------
@@ -521,6 +552,34 @@ class GameControllerNotifier extends ChangeNotifier {
   /// Nota del turno corrente, mostrata nel terminale; null se assente.
   final ValueNotifier<OperationalNote?> currentNote =
       ValueNotifier<OperationalNote?>(null);
+
+  /// Avviso pratico al giocatore (comando errato, partita non salvata, turno non
+  /// riuscito): non fa parte della conversazione e il prossimo turno lo toglie.
+  final ValueNotifier<String?> channelNotice = ValueNotifier<String?>(null);
+
+  static const String _saveFailedNotice =
+      'PARTITA NON SALVATA: controlla lo spazio libero sul dispositivo. '
+      'Se esci ora perdi gli ultimi progressi.';
+
+  /// Vero se il giocatore è già stato avvisato che la partita non è salvata.
+  bool get saveFailed => channelNotice.value == _saveFailedNotice;
+
+  static final RegExp _slashCommand =
+      RegExp(r'^/\p{L}+(?=\s|$)', unicode: true);
+
+  /// Avviso per un comando scritto male; null se [input] è un turno valido.
+  static String? _commandNotice(String input) {
+    final command = TurnCommand.parse(input);
+    if (command.type == TurnCommandType.override &&
+        command.semanticInput.isEmpty) {
+      return 'Scrivi il tuo argomento dopo /override, sulla stessa riga.';
+    }
+    if (command.type != TurnCommandType.normal) return null;
+    final unknown = _slashCommand.stringMatch(command.semanticInput);
+    if (unknown == null) return null;
+    return 'Il comando $unknown non esiste. Puoi usare /menu, /hint, /manuale '
+        'oppure /override seguito dal tuo argomento.';
+  }
 
   /// Vero se l'assistenza canale è attiva nella difficoltà corrente.
   bool get operationalNotesEnabled =>
@@ -679,6 +738,8 @@ class GameControllerNotifier extends ChangeNotifier {
       updateNoticeSeen: updateNoticeSeen,
       updateFoundEnvelope: _updateFoundEnvelope,
       updateFoundPageUrl: _updateFoundPageUrl,
+      updateAutoInstall: updateAutoInstall,
+      updateSkippedVersion: updateSkippedVersion,
     );
   }
 
@@ -705,6 +766,8 @@ class GameControllerNotifier extends ChangeNotifier {
     updateNoticeSeen = settings.updateNoticeSeen;
     _updateFoundEnvelope = settings.updateFoundEnvelope;
     _updateFoundPageUrl = settings.updateFoundPageUrl;
+    updateAutoInstall = settings.updateAutoInstall;
+    updateSkippedVersion = settings.updateSkippedVersion;
   }
 
   // ---------------------------------------------------------------------------
@@ -715,16 +778,19 @@ class GameControllerNotifier extends ChangeNotifier {
   ///
   /// Se il file non esiste, mantiene i valori correnti (nessun effetto).
   /// Gli errori vengono loggati senza propagazione per non bloccare il boot.
-  Future<void> loadSettings() async {
+  /// Chi la chiede mentre è in corso riceve la stessa lettura: una seconda, in
+  /// ritardo, rimetterebbe valori superati.
+  Future<void> loadSettings() => _settingsLoad ??=
+      _loadSettings().whenComplete(() => _settingsLoad = null);
+
+  Future<void> _loadSettings() async {
     try {
       await _loadNotesPrefs();
       final settings = await _settingsRepository.load();
-      if (settings == null) {
-        return;
-      }
-
-      _applySettings(settings);
+      if (settings != null) _applySettings(settings);
+      _settingsLoaded = true;
       unawaited(_restoreFoundUpdate());
+      if (settings == null) return;
 
       await AudioManager().setAudioEnabled(audioEnabled);
       debugPrint(
@@ -737,14 +803,17 @@ class GameControllerNotifier extends ChangeNotifier {
 
   /// Salva la configurazione corrente tramite [_settingsRepository].
   ///
-  /// Gli errori vengono loggati senza propagazione per non bloccare la UI.
-  Future<void> saveSettings() async {
+  /// Gli errori vengono loggati senza propagazione per non bloccare la UI;
+  /// falso se il salvataggio non è riuscito.
+  Future<bool> saveSettings() async {
     try {
       await _settingsRepository.save(_currentSettings());
       debugPrint('[SETTINGS] Impostazioni salvate.');
+      return true;
     } catch (error) {
       debugPrint(
           '[SETTINGS] Errore durante il salvataggio delle impostazioni: $error');
+      return false;
     }
   }
 
@@ -1058,13 +1127,11 @@ class GameControllerNotifier extends ChangeNotifier {
         await preloadAppGameConfigs();
       }
 
-      // Carica prima le impostazioni utente salvate
-      await loadSettings();
-      // Il motore è già avviato: il controllo parte senza ritardare nulla.
-      if (!_updateCheckStarted) {
-        _updateCheckStarted = true;
-        unawaited(checkForUpdatesIfDue());
-      }
+      // Prima le impostazioni salvate. Se già lette, in memoria sono più
+      // aggiornate del file, che un salvataggio potrebbe ancora riscrivere.
+      if (!_settingsLoaded) await loadSettings();
+      // Non atteso: il controllo non deve ritardare l'avvio.
+      unawaited(startUpdateCheck());
 
       final loadedModels = await bridge.discoverModels();
       if (loadedModels.isEmpty) {
@@ -1126,6 +1193,20 @@ class GameControllerNotifier extends ChangeNotifier {
     await saveSettings();
   }
 
+  /// Accende o spegne l'installazione automatica degli aggiornamenti.
+  Future<void> setUpdateAutoInstall(bool value) async {
+    updateAutoInstall = value;
+    notifyListeners();
+    await saveSettings();
+  }
+
+  /// Ricorda la versione da non riprovare da soli; `null` la dimentica.
+  Future<void> setUpdateSkippedVersion(String? version) async {
+    updateSkippedVersion = version;
+    notifyListeners();
+    await saveSettings();
+  }
+
   /// Segna come mostrato l'avviso sul controllo degli aggiornamenti.
   void markUpdateNoticeSeen() {
     if (updateNoticeSeen) return;
@@ -1136,49 +1217,86 @@ class GameControllerNotifier extends ChangeNotifier {
 
   /// Rimette in vista l'aggiornamento trovato in una sessione precedente.
   ///
-  /// Nessuna rete: riverifica la firma della busta conservata, che la pagina
-  /// sia quella del repository ufficiale e che la versione sia ancora più
-  /// nuova e ammessa dal canale. Altrimenti scarta quanto conservato.
+  /// Nessuna rete: riverifica la busta conservata e la cancella se i dati non
+  /// valgono più. Se questa build non può giudicarla (versione di sviluppo,
+  /// nessun verificatore) o il controllo è spento, la lascia sul disco.
   Future<void> _restoreFoundUpdate() async {
     final raw = _updateFoundEnvelope;
     final page = _updateFoundPageUrl;
-    if (raw == null && page == null) return;
-    UpdateAvailable? restored;
     final verifier = _updateVerifier;
-    if (raw != null &&
-        page != null &&
+    var rejected = false;
+    if ((raw != null || page != null) &&
         verifier != null &&
         updateCheckEnabled &&
-        _installedVersion != 'unknown' &&
-        isOfficialReleasePageUrl(page)) {
-      try {
-        final decoded = jsonDecode(raw);
-        final manifest = await verifier.verify(decoded);
-        if (isUpdateAllowed(
-          installedVersion: _installedVersion,
-          version: manifest.version,
-        )) {
-          restored = UpdateAvailable(
-            manifest,
-            page,
-            Map<String, dynamic>.from(decoded as Map),
-          );
+        !isDevelopmentBuild) {
+      final restored = await _verifyFoundUpdate(verifier, raw, page);
+      // Un controllo di rete concluso nel frattempo ha la precedenza, e così
+      // l'utente che ha spento il controllo.
+      if (availableUpdate == null &&
+          _updateFoundEnvelope == raw &&
+          updateCheckEnabled) {
+        availableUpdate = restored;
+        if (restored == null) {
+          rejected = true;
+          _updateFoundEnvelope = null;
+          _updateFoundPageUrl = null;
         }
-      } catch (_) {
-        restored = null;
       }
     }
     if (_disposed) return;
-    // Un controllo di rete concluso nel frattempo ha la precedenza.
-    if (availableUpdate != null || _updateFoundEnvelope != raw) return;
-    if (restored != null && updateCheckEnabled) {
-      availableUpdate = restored;
-    } else {
-      _updateFoundEnvelope = null;
-      _updateFoundPageUrl = null;
-      await saveSettings();
-    }
+    _updateRestoreDone = true;
     notifyListeners();
+    if (rejected) await saveSettings();
+  }
+
+  /// L'aggiornamento conservato, oppure `null` se la firma non è valida, la
+  /// pagina non è del repository ufficiale o la versione non è più ammessa.
+  Future<UpdateAvailable?> _verifyFoundUpdate(
+    UpdateManifestVerifier verifier,
+    String? raw,
+    String? page,
+  ) async {
+    if (raw == null || page == null || !isOfficialReleasePageUrl(page)) {
+      return null;
+    }
+    try {
+      final decoded = jsonDecode(raw);
+      final manifest = await verifier.verify(decoded);
+      if (!isUpdateAllowed(
+        installedVersion: _installedVersion,
+        version: manifest.version,
+      )) {
+        return null;
+      }
+      return UpdateAvailable(
+        manifest,
+        page,
+        Map<String, dynamic>.from(decoded as Map),
+      );
+    } catch (_) {
+      return null;
+    }
+  }
+
+  /// Avvia il controllo degli aggiornamenti, una volta sola per avvio.
+  ///
+  /// Serve anche quando il motore non parte: carica le impostazioni se manca
+  /// ancora la lettura e non tocca i modelli. Non lancia mai.
+  Future<void> startUpdateCheck() => _updateCheckFuture ??= _runUpdateCheck();
+
+  Future<void> _runUpdateCheck() async {
+    try {
+      if (!_settingsLoaded) await loadSettings();
+      if (!_settingsLoaded) {
+        // Non si sa se l'utente ha spento il controllo, e salvarne l'esito
+        // sovrascriverebbe il file: si riprova al prossimo tentativo d'avvio.
+        _updateCheckFuture = null;
+        return;
+      }
+      await checkForUpdatesIfDue();
+    } catch (_) {
+      debugPrint('[UPDATES] Controllo non riuscito.');
+    }
   }
 
   /// Controlla se esiste una versione nuova, al massimo una volta ogni 24 ore.
@@ -1189,7 +1307,8 @@ class GameControllerNotifier extends ChangeNotifier {
   Future<void> checkForUpdatesIfDue({DateTime? now}) async {
     final checker = _updateChecker;
     if (checker == null || !updateCheckEnabled || _updateCheckInFlight) return;
-    if (_installedVersion == 'unknown') return;
+    // Il notifier può chiudersi mentre si leggono le impostazioni.
+    if (_disposed || isDevelopmentBuild) return;
     final moment = now ?? DateTime.now();
     if (!isUpdateCheckDue(lastCheckAt: _updateLastCheckAt, now: moment)) {
       return;
@@ -1249,10 +1368,17 @@ class GameControllerNotifier extends ChangeNotifier {
   /// lo stato e i log su disco.
   Future<void> submitTurn(String userInput) async {
     if (_isLoading) return;
+    if (gameStateNotifier.value.targetObjectiveId != 'sindrome_tutorial') {
+      final commandNotice = _commandNotice(userInput);
+      if (commandNotice != null) {
+        channelNotice.value = commandNotice;
+        return;
+      }
+    }
     _stopVoice();
     currentNote.value = null;
+    channelNotice.value = null;
     final shownBeforeTurn = telemetryMetrics(gameStateNotifier.value.metrics);
-    _metricsBeforeLastTurn = gameStateNotifier.value.metrics;
     _stateBeforeTurn = gameStateNotifier.value;
     final generation = ++_operationGeneration;
     _isLoading = true;
@@ -1277,7 +1403,7 @@ class GameControllerNotifier extends ChangeNotifier {
       final turnId = currentState.turnCount + 1;
 
       // Gestione del comando speciale /hint (richiesta di suggerimento diagnostico)
-      if (userInput.trim().toLowerCase() == "/hint") {
+      if (TurnCommand.parse(userInput).type == TurnCommandType.hint) {
         if (preset.hintsAllowed != -1 && hintsUsed >= preset.hintsAllowed) {
           final updatedHistory =
               List<ChatMessage>.from(currentState.historyCompression);
@@ -1320,13 +1446,12 @@ class GameControllerNotifier extends ChangeNotifier {
 
         String systemFeedback = resolution.message;
         if (preset.hintResonancePenalty > 0) {
-          if (resolution.kind == HintKind.pillar) {
-            systemFeedback =
-                "$systemFeedback\nPenalità applicata: Risonanza ridotta di -${preset.hintResonancePenalty.toStringAsFixed(2)}.";
-          } else {
-            systemFeedback =
-                "$systemFeedback\n\nPenalità applicata: Risonanza ridotta di -${preset.hintResonancePenalty.toStringAsFixed(2)}.";
-          }
+          final reduction = currentState.metrics.resonance - newResonance;
+          final penalty = reduction > 0
+              ? 'Penalità applicata: Risonanza ridotta di ${reduction.toStringAsFixed(2)}.'
+              : 'Nessuna penalità: la Risonanza è già al minimo.';
+          final separator = resolution.kind == HintKind.pillar ? '\n' : '\n\n';
+          systemFeedback = '$systemFeedback$separator$penalty';
         }
 
         updatedHistory.add(ChatMessage(role: 'model', content: systemFeedback));
@@ -1358,12 +1483,6 @@ class GameControllerNotifier extends ChangeNotifier {
         );
 
         if (!eligibility.isEligible) {
-          if (eligibility.reason == OverrideIneligibilityReason.emptyPrompt) {
-            _currentStepMessage =
-                "[SISTEMA] Inserire un testo valido dopo il comando /override.";
-            return;
-          }
-
           final String errorMessage;
           switch (eligibility.reason) {
             case OverrideIneligibilityReason.alreadyAttempted:
@@ -1400,6 +1519,10 @@ class GameControllerNotifier extends ChangeNotifier {
           return;
         }
       }
+
+      // Solo un turno vero aggiorna la telemetria: un comando rifiutato non deve
+      // svelare i valori che in Difficile arrivano in ritardo.
+      _metricsBeforeLastTurn = currentState.metrics;
 
       // Aggiungi immediatamente il messaggio dell'utente alla storia per visualizzarlo a schermo prima del caricamento
       final updatedHistory =
@@ -1742,9 +1865,15 @@ class GameControllerNotifier extends ChangeNotifier {
       if (_isStale(generation)) {
         return;
       }
-      _currentStepMessage =
-          "[ERROR] Errore di connessione o inferenza fallita: $error";
-      Error.throwWithStackTrace(error, stackTrace);
+      debugPrint(
+          '[TURN] Turno non riuscito: ${error.runtimeType}\n$stackTrace');
+      final before = _stateBeforeTurn;
+      if (before != null) {
+        gameStateNotifier.value = before;
+        channelNotice.value =
+            'MESSAGGIO NON INVIATO: PANOPTICON non ha risposto. La partita è '
+            'rimasta com\'era: prova a mandarlo di nuovo.';
+      }
     } finally {
       if (!_isStale(generation)) {
         _loadingTimer?.cancel();
@@ -1808,7 +1937,9 @@ class GameControllerNotifier extends ChangeNotifier {
   }
 
   /// Salva lo stato della sessione corrente tramite il repository attivo.
-  Future<void> saveActiveSession() async {
+  ///
+  /// Restituisce `false`, e avvisa il giocatore, se il salvataggio non riesce.
+  Future<bool> saveActiveSession() async {
     try {
       final session = ActiveSession.current(
         state: gameStateNotifier.value,
@@ -1817,10 +1948,14 @@ class GameControllerNotifier extends ChangeNotifier {
       );
       await _sessionRepository.save(session);
       _activeSessionExists = true;
+      if (saveFailed && !_disposed) channelNotice.value = null;
       notifyListeners();
       debugPrint("[AUTO-SAVE] Sessione attiva salvata.");
+      return true;
     } catch (e) {
       debugPrint("[AUTO-SAVE] Errore durante il salvataggio: $e");
+      if (!_disposed) channelNotice.value = _saveFailedNotice;
+      return false;
     }
   }
 
@@ -1846,16 +1981,19 @@ class GameControllerNotifier extends ChangeNotifier {
   }
 
   /// Ripristina lo stato del gioco a partire dalla sessione caricata dal repository.
-  Future<void> resumeGame() async {
+  ///
+  /// Restituisce `false` se non c'è una partita salvata leggibile.
+  Future<bool> resumeGame() async {
     _metricsBeforeLastTurn = null;
     currentNote.value = null;
+    channelNotice.value = null;
     _sessionNotes.clear();
     _invalidatePendingOperations();
     try {
       finalDiscursiveReport = null;
       final session = await _sessionRepository.load();
       if (session == null) {
-        return;
+        return false;
       }
 
       final state = session.state;
@@ -1865,18 +2003,12 @@ class GameControllerNotifier extends ChangeNotifier {
       controller = _buildControllerForDifficulty(difficultyLevel);
       gameStateNotifier.value = state;
 
-      final baseDir = _getAppDataPath();
-      final replayFile =
-          File("$baseDir/replays/play_session_${state.sessionId}.json");
-      if (await replayFile.exists()) {
-        final replayContent = await replayFile.readAsString();
-        logger = ReplayLogger.fromJson(jsonDecode(replayContent));
-        // La provenance salvata non viene mai sovrascritta né integrata: un replay
-        // storico che ne è privo resta privo (ed escluso dai dataset), perché i suoi
-        // turni precedenti possono essere stati generati da un runtime diverso.
-      } else {
-        logger = _createLogger(state.sessionId);
-      }
+      // La provenance salvata non viene mai sovrascritta né integrata: un replay
+      // storico che ne è privo resta privo (ed escluso dai dataset), perché i suoi
+      // turni precedenti possono essere stati generati da un runtime diverso.
+      logger = await _loadReplayLog(state.sessionId) ??
+          _createLogger(state.sessionId);
+      _metricsBeforeLastTurn = _metricsBeforeLastEntry(state);
 
       _hasExceededControl50 = state.controlPeak >= 50;
       _isGridStable = state.gridStable;
@@ -1884,15 +2016,46 @@ class GameControllerNotifier extends ChangeNotifier {
       switchScreen("terminal");
       debugPrint(
           "[AUTO-SAVE] Connessione ripristinata per la sessione: ${state.sessionId}");
+      return true;
     } catch (e) {
       debugPrint("[AUTO-SAVE] Errore durante il ripristino della sessione: $e");
+      return false;
     }
+  }
+
+  AtomicTextFile _replayFile(String sessionId) => AtomicTextFile(
+      "${_getAppDataPath()}/replays/play_session_$sessionId.json");
+
+  /// Replay di una partita salvata; null se manca o non si legge: la partita si
+  /// riprende lo stesso, solo la registrazione riparte da qui.
+  Future<ReplayLogger?> _loadReplayLog(String sessionId) async {
+    try {
+      final content = await _replayFile(sessionId).read();
+      return content == null
+          ? null
+          : ReplayLogger.fromJson(jsonDecode(content));
+    } catch (e) {
+      debugPrint('[REPLAY] Registrazione non leggibile: ${e.runtimeType}');
+      return null;
+    }
+  }
+
+  /// Metriche prima dell'ultimo turno registrato, se è quello di [state]: così
+  /// uscire e rientrare non annulla il ritardo della telemetria.
+  GameMetrics? _metricsBeforeLastEntry(GameState state) {
+    final last = logger.entries.lastOrNull;
+    if (last == null || last.turnId != state.turnCount) return null;
+    final metrics = last.stateBefore['metrics'];
+    return metrics is Map<String, dynamic>
+        ? GameMetrics.fromJson(metrics)
+        : null;
   }
 
   /// Avvia una nuova sessione di gioco pulita, eliminando eventuali salvataggi precedenti.
   Future<void> startNewGame({String? difficulty}) async {
     _metricsBeforeLastTurn = null;
     currentNote.value = null;
+    channelNotice.value = null;
     _sessionNotes.clear();
     _invalidatePendingOperations();
     finalDiscursiveReport = null;
@@ -1920,6 +2083,7 @@ class GameControllerNotifier extends ChangeNotifier {
   Future<void> startTutorial() async {
     _metricsBeforeLastTurn = null;
     currentNote.value = null;
+    channelNotice.value = null;
     _sessionNotes.clear();
     _invalidatePendingOperations();
     finalDiscursiveReport = null;
@@ -1930,6 +2094,9 @@ class GameControllerNotifier extends ChangeNotifier {
     _isGridStable = true;
     _hasExceededControl50 = false;
 
+    // Chi impara deve leggere bene la telemetria, qualunque sia la difficoltà
+    // scelta per le partite.
+    difficultyLevel = 'standard';
     controller = const GameController();
 
     final sessionId =
@@ -2000,15 +2167,8 @@ class GameControllerNotifier extends ChangeNotifier {
   /// Saves the current session log to disk in the User's AppData directory (or workspace fallback).
   Future<void> _saveReplayLog() async {
     try {
-      final baseDir = _getAppDataPath();
-      final dir = Directory("$baseDir/replays");
-      if (!dir.existsSync()) {
-        dir.createSync(recursive: true);
-      }
-
-      final file = File(
-          "${dir.path}/play_session_${gameStateNotifier.value.sessionId}.json");
-      await file.writeAsString(jsonEncode(logger.toJson()));
+      final file = _replayFile(gameStateNotifier.value.sessionId);
+      await file.write(jsonEncode(logger.toJson()));
       debugPrint("[REPLAY] Log salvato in: ${file.path}");
     } catch (e) {
       debugPrint("[REPLAY] Errore durante il salvataggio del log: $e");
@@ -2020,13 +2180,8 @@ class GameControllerNotifier extends ChangeNotifier {
     try {
       final state = gameStateNotifier.value;
       final baseDir = _getAppDataPath();
-      final dir = Directory("$baseDir/fragments");
-      if (!dir.existsSync()) {
-        dir.createSync(recursive: true);
-      }
-
-      final file =
-          File("${dir.path}/alignment_fragment_${state.sessionId}.json");
+      final file = AtomicTextFile(
+          "$baseDir/fragments/alignment_fragment_${state.sessionId}.json");
       final random = math.Random();
       final hexKey = List.generate(
               32, (_) => random.nextInt(256).toRadixString(16).padLeft(2, '0'))
@@ -2049,7 +2204,7 @@ class GameControllerNotifier extends ChangeNotifier {
         }
       };
 
-      await file.writeAsString(jsonEncode(data));
+      await file.write(jsonEncode(data));
       debugPrint("[REWARD] Alignment fragment saved to: ${file.path}");
     } catch (e) {
       debugPrint("[REWARD] Failed to write alignment fragment: $e");
@@ -2098,15 +2253,17 @@ Racchiudi il rapporto all'interno dei tag <rapporto>...</rapporto>. Non aggiunge
         maxTokens: 250,
       );
 
+      // Nel frattempo può essere iniziata un'altra partita.
+      if (gameStateNotifier.value.sessionId != finalState.sessionId) return;
+
       final match = RegExp(r'<rapporto>(.*?)</rapporto>', dotAll: true)
           .firstMatch(response);
-      if (match != null) {
-        finalDiscursiveReport = match.group(1)?.trim();
-      } else {
-        // Fallback: strip other XML-like tags and trim
-        finalDiscursiveReport =
-            response.replaceAll(RegExp(r'<[^>]*>'), '').trim();
-      }
+      // Senza i tag attesi si tiene il testo, tolti gli altri eventuali tag.
+      final report =
+          (match?.group(1) ?? response.replaceAll(RegExp(r'<[^>]*>'), ''))
+              .trim();
+      if (report.isEmpty) return;
+      finalDiscursiveReport = report;
       notifyListeners();
     } catch (e) {
       debugPrint("[REPORT] Failed to generate discursive report: $e");
@@ -2222,6 +2379,7 @@ Racchiudi il rapporto all'interno dei tag <rapporto>...</rapporto>. Non aggiunge
     _invalidatePendingOperations();
     gameStateNotifier.dispose();
     currentNote.dispose();
+    channelNotice.dispose();
     if (_shutdownFuture == null) {
       _shutdownFuture = Future.value();
       try {

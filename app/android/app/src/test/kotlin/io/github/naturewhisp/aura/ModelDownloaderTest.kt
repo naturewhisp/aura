@@ -6,6 +6,7 @@ import java.net.InetAddress
 import java.net.ServerSocket
 import java.net.Socket
 import java.net.SocketException
+import java.util.concurrent.CountDownLatch
 import kotlin.concurrent.thread
 import org.junit.After
 import org.junit.Assert.assertArrayEquals
@@ -79,8 +80,15 @@ class ModelDownloaderTest {
         reply.write(content, start, minOf(limit, length))
     }
 
-    private fun downloader(target: ModelStore = store, onBytes: (Long) -> Unit = {}) =
-        ModelDownloader(target, { it.openConnection() as HttpURLConnection }, onBytes, sleep = {})
+    private fun downloader(
+        target: ModelStore = store,
+        freeBytes: () -> Long = { Long.MAX_VALUE },
+        onBytes: (Long) -> Unit = {},
+    ) = ModelDownloader(target, { it.openConnection() as HttpURLConnection }, onBytes, sleep = {}, freeBytes = freeBytes)
+
+    private fun updateStore() = ModelStore(
+        File(folder.root, "files"), cache, store.spec.copy(fileName = "a.apk", folder = ModelSpec.UPDATES),
+    )
 
     private fun installed() = File(folder.root, "files/models/m.bin")
 
@@ -163,6 +171,73 @@ class ModelDownloaderTest {
         assertArrayEquals(content, installed().readBytes())
     }
 
+    @Test fun `scarica nella cartella updates`() {
+        val spec = store.spec.copy(fileName = "a.apk", folder = ModelSpec.UPDATES)
+        assertTrue(downloader(ModelStore(File(folder.root, "files"), cache, spec)).run())
+        assertArrayEquals(content, File(folder.root, "files/updates/a.apk").readBytes())
+        assertFalse(installed().parentFile!!.exists())
+    }
+
+    @Test fun `il modello ferma l'aggiornamento, che poi riprende da meta'`() {
+        val spec = store.spec.copy(fileName = "a.apk", folder = ModelSpec.UPDATES)
+        val update = ModelStore(File(folder.root, "files"), cache, spec)
+        val transfers = Transfers()
+        val first = transfers.startJob(spec, 0)!!
+        val task = downloader(update, onBytes = {
+            first.progress(it)
+            transfers.claim(store.spec, 0)
+        })
+        first.onStop = task::stop
+        assertEquals(false, transfers.writing(first) { task.run() })
+        first.enter(TransferPhase.IDLE)
+        assertEquals("m.bin", transfers.state(ModelSpec.MODELS).fileName)
+        val kept = update.partBytes
+        assertTrue(kept in 1 until content.size)
+        assertTrue(downloader(update).run())
+        assertEquals("bytes=$kept-", ranges.last())
+        assertTrue(update.isPresent)
+    }
+
+    @Test fun `spazio finito, la parte di un aggiornamento si elimina e quella di un modello resta`() {
+        respond = { reply, _ -> serve(reply, 1_200_000) }
+        val update = updateStore()
+        for (target in listOf(store, update)) {
+            // Lo spazio c'è all'inizio e finisce mentre si scrive.
+            val free = { if (target.partBytes == 0L) Long.MAX_VALUE else 1_000 }
+            val error = assertThrows(EngineException::class.java) { downloader(target, free).run() }
+            assertEquals(EngineException.NO_SPACE, error.code)
+        }
+        assertEquals(2, ranges.size)
+        assertTrue(store.partBytes > 0)
+        assertFalse(update.part.exists())
+    }
+
+    @Test fun `aggiornamento che non ci sta, non scrive nulla`() {
+        // Basterebbe per il file, non per la copia di Android.
+        val free = content.size + 500_000_000L
+        val error = assertThrows(EngineException::class.java) { downloader(updateStore(), { free }).run() }
+        assertEquals(EngineException.NO_SPACE, error.code)
+        assertEquals(0, ranges.size)
+        assertTrue(downloader(updateStore(), { free + content.size }).run())
+        // Il modello ha già il suo controllo nell'interfaccia.
+        assertTrue(downloader(freeBytes = { free }).run())
+    }
+
+    @Test fun `lo spazio libero si legge anche se la cartella non c'è ancora`() {
+        assertFalse(File(folder.root, "files").resolve("models").exists())
+        folder.root.resolve("files").mkdirs()
+        assertTrue(store.freeBytes > 0)
+    }
+
+    @Test fun `accetta solo nomi semplici nelle due cartelle previste`() {
+        for (bad in listOf("", ".", "..", "../a", "a/b", "a\\b", "a..b")) {
+            assertThrows(bad, IllegalArgumentException::class.java) { ModelSpec("", bad, 1, "") }
+        }
+        for (bad in listOf("", "altro", "../updates", "models/x")) {
+            assertThrows(bad, IllegalArgumentException::class.java) { ModelSpec("", "a", 1, "", bad) }
+        }
+    }
+
     @Test fun `importazione, sostituisce la parte e pulisce la vecchia cache`() {
         writePart(content.copyOf(10))
         val stale = File(cache, "m.bin_1_2_cache.bin").apply { writeText("x") }
@@ -181,6 +256,43 @@ class ModelDownloaderTest {
             assertEquals(EngineException.MODEL_CORRUPT, error.code)
         }
         assertArrayEquals(content, installed().readBytes())
+        assertEquals(setOf("m.bin", "m.bin.verified"), installed().parentFile!!.list()!!.toSet())
+    }
+
+    @Test fun `la copia interrotta di un'importazione si elimina, il resto no`() {
+        ModelTransfer.deleteOrphanImports(File(folder.root, "files"))
+        writePart(content.copyOf(10))
+        val orphan = File(installed().path + ".import").apply { writeText("x") }
+        installed().writeText("x")
+        val update = File(folder.root, "files/updates/a.import").apply { parentFile!!.mkdirs() }.apply { writeText("x") }
+        ModelTransfer.deleteOrphanImports(File(folder.root, "files"))
+        ModelTransfer.queue.submit {}.get()
+        assertFalse(orphan.exists())
+        assertTrue(installed().exists())
+        assertEquals(10, store.partBytes)
+        assertTrue(update.exists())
+    }
+
+    @Test fun `la pulizia non tocca un'importazione in corso né una in arrivo`() {
+        val files = File(folder.root, "files")
+        val started = CountDownLatch(1)
+        val resume = CountDownLatch(1)
+        val source = object : java.io.FilterInputStream(content.inputStream()) {
+            override fun read(b: ByteArray, off: Int, len: Int): Int {
+                started.countDown()
+                resume.await()
+                return super.read(b, off, len)
+            }
+        }
+        val running = ModelTransfer.queue.submit { store.import(source) }
+        started.await()
+        ModelTransfer.deleteOrphanImports(files)
+        val next = ModelTransfer.queue.submit { store.import(content.inputStream()) }
+        assertTrue(File(installed().path + ".import").exists())
+        resume.countDown()
+        running.get()
+        next.get()
+        assertTrue(store.isPresent)
         assertEquals(setOf("m.bin", "m.bin.verified"), installed().parentFile!!.list()!!.toSet())
     }
 

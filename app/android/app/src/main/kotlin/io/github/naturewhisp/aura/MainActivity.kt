@@ -1,5 +1,6 @@
 package io.github.naturewhisp.aura
 
+import android.app.NotificationManager
 import android.content.Intent
 import android.os.PowerManager
 import io.flutter.embedding.android.FlutterActivity
@@ -16,7 +17,10 @@ class MainActivity : FlutterActivity() {
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
+        ModelTransfer.deleteOrphanImports(filesDir)
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "aura/model").setMethodCallHandler(models)
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "aura/update")
+            .setMethodCallHandler(UpdateChannel(this))
         app = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "aura/app").apply {
             setMethodCallHandler { call, result ->
                 if (call.method == "moveToBackground") result.success(moveTaskToBack(true)) else result.notImplemented()
@@ -74,6 +78,34 @@ class MainActivity : FlutterActivity() {
         InferenceEngine.get(this).onForeground()
     }
 
+    override fun onResume() {
+        super.onResume()
+        isInForeground = true
+        UpdateInstallState.onConfirmation = ::showInstallConfirmation
+        showInstallConfirmation()
+        // L'app è già aperta: l'avviso dell'aggiornamento non serve più.
+        UpdateMarker(filesDir).clearIfIdle()
+        getSystemService(NotificationManager::class.java).cancel(AppNotifications.UPDATED)
+    }
+
+    override fun onPause() {
+        isInForeground = false
+        UpdateInstallState.onConfirmation = null
+        super.onPause()
+    }
+
+    /** La conferma dell'aggiornamento si apre solo con l'app in primo piano. */
+    private fun showInstallConfirmation() {
+        val confirmation = UpdateInstallState.takeConfirmation() ?: return
+        runCatching { startActivity(confirmation) }.onFailure {
+            // Senza finestra non arriverà mai un esito: si chiude qui per poter riprovare.
+            UpdateInstaller(this).run {
+                fail("installFailed")
+                abandonStale()
+            }
+        }
+    }
+
     override fun onStop() {
         getSystemService(PowerManager::class.java).removeThermalStatusListener(thermalListener)
         super.onStop()
@@ -106,7 +138,10 @@ class MainActivity : FlutterActivity() {
         }, block)
     }
 
-    private companion object {
-        const val VOICE_STYLE = "im_nicola.bin"
+    companion object {
+        private const val VOICE_STYLE = "im_nicola.bin"
+
+        @Volatile var isInForeground = false
+            private set
     }
 }

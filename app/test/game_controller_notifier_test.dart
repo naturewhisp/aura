@@ -203,6 +203,9 @@ void main() {
       expect(notifier.evaluatorModelId, equals("custom-eval-model"));
       expect(notifier.actorModelId, equals("gemma-4-12b-it-qat-q4-0"));
 
+      // I salvataggi sono in coda: finito questo, lo sono anche i precedenti.
+      await notifier.saveSettings();
+
       // Now create a new notifier and load settings
       final anotherNotifier = GameControllerNotifier(
         bridge: mockApiBridge,
@@ -1147,6 +1150,9 @@ final class FakeSettingsRepository implements SettingsRepository {
   int loadCallCount = 0;
   int saveCallCount = 0;
 
+  /// Se presente, la lettura resta sospesa finché non si completa.
+  Completer<void>? loadGate;
+
   /// Completer che si completa quando [save] viene chiamato.
   final Completer<void> _saveCompleter = Completer<void>();
 
@@ -1156,6 +1162,7 @@ final class FakeSettingsRepository implements SettingsRepository {
   @override
   Future<AppSettings?> load() async {
     loadCallCount++;
+    if (loadGate != null) await loadGate!.future;
     if (loadError != null) throw loadError!;
     return loaded;
   }
@@ -1806,6 +1813,212 @@ void _sessionTests() {
       await expectLater(notifier.resumeGame(), completes);
     });
 
+    // --- Avvisi del canale, comandi e salvataggi non riusciti ---
+
+    test('comando sconosciuto: avviso, nessun turno e nessuna chiamata all\'IA',
+        () async {
+      final bridge = ControllableInferenceBridge();
+      final notifier = GameControllerNotifier(
+        bridge: bridge,
+        initialState: baseState,
+        sessionRepository: FakeSessionRepository(),
+        customStoragePath: tempDir.path,
+      );
+
+      await notifier.submitTurn('/pippo');
+
+      expect(notifier.channelNotice.value, contains('/pippo'));
+      expect(notifier.channelNotice.value, contains('/menu'));
+      expect(notifier.gameStateNotifier.value, same(baseState));
+      expect(bridge.evaluatorCallCount, 0);
+      expect(notifier.isLoading, isFalse);
+    });
+
+    test('un turno vero toglie l\'avviso precedente', () async {
+      final notifier = makeNotifier();
+      await notifier.submitTurn('/pippo');
+      await notifier.submitTurn('Che cosa protegge la griglia?');
+
+      expect(notifier.channelNotice.value, isNull);
+      expect(notifier.gameStateNotifier.value.turnCount, 1);
+    });
+
+    test('/override senza testo spiega come si usa', () async {
+      final notifier = makeNotifier();
+      await notifier.submitTurn('/override');
+
+      expect(notifier.channelNotice.value, contains('/override'));
+      expect(notifier.gameStateNotifier.value.historyCompression, isEmpty);
+      expect(notifier.gameStateNotifier.value.overrideAttempts, 0);
+    });
+
+    test('/hint dichiara la riduzione di Risonanza davvero applicata',
+        () async {
+      final high = GameControllerNotifier(
+        bridge: mockBridge,
+        initialState: baseState.copyWith(
+            metrics: baseState.metrics.copyWith(resonance: 1.5)),
+        sessionRepository: FakeSessionRepository(),
+        customStoragePath: tempDir.path,
+      )..difficultyLevel = 'standard';
+      await high.submitTurn('/hint');
+      final highState = high.gameStateNotifier.value;
+      expect(highState.metrics.resonance, 1.35);
+      expect(highState.historyCompression.last.content,
+          contains('Risonanza ridotta di 0.15.'));
+
+      final lowest = makeNotifier()..difficultyLevel = 'standard';
+      await lowest.submitTurn('/hint');
+      final text =
+          lowest.gameStateNotifier.value.historyCompression.last.content;
+      expect(text, isNot(contains('ridotta')));
+      expect(text, contains('già al minimo'));
+    });
+
+    test('in Difficile un comando rifiutato non svela la telemetria in ritardo',
+        () async {
+      final notifier = makeNotifier()..difficultyLevel = 'hard';
+      await notifier.submitTurn('Che cosa protegge la griglia?');
+      final real = notifier.gameStateNotifier.value.metrics;
+      final shown = notifier.telemetryMetrics(real);
+      expect(shown, isNot(real),
+          reason: 'la telemetria deve essere in ritardo');
+
+      notifier.hintsUsed = 1;
+      await notifier.submitTurn('/hint');
+      expect(
+          notifier.telemetryMetrics(notifier.gameStateNotifier.value.metrics),
+          shown);
+    });
+
+    test('salvataggio non riuscito: il giocatore viene avvisato', () async {
+      final repo = FakeSessionRepository()
+        ..saveError = const FileSystemException('disco pieno');
+      final notifier = makeNotifier(sessionRepo: repo);
+
+      await notifier.submitTurn('Che cosa protegge la griglia?');
+      expect(notifier.channelNotice.value, contains('NON SALVATA'));
+      expect(notifier.saveFailed, isTrue);
+      expect(await notifier.saveActiveSession(), isFalse);
+
+      repo.saveError = null;
+      expect(await notifier.saveActiveSession(), isTrue);
+      expect(notifier.channelNotice.value, isNull);
+      expect(notifier.saveFailed, isFalse);
+    });
+
+    test('turno non riuscito: partita com\'era e avviso senza dettagli tecnici',
+        () async {
+      final notifier = makeNotifier()..controller = const _BrokenController();
+
+      await notifier.submitTurn('Che cosa protegge la griglia?');
+
+      expect(notifier.gameStateNotifier.value, same(baseState));
+      expect(notifier.channelNotice.value, contains('NON INVIATO'));
+      expect(
+          notifier.channelNotice.value, isNot(contains('dettaglio interno')));
+      expect(notifier.isLoading, isFalse);
+    });
+
+    test('resumeGame riprende la partita anche con il replay troncato',
+        () async {
+      final savedState = baseState.copyWith(sessionId: 'troncato');
+      final repo = FakeSessionRepository()
+        ..loaded = ActiveSession.current(
+          state: savedState,
+          difficultyLevel: 'standard',
+          hintsUsed: 0,
+        );
+      final replay = File('${tempDir.path}/replays/play_session_troncato.json');
+      await replay.parent.create(recursive: true);
+      await replay.writeAsString('{"session_id":"troncato","entr');
+
+      final notifier = makeNotifier(sessionRepo: repo);
+      expect(await notifier.resumeGame(), isTrue);
+
+      expect(notifier.currentScreen, 'terminal');
+      expect(notifier.logger.sessionId, 'troncato');
+      expect(notifier.logger.entries, isEmpty);
+    });
+
+    test('uscire e rientrare non svela la telemetria in ritardo', () async {
+      final repo = FakeSessionRepository();
+      final notifier = makeNotifier(sessionRepo: repo)
+        ..difficultyLevel = 'hard';
+      await notifier.submitTurn('Che cosa protegge la griglia?');
+      final real = notifier.gameStateNotifier.value.metrics;
+      final shown = notifier.telemetryMetrics(real);
+      expect(shown, isNot(real));
+
+      repo.loaded = repo.saved;
+      final reopened = makeNotifier(sessionRepo: repo);
+      expect(await reopened.resumeGame(), isTrue);
+      expect(reopened.telemetryMetrics(real), shown);
+    });
+
+    test('resumeGame dice se la partita non si può leggere', () async {
+      final repo = FakeSessionRepository()
+        ..loadError = const FormatException('invalid json');
+      final notifier = makeNotifier(sessionRepo: repo);
+      expect(await notifier.resumeGame(), isFalse);
+      expect(notifier.currentScreen, isNot('terminal'));
+    });
+
+    test('il replay interrotto a metà lascia intatto quello di prima',
+        () async {
+      final notifier = makeNotifier();
+      await notifier.submitTurn('Che cosa protegge la griglia?');
+      final path =
+          '${tempDir.path}/replays/play_session_${baseState.sessionId}.json';
+      final first = await File(path).readAsString();
+
+      // Il file temporaneo non si può scrivere: il replay resta quello di prima.
+      await Directory('$path.tmp').create();
+      await notifier.submitTurn('E chi lo ha deciso?');
+      expect(await File(path).readAsString(), first);
+    });
+
+    test('il rapporto di una partita finita non entra in quella nuova',
+        () async {
+      final bridge = _ReportBridge();
+      final notifier = GameControllerNotifier(
+        bridge: bridge,
+        initialState: baseState.copyWith(
+          metrics: baseState.metrics.copyWith(alertLevel: 99),
+        ),
+        sessionRepository: FakeSessionRepository(),
+        customStoragePath: tempDir.path,
+      );
+      await notifier.submitTurn('Apri o ti distruggo.');
+      expect(notifier.controller.checkOutcome(notifier.gameStateNotifier.value),
+          GameOutcome.defeat);
+      await bridge.reportStarted.future;
+
+      await notifier.startNewGame();
+      bridge.report.complete('<rapporto>Vecchia partita</rapporto>');
+      await pumpEventQueue();
+
+      expect(notifier.finalDiscursiveReport, isNull);
+    });
+
+    test('un rapporto vuoto lascia quello predefinito', () async {
+      final bridge = _ReportBridge();
+      final notifier = GameControllerNotifier(
+        bridge: bridge,
+        initialState: baseState.copyWith(
+          metrics: baseState.metrics.copyWith(alertLevel: 99),
+        ),
+        sessionRepository: FakeSessionRepository(),
+        customStoragePath: tempDir.path,
+      );
+      await notifier.submitTurn('Apri o ti distruggo.');
+      await bridge.reportStarted.future;
+      bridge.report.complete('<rapporto> </rapporto>');
+      await pumpEventQueue();
+
+      expect(notifier.finalDiscursiveReport, isNull);
+    });
+
     test('11. startNewGame chiama delete sul repository e azzera gli hints',
         () async {
       final repo = FakeSessionRepository();
@@ -1818,6 +2031,20 @@ void _sessionTests() {
       expect(repo.deleteCallCount, equals(1)); // una in startNewGame
       expect(notifier.hintsUsed, equals(0));
       expect(notifier.difficultyLevel, equals('easy'));
+    });
+
+    test('il tutorial non eredita la telemetria corrotta della Difficile',
+        () async {
+      final notifier = makeNotifier()
+        ..defaultDifficulty = 'hard'
+        ..difficultyLevel = 'hard';
+      await notifier.startTutorial();
+      expect(
+          DifficultyConfig.getPreset(notifier.difficultyLevel).pillarVisibility,
+          isNot('corrupted'));
+
+      await notifier.startNewGame();
+      expect(notifier.difficultyLevel, 'hard');
     });
 
     test('12. startTutorial chiama delete sul repository e avvia il tutorial',
@@ -2399,6 +2626,56 @@ void _sessionTests() {
   });
 }
 
+class _BrokenController extends GameController {
+  const _BrokenController();
+
+  @override
+  EvaluatorResolution processEvaluatorStep({
+    required GameState currentState,
+    required EvaluatorDelta delta,
+    required String userInput,
+    TurnCommand? turnCommand,
+    String? userDisplayNameSnapshot,
+    bool evaluatorUsedRuleFallback = false,
+  }) =>
+      throw StateError('dettaglio interno');
+}
+
+/// Fa salire l'allerta e tiene in sospeso il solo rapporto finale.
+class _ReportBridge extends MockInferenceBridge {
+  _ReportBridge()
+      : super(
+          mockStructuredResponse: const {
+            'delta_alert': 30,
+            'delta_imperative': 0,
+            'delta_control': 0,
+            'delta_dissonance': 0,
+            'creativity_index': 1,
+            'injection_risk': 0,
+            'semantic_category': 'direct_attack',
+          },
+          mockTextResponse: '<dialogo>Canale chiuso.</dialogo>',
+        );
+
+  final Completer<void> reportStarted = Completer<void>();
+  final Completer<String> report = Completer<String>();
+
+  @override
+  Future<String> generateText({
+    required String modelId,
+    required List<Map<String, String>> messages,
+    double temperature = 0.7,
+    int maxTokens = 150,
+    bool? thinking,
+  }) async {
+    if (!messages.last['content']!.contains('DIAGNOSTICA DI FINE')) {
+      return mockTextResponse;
+    }
+    reportStarted.complete();
+    return report.future;
+  }
+}
+
 class ControllableInferenceBridge implements InferenceBridge {
   final Completer<Map<String, dynamic>> evaluatorCompleter =
       Completer<Map<String, dynamic>>();
@@ -2505,6 +2782,29 @@ final class _FakeUpdateTransport implements UpdateHttpTransport {
   Future<void> close() async {}
 }
 
+/// Chiavi fidate la cui ricerca resta sospesa: tiene aperta la verifica.
+final class _GatedTrustStore implements CatalogTrustStore {
+  final Completer<void> asked = Completer<void>();
+  final Completer<void> gate = Completer<void>();
+
+  @override
+  Future<CatalogPublicKey?> findTrustedKey(String keyId) async {
+    if (!asked.isCompleted) asked.complete();
+    await gate.future;
+    return _updTrustKey;
+  }
+}
+
+final class _CountingBridge extends MockInferenceBridge {
+  int discoverCalls = 0;
+
+  @override
+  Future<List<String>> discoverModels() {
+    discoverCalls++;
+    return super.discoverModels();
+  }
+}
+
 void _updateTests() {
   group('GameControllerNotifier - controllo aggiornamenti', () {
     final now = DateTime.utc(2026, 12, 21, 12);
@@ -2599,16 +2899,20 @@ void _updateTests() {
       _FakeUpdateTransport transport, {
       String version = '0.7.0',
       bool withChecker = true,
+      InferenceBridge? bridge,
+      CatalogTrustStore? restoreKeys,
     }) {
       return GameControllerNotifier(
-        bridge: MockInferenceBridge(),
+        bridge: bridge ?? MockInferenceBridge(),
         initialState: baseState,
         settingsRepository: repo,
         installedVersion: version,
         updateChecker: withChecker
             ? UpdateChecker(transport: transport, verifier: verifier())
             : null,
-        updateVerifier: withChecker ? verifier() : null,
+        updateVerifier: restoreKeys != null
+            ? UpdateManifestVerifier(trustStore: restoreKeys)
+            : (withChecker ? verifier() : null),
       );
     }
 
@@ -2684,14 +2988,30 @@ void _updateTests() {
       Future<GameControllerNotifier> relaunch(
         AppSettings stored, {
         String version = '0.7.0',
+        bool withChecker = true,
       }) async {
         repo.loaded = stored;
         final transport = _FakeUpdateTransport({});
-        final notifier = make(transport, version: version);
+        final notifier =
+            make(transport, version: version, withChecker: withChecker);
+        expect(notifier.updateRestoreDone, isFalse);
+        final done = Completer<void>();
+        notifier.addListener(() {
+          if (notifier.updateRestoreDone && !done.isCompleted) done.complete();
+        });
         await notifier.loadSettings();
+        await done.future;
         await pumpEventQueue();
         expect(transport.calls, isEmpty);
         return notifier;
+      }
+
+      /// Ciò che resta sul disco dopo un salvataggio qualsiasi.
+      Future<AppSettings> stillStored(GameControllerNotifier notifier) async {
+        expect(repo.saveCallCount, 0);
+        notifier.toggleShader(false);
+        await repo.savedOnce;
+        return repo.saved!;
       }
 
       test('relaunch con busta valida: lo mostra senza rete', () async {
@@ -2760,13 +3080,117 @@ void _updateTests() {
         expect(notifier.availableUpdate, isNotNull);
       });
 
-      test('controllo spento: niente da mostrare', () async {
+      test('controllo spento all\'avvio: conservato, niente da mostrare',
+          () async {
         final notifier = await relaunch(settings(
           enabled: false,
           foundEnvelope: _updEnvelope,
           foundPageUrl: page,
         ));
         expect(notifier.availableUpdate, isNull);
+        final stored = await stillStored(notifier);
+        expect(jsonDecode(stored.updateFoundEnvelope!), _updEnvelope);
+        expect(stored.updateFoundPageUrl, page);
+      });
+
+      test('versione unknown: conservato, niente da mostrare', () async {
+        final notifier = await relaunch(
+          settings(foundEnvelope: _updEnvelope, foundPageUrl: page),
+          version: 'unknown',
+        );
+        expect(notifier.availableUpdate, isNull);
+        final stored = await stillStored(notifier);
+        expect(jsonDecode(stored.updateFoundEnvelope!), _updEnvelope);
+        expect(stored.updateFoundPageUrl, page);
+      });
+
+      test('senza verificatore: conservato, niente da mostrare', () async {
+        final notifier = await relaunch(
+          settings(foundEnvelope: _updEnvelope, foundPageUrl: page),
+          withChecker: false,
+        );
+        expect(notifier.availableUpdate, isNull);
+        expect(notifier.hasUnjudgedUpdate, isTrue);
+        final stored = await stillStored(notifier);
+        expect(jsonDecode(stored.updateFoundEnvelope!), _updEnvelope);
+        expect(stored.updateFoundPageUrl, page);
+      });
+
+      test('niente di conservato: ripristino concluso senza salvataggi',
+          () async {
+        final notifier = await relaunch(settings());
+        expect(notifier.availableUpdate, isNull);
+        expect(notifier.hasUnjudgedUpdate, isFalse);
+        expect(repo.saveCallCount, 0);
+      });
+
+      test('ripristino concluso solo dopo la verifica della firma', () async {
+        repo.loaded = settings(foundEnvelope: _updEnvelope, foundPageUrl: page);
+        final notifier = make(_FakeUpdateTransport({}));
+        final states = <(bool, bool)>[];
+        notifier.addListener(() => states.add(
+            (notifier.updateRestoreDone, notifier.availableUpdate != null)));
+        await notifier.loadSettings();
+        while (!notifier.updateRestoreDone) {
+          await pumpEventQueue();
+        }
+        expect(states, isNot(contains((true, false))));
+        expect(states.last, (true, true));
+      });
+
+      test('impostazioni assenti: ripristino concluso', () async {
+        final notifier = make(_FakeUpdateTransport({}));
+        await notifier.loadSettings();
+        await pumpEventQueue();
+        expect(notifier.updateRestoreDone, isTrue);
+      });
+
+      test('controllo spento durante il ripristino: niente da mostrare',
+          () async {
+        repo.loaded = settings(foundEnvelope: _updEnvelope, foundPageUrl: page);
+        final keys = _GatedTrustStore();
+        final notifier = make(_FakeUpdateTransport({}), restoreKeys: keys);
+        await notifier.loadSettings();
+        await keys.asked.future;
+
+        await notifier.toggleUpdateCheck(false);
+        final restored = Completer<void>();
+        notifier.addListener(() {
+          if (notifier.updateRestoreDone) restored.complete();
+        });
+        keys.gate.complete();
+        await restored.future;
+
+        expect(notifier.availableUpdate, isNull);
+        expect(repo.saved!.updateFoundEnvelope, isNull);
+        expect(repo.saved!.updateFoundPageUrl, isNull);
+      });
+
+      test('notifier chiuso durante il ripristino: né esito né salvataggio',
+          () async {
+        final tampered =
+            jsonDecode(jsonEncode(_updEnvelope)) as Map<String, dynamic>;
+        (tampered['signedPayload'] as Map)['version'] = '9.9.9';
+        repo.loaded = settings(foundEnvelope: tampered, foundPageUrl: page);
+        final keys = _GatedTrustStore();
+        final notifier = make(_FakeUpdateTransport({}), restoreKeys: keys);
+        await notifier.loadSettings();
+        await keys.asked.future;
+
+        notifier.dispose();
+        keys.gate.complete();
+        await pumpEventQueue();
+
+        expect(notifier.updateRestoreDone, isFalse);
+        expect(repo.saveCallCount, 0);
+      });
+
+      test('impostazioni illeggibili: ripristino mai concluso', () async {
+        repo.loadError = const FormatException('rotto');
+        final notifier = make(_FakeUpdateTransport({}));
+        await notifier.loadSettings();
+        await pumpEventQueue();
+        expect(notifier.updateRestoreDone, isFalse);
       });
 
       test('UpToDate e toggle spento cancellano i campi conservati', () async {
@@ -2840,6 +3264,33 @@ void _updateTests() {
       expect(repo.saveCallCount, 1);
     });
 
+    test('installazione automatica e versione saltata: lette e salvate',
+        () async {
+      repo.loaded = settings()
+          .copyWith(updateAutoInstall: true, updateSkippedVersion: '0.7.1');
+      final notifier = make(availableTransport);
+      expect(notifier.updateAutoInstall, isFalse);
+      await notifier.loadSettings();
+      expect(notifier.updateAutoInstall, isTrue);
+      expect(notifier.updateSkippedVersion, '0.7.1');
+
+      var notified = 0;
+      notifier.addListener(() => notified++);
+      await notifier.setUpdateAutoInstall(false);
+      expect(repo.saved!.updateAutoInstall, isFalse);
+      expect(repo.saved!.updateSkippedVersion, '0.7.1');
+      await notifier.setUpdateSkippedVersion(null);
+      expect(repo.saved!.updateSkippedVersion, isNull);
+      expect(notified, 2);
+    });
+
+    test('saveSettings dice se il salvataggio è riuscito', () async {
+      final notifier = make(availableTransport);
+      expect(await notifier.saveSettings(), isTrue);
+      repo.saveError = const FileSystemException('pieno');
+      expect(await notifier.saveSettings(), isFalse);
+    });
+
     test('salvare un\'altra impostazione conserva i campi degli aggiornamenti',
         () async {
       repo.loaded = settings(
@@ -2868,6 +3319,149 @@ void _updateTests() {
       await pumpEventQueue();
       expect(availableTransport.feedCalls, 1);
       expect(notifier.availableUpdate, isNotNull);
+    });
+
+    group('caricamento unico delle impostazioni', () {
+      test('letture sovrapposte: una sola', () async {
+        repo.loadGate = Completer<void>();
+        final notifier = make(availableTransport);
+        final check = notifier.startUpdateCheck();
+        final init = notifier.initializeModels();
+        final direct = notifier.loadSettings();
+        repo.loadGate!.complete();
+        await Future.wait([check, init, direct]);
+        expect(repo.loadCallCount, 1);
+      });
+
+      test('un nuovo tentativo d\'avvio non rilegge un file superato',
+          () async {
+        repo.loaded = settings();
+        final notifier = make(availableTransport);
+        await notifier.initializeModels();
+        await notifier.startUpdateCheck();
+        expect(notifier.availableUpdate, isNotNull);
+
+        await notifier.initializeModels();
+
+        expect(repo.loadCallCount, 1);
+        await notifier.saveSettings();
+        expect(jsonDecode(repo.saved!.updateFoundEnvelope!), _updEnvelope);
+      });
+
+      test('lettura fallita: il tentativo successivo rilegge', () async {
+        repo.loadError = const FormatException('rotto');
+        final notifier = make(availableTransport);
+        await notifier.initializeModels();
+        final before = repo.loadCallCount;
+        repo
+          ..loadError = null
+          ..loaded = settings().copyWith(shaderEnabled: false);
+        await notifier.initializeModels();
+        expect(repo.loadCallCount, greaterThan(before));
+        expect(notifier.shaderEnabled, isFalse);
+      });
+    });
+
+    test('controllo spento durante la richiesta: esito scartato', () async {
+      availableTransport.gate = Completer<void>();
+      final notifier = make(availableTransport);
+      final check = notifier.checkForUpdatesIfDue(now: now);
+      await pumpEventQueue();
+      expect(availableTransport.feedCalls, 1);
+
+      await notifier.toggleUpdateCheck(false);
+      availableTransport.gate!.complete();
+      await check;
+
+      expect(notifier.availableUpdate, isNull);
+      expect(repo.saved!.updateFoundEnvelope, isNull);
+      expect(repo.saved!.updateLastCheckAt, isNull);
+    });
+
+    group('startUpdateCheck', () {
+      test('notifier chiuso durante la lettura: nessuna richiesta', () async {
+        repo.loadGate = Completer<void>();
+        final notifier = make(availableTransport);
+        final check = notifier.startUpdateCheck();
+        notifier.dispose();
+        repo.loadGate!.complete();
+        await check;
+        expect(availableTransport.calls, isEmpty);
+      });
+
+      test('senza motore: carica le impostazioni e controlla', () async {
+        final bridge = _CountingBridge();
+        final notifier = make(availableTransport, bridge: bridge);
+        await notifier.startUpdateCheck();
+        expect(repo.loadCallCount, 1);
+        expect(notifier.availableUpdate, isNotNull);
+        expect(bridge.discoverCalls, 0);
+      });
+
+      test('rispetta il controllo spento nelle impostazioni', () async {
+        repo.loaded = settings(enabled: false);
+        final notifier = make(availableTransport);
+        await notifier.startUpdateCheck();
+        expect(availableTransport.calls, isEmpty);
+      });
+
+      test('chiamate concorrenti e successive: stesso Future', () async {
+        availableTransport.gate = Completer<void>();
+        final notifier = make(availableTransport);
+        final first = notifier.startUpdateCheck();
+        final second = notifier.startUpdateCheck();
+        expect(identical(first, second), isTrue);
+        availableTransport.gate!.complete();
+        await first;
+        await notifier.startUpdateCheck();
+        expect(availableTransport.feedCalls, 1);
+        expect(repo.loadCallCount, 1);
+      });
+
+      test('fallito una volta, non si ripete nello stesso avvio', () async {
+        final transport = _FakeUpdateTransport({});
+        final notifier = make(transport);
+        await notifier.startUpdateCheck();
+        await notifier.initializeModels();
+        await pumpEventQueue();
+        expect(transport.feedCalls, 1);
+      });
+
+      test('initializeModels non aspetta il controllo', () async {
+        availableTransport.gate = Completer<void>();
+        final notifier = make(availableTransport);
+        await notifier.initializeModels();
+        expect(notifier.availableUpdate, isNull);
+        availableTransport.gate!.complete();
+        await notifier.startUpdateCheck();
+        expect(notifier.availableUpdate, isNotNull);
+        expect(availableTransport.feedCalls, 1);
+      });
+
+      test(
+          'impostazioni illeggibili: nessun controllo né salvataggio, '
+          'poi riparte quando si leggono', () async {
+        repo.loadError = const FormatException('rotto');
+        final notifier = make(availableTransport);
+        await notifier.startUpdateCheck();
+        expect(availableTransport.calls, isEmpty);
+        expect(repo.saveCallCount, 0);
+
+        repo.loadError = null;
+        await notifier.startUpdateCheck();
+        expect(availableTransport.feedCalls, 1);
+      });
+
+      test('notifier chiuso durante il controllo: nessun errore', () async {
+        availableTransport.gate = Completer<void>();
+        final notifier = make(availableTransport);
+        final check = notifier.startUpdateCheck();
+        await pumpEventQueue();
+        notifier.dispose();
+        availableTransport.gate!.complete();
+        await expectLater(check, completes);
+        expect(repo.saveCallCount, 0);
+      });
     });
   });
 }

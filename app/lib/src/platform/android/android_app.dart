@@ -9,16 +9,27 @@ import '../../../main.dart';
 import '../../speech/voice_bootstrap.dart';
 import '../../speech/voice_service.dart';
 import '../../state_management/game_controller_notifier.dart';
+import '../../updates/update_install_controller.dart';
+import '../../updates/update_installer.dart';
 import '../embedded_engine.dart';
 import 'android_adult_gate.dart';
 import 'android_inference_bridge.dart';
 import 'android_model_manager.dart';
 import 'android_setup_screen.dart';
+import 'android_update_installer.dart';
 import 'android_voice_files.dart';
 
 /// Composition root Android: cartella dati dell'app, motori del telefono e nessuna
 /// ricerca di `llama-server` o della configurazione desktop.
-Future<AuraApp> createAndroidApp({AndroidInferenceBridge? bridge}) async {
+///
+/// [updateChecker], [updateVerifier] e [updateInstaller] sostituiscono la sorgente e
+/// l'installazione degli aggiornamenti: servono a provarli senza una versione pubblicata.
+Future<AuraApp> createAndroidApp({
+  AndroidInferenceBridge? bridge,
+  UpdateChecker? updateChecker,
+  UpdateManifestVerifier? updateVerifier,
+  UpdateInstaller? updateInstaller,
+}) async {
   final engine = bridge ?? AndroidInferenceBridge();
   final dataDirectory = await engine.dataDirectory();
   final choice = AndroidEngineChoice(dataDirectory)..load();
@@ -48,8 +59,9 @@ Future<AuraApp> createAndroidApp({AndroidInferenceBridge? bridge}) async {
     onResume: () => setForeground(true),
     onHide: () => setForeground(false),
   );
-  final updateVerifier =
+  final verifier = updateVerifier ??
       UpdateManifestVerifier(trustStore: BundledCatalogTrustStore());
+  late final UpdateInstallController updateInstall;
   final notifier = GameControllerNotifier(
     initialState: GameState.initial(
       sessionId: 'app-session-${DateTime.now().millisecondsSinceEpoch}',
@@ -59,16 +71,20 @@ Future<AuraApp> createAndroidApp({AndroidInferenceBridge? bridge}) async {
     bridge: engine,
     customStoragePath: dataDirectory,
     onDispose: () {
+      // Qui il notifier è ancora vivo: la regia lo ascolta.
+      updateInstall.dispose();
       lifecycle.dispose();
       return engine.unload();
     },
     cancelInference: engine.cancelGeneration,
     inferenceTimeouts: _noAgentTimeouts,
-    updateChecker: UpdateChecker(
-      transport: IoUpdateHttpTransport(),
-      verifier: updateVerifier,
-    ),
-    updateVerifier: updateVerifier,
+    updateChecker: updateChecker ??
+        UpdateChecker(transport: IoUpdateHttpTransport(), verifier: verifier),
+    updateVerifier: verifier,
+  );
+  updateInstall = UpdateInstallController(
+    notifier: notifier,
+    installer: updateInstaller ?? const AndroidUpdateInstaller(),
   );
   Future<bool> engineReady() async => switch (choice.mode) {
         AndroidEngineMode.standard => (await models.status()).present,
@@ -77,6 +93,7 @@ Future<AuraApp> createAndroidApp({AndroidInferenceBridge? bridge}) async {
       };
   return AuraApp(
     notifier: notifier,
+    updateInstall: updateInstall,
     embeddedEngine: EmbeddedEngine(
       label: () => switch (choice.mode) {
         AndroidEngineMode.standard => 'GEMINI NANO + GEMMA 4 E4B (GPU)',

@@ -66,6 +66,21 @@ Uri? _manifestUrlOf(Object? assets) {
 /// Vero se [url] è una pagina del repository ufficiale delle release.
 bool isOfficialReleasePageUrl(String url) => url.startsWith(_pagePrefix);
 
+/// Indirizzo da cui scaricare [package]. Deriva solo dall'elenco firmato, mai
+/// dal feed: chi altera il feed non può spostare il download.
+Uri updatePackageUri(UpdateManifest manifest, UpdatePackage package) => Uri(
+      scheme: 'https',
+      host: 'github.com',
+      pathSegments: [
+        'naturewhisp',
+        'aura',
+        'releases',
+        'download',
+        'v${manifest.version}',
+        package.fileName,
+      ],
+    );
+
 /// Vero se [uri] è assoluto, `https`, con host e senza credenziali.
 bool isAllowedUpdateUri(Uri uri) =>
     uri.isAbsolute &&

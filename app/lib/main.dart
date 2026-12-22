@@ -17,6 +17,7 @@ import 'src/screens/terminal_screen.dart';
 import 'src/screens/app_startup_gate.dart';
 import 'src/audio/audio_manager.dart';
 import 'src/speech/voice_bootstrap.dart';
+import 'src/updates/update_install_controller.dart';
 import 'src/theme/terminal_typography.dart';
 
 /// Punto di ingresso principale dell'applicazione Flutter per A.U.R.A.
@@ -86,6 +87,9 @@ class AuraApp extends StatefulWidget {
   /// Motore interno all'app (Android); se assente si usa `llama-server`.
   final EmbeddedEngine? embeddedEngine;
 
+  /// Installazione automatica degli aggiornamenti (Android); `null` su desktop.
+  final UpdateInstallController? updateInstall;
+
   /// Crea un'istanza di [AuraApp].
   const AuraApp({
     super.key,
@@ -99,6 +103,7 @@ class AuraApp extends StatefulWidget {
     this.services,
     this.initialStartupDestination,
     this.embeddedEngine,
+    this.updateInstall,
   });
 
   @override
@@ -318,6 +323,7 @@ class _AuraAppState extends State<AuraApp> with WidgetsBindingObserver {
                           initialStartupDestination:
                               widget.initialStartupDestination,
                           embeddedEngine: widget.embeddedEngine,
+                          updateInstall: widget.updateInstall,
                         );
                       }
                     },

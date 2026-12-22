@@ -1,5 +1,6 @@
 import 'dart:convert';
-import 'dart:io';
+
+import '../storage/atomic_text_file.dart';
 import 'app_settings.dart';
 import 'settings_repository.dart';
 
@@ -13,24 +14,26 @@ import 'settings_repository.dart';
 /// - [load] propaga [FileSystemException] e [FormatException].
 /// - [save] propaga [FileSystemException].
 /// Il notifier è responsabile di catturare tali eccezioni.
+///
+/// `settings.json` è sempre intero, anche se un salvataggio viene interrotto:
+/// vedi [AtomicTextFile].
 final class FileSettingsRepository implements SettingsRepository {
   /// Percorso della directory che contiene `settings.json`.
   final String basePath;
 
-  /// Crea un'istanza di [FileSettingsRepository] con il percorso base fornito.
-  const FileSettingsRepository({required this.basePath});
+  final AtomicTextFile _file;
 
-  /// File `settings.json` nella directory [basePath].
-  File get _settingsFile => File('$basePath/settings.json');
+  /// Crea un'istanza di [FileSettingsRepository] con il percorso base fornito.
+  FileSettingsRepository({required this.basePath})
+      : _file = AtomicTextFile('$basePath/settings.json');
 
   @override
   Future<AppSettings?> load() async {
-    final file = _settingsFile;
-    if (!await file.exists()) {
+    final content = await _file.read();
+    if (content == null) {
       return null;
     }
 
-    final content = await file.readAsString();
     final decoded = jsonDecode(content);
 
     if (decoded is! Map<String, dynamic>) {
@@ -43,13 +46,9 @@ final class FileSettingsRepository implements SettingsRepository {
     return AppSettings.fromJson(decoded);
   }
 
+  /// I salvataggi si eseguono uno per volta, nell'ordine delle chiamate:
+  /// sul disco resta l'ultimo, e uno fallito non ferma i successivi.
   @override
-  Future<void> save(AppSettings settings) async {
-    final dir = Directory(basePath);
-    if (!dir.existsSync()) {
-      await dir.create(recursive: true);
-    }
-
-    await _settingsFile.writeAsString(jsonEncode(settings.toJson()));
-  }
+  Future<void> save(AppSettings settings) =>
+      _file.write(jsonEncode(settings.toJson()));
 }

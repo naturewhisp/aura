@@ -1,6 +1,6 @@
 name: aura_app
 description: Interfaccia utente Flutter per il terminale A.U.R.A.
-version: 0.6.12
+version: 0.7.0
 publish_to: 'none'
 
 environment:

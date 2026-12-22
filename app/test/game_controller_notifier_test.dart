@@ -2505,6 +2505,16 @@ final class _FakeUpdateTransport implements UpdateHttpTransport {
   Future<void> close() async {}
 }
 
+final class _CountingBridge extends MockInferenceBridge {
+  int discoverCalls = 0;
+
+  @override
+  Future<List<String>> discoverModels() {
+    discoverCalls++;
+    return super.discoverModels();
+  }
+}
+
 void _updateTests() {
   group('GameControllerNotifier - controllo aggiornamenti', () {
     final now = DateTime.utc(2026, 12, 21, 12);
@@ -2599,9 +2609,10 @@ void _updateTests() {
       _FakeUpdateTransport transport, {
       String version = '0.7.0',
       bool withChecker = true,
+      InferenceBridge? bridge,
     }) {
       return GameControllerNotifier(
-        bridge: MockInferenceBridge(),
+        bridge: bridge ?? MockInferenceBridge(),
         initialState: baseState,
         settingsRepository: repo,
         installedVersion: version,
@@ -2684,14 +2695,30 @@ void _updateTests() {
       Future<GameControllerNotifier> relaunch(
         AppSettings stored, {
         String version = '0.7.0',
+        bool withChecker = true,
       }) async {
         repo.loaded = stored;
         final transport = _FakeUpdateTransport({});
-        final notifier = make(transport, version: version);
+        final notifier =
+            make(transport, version: version, withChecker: withChecker);
+        expect(notifier.updateRestoreDone, isFalse);
+        final done = Completer<void>();
+        notifier.addListener(() {
+          if (notifier.updateRestoreDone && !done.isCompleted) done.complete();
+        });
         await notifier.loadSettings();
+        await done.future;
         await pumpEventQueue();
         expect(transport.calls, isEmpty);
         return notifier;
+      }
+
+      /// Ciò che resta sul disco dopo un salvataggio qualsiasi.
+      Future<AppSettings> stillStored(GameControllerNotifier notifier) async {
+        expect(repo.saveCallCount, 0);
+        notifier.toggleShader(false);
+        await repo.savedOnce;
+        return repo.saved!;
       }
 
       test('relaunch con busta valida: lo mostra senza rete', () async {
@@ -2760,13 +2787,75 @@ void _updateTests() {
         expect(notifier.availableUpdate, isNotNull);
       });
 
-      test('controllo spento: niente da mostrare', () async {
+      test('controllo spento all\'avvio: conservato, niente da mostrare',
+          () async {
         final notifier = await relaunch(settings(
           enabled: false,
           foundEnvelope: _updEnvelope,
           foundPageUrl: page,
         ));
         expect(notifier.availableUpdate, isNull);
+        final stored = await stillStored(notifier);
+        expect(jsonDecode(stored.updateFoundEnvelope!), _updEnvelope);
+        expect(stored.updateFoundPageUrl, page);
+      });
+
+      test('versione unknown: conservato, niente da mostrare', () async {
+        final notifier = await relaunch(
+          settings(foundEnvelope: _updEnvelope, foundPageUrl: page),
+          version: 'unknown',
+        );
+        expect(notifier.availableUpdate, isNull);
+        final stored = await stillStored(notifier);
+        expect(jsonDecode(stored.updateFoundEnvelope!), _updEnvelope);
+        expect(stored.updateFoundPageUrl, page);
+      });
+
+      test('senza verificatore: conservato, niente da mostrare', () async {
+        final notifier = await relaunch(
+          settings(foundEnvelope: _updEnvelope, foundPageUrl: page),
+          withChecker: false,
+        );
+        expect(notifier.availableUpdate, isNull);
+        final stored = await stillStored(notifier);
+        expect(jsonDecode(stored.updateFoundEnvelope!), _updEnvelope);
+        expect(stored.updateFoundPageUrl, page);
+      });
+
+      test('niente di conservato: ripristino concluso senza salvataggi',
+          () async {
+        final notifier = await relaunch(settings());
+        expect(notifier.availableUpdate, isNull);
+        expect(repo.saveCallCount, 0);
+      });
+
+      test('ripristino concluso solo dopo la verifica della firma', () async {
+        repo.loaded = settings(foundEnvelope: _updEnvelope, foundPageUrl: page);
+        final notifier = make(_FakeUpdateTransport({}));
+        final states = <(bool, bool)>[];
+        notifier.addListener(() => states.add(
+            (notifier.updateRestoreDone, notifier.availableUpdate != null)));
+        await notifier.loadSettings();
+        while (!notifier.updateRestoreDone) {
+          await pumpEventQueue();
+        }
+        expect(states, isNot(contains((true, false))));
+        expect(states.last, (true, true));
+      });
+
+      test('impostazioni assenti: ripristino concluso', () async {
+        final notifier = make(_FakeUpdateTransport({}));
+        await notifier.loadSettings();
+        await pumpEventQueue();
+        expect(notifier.updateRestoreDone, isTrue);
+      });
+
+      test('impostazioni illeggibili: ripristino mai concluso', () async {
+        repo.loadError = const FormatException('rotto');
+        final notifier = make(_FakeUpdateTransport({}));
+        await notifier.loadSettings();
+        await pumpEventQueue();
+        expect(notifier.updateRestoreDone, isFalse);
       });
 
       test('UpToDate e toggle spento cancellano i campi conservati', () async {
@@ -2868,6 +2957,82 @@ void _updateTests() {
       await pumpEventQueue();
       expect(availableTransport.feedCalls, 1);
       expect(notifier.availableUpdate, isNotNull);
+    });
+
+    group('startUpdateCheck', () {
+      test('senza motore: carica le impostazioni e controlla', () async {
+        final bridge = _CountingBridge();
+        final notifier = make(availableTransport, bridge: bridge);
+        await notifier.startUpdateCheck();
+        expect(repo.loadCallCount, 1);
+        expect(notifier.availableUpdate, isNotNull);
+        expect(bridge.discoverCalls, 0);
+      });
+
+      test('rispetta il controllo spento nelle impostazioni', () async {
+        repo.loaded = settings(enabled: false);
+        final notifier = make(availableTransport);
+        await notifier.startUpdateCheck();
+        expect(availableTransport.calls, isEmpty);
+      });
+
+      test('chiamate concorrenti e successive: stesso Future', () async {
+        availableTransport.gate = Completer<void>();
+        final notifier = make(availableTransport);
+        final first = notifier.startUpdateCheck();
+        final second = notifier.startUpdateCheck();
+        expect(identical(first, second), isTrue);
+        availableTransport.gate!.complete();
+        await first;
+        await notifier.startUpdateCheck();
+        expect(availableTransport.feedCalls, 1);
+        expect(repo.loadCallCount, 1);
+      });
+
+      test('fallito una volta, non si ripete nello stesso avvio', () async {
+        final transport = _FakeUpdateTransport({});
+        final notifier = make(transport);
+        await notifier.startUpdateCheck();
+        await notifier.initializeModels();
+        await pumpEventQueue();
+        expect(transport.feedCalls, 1);
+      });
+
+      test('initializeModels non aspetta il controllo', () async {
+        availableTransport.gate = Completer<void>();
+        final notifier = make(availableTransport);
+        await notifier.initializeModels();
+        expect(notifier.availableUpdate, isNull);
+        availableTransport.gate!.complete();
+        await notifier.startUpdateCheck();
+        expect(notifier.availableUpdate, isNotNull);
+        expect(availableTransport.feedCalls, 1);
+      });
+
+      test(
+          'impostazioni illeggibili: nessun controllo né salvataggio, '
+          'poi riparte quando si leggono', () async {
+        repo.loadError = const FormatException('rotto');
+        final notifier = make(availableTransport);
+        await notifier.startUpdateCheck();
+        expect(availableTransport.calls, isEmpty);
+        expect(repo.saveCallCount, 0);
+
+        repo.loadError = null;
+        await notifier.startUpdateCheck();
+        expect(availableTransport.feedCalls, 1);
+      });
+
+      test('notifier chiuso durante il controllo: nessun errore', () async {
+        availableTransport.gate = Completer<void>();
+        final notifier = make(availableTransport);
+        final check = notifier.startUpdateCheck();
+        await pumpEventQueue();
+        notifier.dispose();
+        availableTransport.gate!.complete();
+        await expectLater(check, completes);
+        expect(repo.saveCallCount, 0);
+      });
     });
   });
 }

@@ -125,7 +125,9 @@ class _BootMenuScreenState extends State<BootMenuScreen>
   /// Versione iniettata in build (`--dart-define=AURA_APP_VERSION`); mai un valore presunto.
   static String get _versionLabel {
     const version = SessionProvenanceFactory.defaultAppVersion;
-    return version == 'unknown' ? '[BUILD DI SVILUPPO]' : 'v$version';
+    return version == SessionProvenanceFactory.unknownAppVersion
+        ? '[BUILD DI SVILUPPO]'
+        : 'v$version';
   }
 
   /// Il wizard può aver cambiato runtime o modelli mentre i server sono attivi.
@@ -399,6 +401,8 @@ class _BootMenuScreenState extends State<BootMenuScreen>
         _hasBootError = true;
         _pressEnterVisible = true;
       });
+      // Se il motore non parte, la versione nuova può essere il rimedio.
+      unawaited(widget.notifier.startUpdateCheck());
     }
   }
 
@@ -1007,6 +1011,8 @@ class _BootMenuScreenState extends State<BootMenuScreen>
                 () => setState(() => _subScreen = "onboarding"),
               ),
             ),
+          // Solo il collegamento alla pagina: da qui non si installa nulla.
+          if (_hasBootError) _buildNewVersionLine(),
           const SizedBox(height: 20.0),
         ],
       ),
@@ -1070,56 +1076,63 @@ class _BootMenuScreenState extends State<BootMenuScreen>
     }
   }
 
+  double get _updateLineMinHeight => isMobileLayout ? kMobileTapSize : 0.0;
+
+  /// Riga della versione nuova, con il collegamento alla sua pagina.
+  Widget _buildNewVersionLine() {
+    final update = widget.notifier.availableUpdate;
+    if (update == null) return const SizedBox.shrink();
+    return InkWell(
+      key: const Key('update_available_line'),
+      onTap: () {
+        AudioManager().playClick();
+        unawaited(_openExternalUrl(update.pageUrl));
+      },
+      child: ConstrainedBox(
+        constraints: BoxConstraints(minHeight: _updateLineMinHeight),
+        child: Align(
+          alignment: Alignment.centerLeft,
+          child: Wrap(
+            spacing: 12.0,
+            children: [
+              Text(
+                'NUOVA VERSIONE DISPONIBILE: v${update.manifest.version}',
+                style: const TextStyle(
+                  fontFamily: 'monospace',
+                  color: Color(0xFFFFB000),
+                  fontSize: 12.0,
+                  fontWeight: FontWeight.bold,
+                ),
+              ),
+              const Text(
+                '[APRI PAGINA]',
+                style: TextStyle(
+                  fontFamily: 'monospace',
+                  color: Color(0xFF00FF66),
+                  fontSize: 12.0,
+                  fontWeight: FontWeight.bold,
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
   /// Righe sotto il menu: versione nuova e avviso del primo avvio.
   /// Non sono voci selezionabili: si toccano o si cliccano.
   Widget _buildUpdateLines() {
     final update = widget.notifier.availableUpdate;
     final showNotice = !widget.notifier.updateNoticeSeen &&
-        widget.notifier.installedVersion != 'unknown';
+        !widget.notifier.isDevelopmentBuild;
     if (update == null && !showNotice) return const SizedBox.shrink();
-    final minHeight = isMobileLayout ? kMobileTapSize : 0.0;
     return Padding(
       padding: const EdgeInsets.only(top: 6.0),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          if (update != null)
-            InkWell(
-              key: const Key('update_available_line'),
-              onTap: () {
-                AudioManager().playClick();
-                unawaited(_openExternalUrl(update.pageUrl));
-              },
-              child: ConstrainedBox(
-                constraints: BoxConstraints(minHeight: minHeight),
-                child: Align(
-                  alignment: Alignment.centerLeft,
-                  child: Wrap(
-                    spacing: 12.0,
-                    children: [
-                      Text(
-                        'NUOVA VERSIONE DISPONIBILE: v${update.manifest.version}',
-                        style: const TextStyle(
-                          fontFamily: 'monospace',
-                          color: Color(0xFFFFB000),
-                          fontSize: 12.0,
-                          fontWeight: FontWeight.bold,
-                        ),
-                      ),
-                      const Text(
-                        '[APRI PAGINA]',
-                        style: TextStyle(
-                          fontFamily: 'monospace',
-                          color: Color(0xFF00FF66),
-                          fontSize: 12.0,
-                          fontWeight: FontWeight.bold,
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              ),
-            ),
+          _buildNewVersionLine(),
           if (showNotice)
             InkWell(
               key: const Key('update_notice_line'),
@@ -1128,7 +1141,7 @@ class _BootMenuScreenState extends State<BootMenuScreen>
                 setState(() {});
               },
               child: ConstrainedBox(
-                constraints: BoxConstraints(minHeight: minHeight),
+                constraints: BoxConstraints(minHeight: _updateLineMinHeight),
                 child: const Align(
                   alignment: Alignment.centerLeft,
                   child: Text(
@@ -1718,7 +1731,6 @@ class _BootMenuScreenState extends State<BootMenuScreen>
   }
 
   List<Widget> _buildUpdateSettings() {
-    final isDevBuild = widget.notifier.installedVersion == 'unknown';
     return [
       const Text(
         '--- AGGIORNAMENTI ---',
@@ -1731,7 +1743,7 @@ class _BootMenuScreenState extends State<BootMenuScreen>
         ),
       ),
       const SizedBox(height: 12.0),
-      if (isDevBuild)
+      if (widget.notifier.isDevelopmentBuild)
         const Text(
           'Non disponibile sulle build di sviluppo',
           style: TextStyle(

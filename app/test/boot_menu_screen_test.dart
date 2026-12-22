@@ -686,6 +686,57 @@ void main() {
       await tester.pumpWidget(const SizedBox());
     });
 
+    testWidgets(
+        'avvio fallito: il controllo parte e la riga compare, '
+        'senza riavviare il motore', (tester) async {
+      final n = _NotifierWithRemoteUpdate(
+        bridge: MockInferenceBridge(),
+        initialState: testState,
+        found: make('0.6.0', available: true).availableUpdate!,
+      );
+      var engineStarts = 0;
+      await tester.pumpWidget(
+        MaterialApp(
+          home: GameControllerProvider(
+            notifier: n,
+            child: BootMenuScreen(
+              dependencyService: const FakeLlamaServerDependencyService(),
+              notifier: n,
+              audioService: FakeBootAudioService(),
+              initializeModels: () async {
+                engineStarts++;
+                throw StateError('motore fermo');
+              },
+            ),
+          ),
+        ),
+      );
+      await tester.pump();
+      expect(n.checks, 0);
+      await tester.pump(const Duration(milliseconds: 600));
+      await tester.pump();
+      expect(find.textContaining('CRITICAL ERROR'), findsOneWidget);
+      expect(n.checks, 1);
+      expect(find.textContaining('NUOVA VERSIONE DISPONIBILE'), findsNothing);
+
+      n.arrived.complete();
+      await tester.pump();
+      await tester.pump();
+      expect(find.text('NUOVA VERSIONE DISPONIBILE: v0.7.1'), findsOneWidget);
+      expect(find.text('[APRI PAGINA]'), findsOneWidget);
+      expect(find.byKey(const Key('update_notice_line')), findsNothing);
+      expect(engineStarts, 1);
+
+      // Il tocco apre la pagina: non vale come «tocca per riprovare».
+      await tester.tap(find.byKey(const Key('update_available_line')));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 600));
+      await tester.pump();
+      expect(engineStarts, 1);
+      expect(find.textContaining('CRITICAL ERROR'), findsOneWidget);
+      await tester.pumpWidget(const SizedBox());
+    });
+
     testWidgets('avviso del primo avvio: sparisce al tocco', (tester) async {
       final n = make('0.6.0');
       await show(tester, n);
@@ -769,6 +820,27 @@ class _NotifierWithSavedSession extends GameControllerNotifier {
 
   @override
   bool get activeSessionExists => true;
+}
+
+/// Il controllo trova [found] quando si completa [arrived].
+class _NotifierWithRemoteUpdate extends GameControllerNotifier {
+  _NotifierWithRemoteUpdate({
+    required super.bridge,
+    required super.initialState,
+    required this.found,
+  }) : super(installedVersion: '0.6.0');
+
+  final UpdateAvailable found;
+  final Completer<void> arrived = Completer<void>();
+  int checks = 0;
+
+  @override
+  Future<void> startUpdateCheck() async {
+    checks++;
+    await arrived.future;
+    availableUpdate = found;
+    notifyListeners();
+  }
 }
 
 class TestFailingBootstrapNotifier extends GameControllerNotifier {

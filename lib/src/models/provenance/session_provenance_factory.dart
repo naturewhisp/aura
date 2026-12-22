@@ -15,11 +15,15 @@ abstract final class SessionProvenanceFactory {
     defaultValue: 'unknown',
   );
 
+  /// Versione delle build di sviluppo, compilate senza `AURA_APP_VERSION`.
+  static const String unknownAppVersion = 'unknown';
+
   /// Versione applicativa di fallback registrata al momento della compilazione.
-  /// Se non impostata tramite `--dart-define=AURA_APP_VERSION=...`, vale 'unknown'.
+  /// Se non impostata tramite `--dart-define=AURA_APP_VERSION=...`, vale
+  /// [unknownAppVersion].
   static const String defaultAppVersion = String.fromEnvironment(
     'AURA_APP_VERSION',
-    defaultValue: 'unknown',
+    defaultValue: unknownAppVersion,
   );
 
   /// Origine delle sessioni dichiarata in build (`--dart-define=AURA_DATASET_SOURCE=...`).
@@ -89,7 +93,7 @@ abstract final class SessionProvenanceFactory {
 
     final resolvedGitCommit = gitCommit ?? defaultGitCommit;
     final resolvedAppVersion =
-        appVersion != 'unknown' ? appVersion : defaultAppVersion;
+        appVersion != unknownAppVersion ? appVersion : defaultAppVersion;
 
     return SessionProvenanceMetadata(
       schemaVersion: '1.1.0',

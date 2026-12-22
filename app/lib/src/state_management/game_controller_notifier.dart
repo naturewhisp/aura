@@ -396,6 +396,10 @@ class GameControllerNotifier extends ChangeNotifier {
   /// Versione installata (`unknown` sulle build di sviluppo).
   String get installedVersion => _installedVersion;
 
+  /// Vero sulle build di sviluppo: senza versione non c'è nulla da confrontare.
+  bool get isDevelopmentBuild =>
+      _installedVersion == SessionProvenanceFactory.unknownAppVersion;
+
   /// Se il controllo degli aggiornamenti è acceso.
   bool updateCheckEnabled = true;
 
@@ -414,7 +418,18 @@ class GameControllerNotifier extends ChangeNotifier {
   String? _updateFoundPageUrl;
 
   bool _updateCheckInFlight = false;
-  bool _updateCheckStarted = false;
+
+  /// Controllo di questo avvio: conservato perché sia uno solo.
+  Future<void>? _updateCheckFuture;
+
+  /// Se le impostazioni sono state lette (o il file non esiste ancora).
+  bool _settingsLoaded = false;
+
+  bool _updateRestoreDone = false;
+
+  /// Vero quando si sa se l'avvio aveva un aggiornamento conservato: prima,
+  /// [availableUpdate] nullo non vuol dire che non ce ne sia uno.
+  bool get updateRestoreDone => _updateRestoreDone;
 
   /// Interrompe le risposte ancora in corso quando la partita che le aspettava non c'è più.
   final void Function()? cancelInference;
@@ -719,12 +734,10 @@ class GameControllerNotifier extends ChangeNotifier {
     try {
       await _loadNotesPrefs();
       final settings = await _settingsRepository.load();
-      if (settings == null) {
-        return;
-      }
-
-      _applySettings(settings);
+      if (settings != null) _applySettings(settings);
+      _settingsLoaded = true;
       unawaited(_restoreFoundUpdate());
+      if (settings == null) return;
 
       await AudioManager().setAudioEnabled(audioEnabled);
       debugPrint(
@@ -1060,11 +1073,8 @@ class GameControllerNotifier extends ChangeNotifier {
 
       // Carica prima le impostazioni utente salvate
       await loadSettings();
-      // Il motore è già avviato: il controllo parte senza ritardare nulla.
-      if (!_updateCheckStarted) {
-        _updateCheckStarted = true;
-        unawaited(checkForUpdatesIfDue());
-      }
+      // Non atteso: il controllo non deve ritardare l'avvio.
+      unawaited(startUpdateCheck());
 
       final loadedModels = await bridge.discoverModels();
       if (loadedModels.isEmpty) {
@@ -1136,49 +1146,86 @@ class GameControllerNotifier extends ChangeNotifier {
 
   /// Rimette in vista l'aggiornamento trovato in una sessione precedente.
   ///
-  /// Nessuna rete: riverifica la firma della busta conservata, che la pagina
-  /// sia quella del repository ufficiale e che la versione sia ancora più
-  /// nuova e ammessa dal canale. Altrimenti scarta quanto conservato.
+  /// Nessuna rete: riverifica la busta conservata e la cancella se i dati non
+  /// valgono più. Se questa build non può giudicarla (versione di sviluppo,
+  /// nessun verificatore) o il controllo è spento, la lascia sul disco.
   Future<void> _restoreFoundUpdate() async {
     final raw = _updateFoundEnvelope;
     final page = _updateFoundPageUrl;
-    if (raw == null && page == null) return;
-    UpdateAvailable? restored;
     final verifier = _updateVerifier;
-    if (raw != null &&
-        page != null &&
+    var rejected = false;
+    if ((raw != null || page != null) &&
         verifier != null &&
         updateCheckEnabled &&
-        _installedVersion != 'unknown' &&
-        isOfficialReleasePageUrl(page)) {
-      try {
-        final decoded = jsonDecode(raw);
-        final manifest = await verifier.verify(decoded);
-        if (isUpdateAllowed(
-          installedVersion: _installedVersion,
-          version: manifest.version,
-        )) {
-          restored = UpdateAvailable(
-            manifest,
-            page,
-            Map<String, dynamic>.from(decoded as Map),
-          );
+        !isDevelopmentBuild) {
+      final restored = await _verifyFoundUpdate(verifier, raw, page);
+      // Un controllo di rete concluso nel frattempo ha la precedenza, e così
+      // l'utente che ha spento il controllo.
+      if (availableUpdate == null &&
+          _updateFoundEnvelope == raw &&
+          updateCheckEnabled) {
+        availableUpdate = restored;
+        if (restored == null) {
+          rejected = true;
+          _updateFoundEnvelope = null;
+          _updateFoundPageUrl = null;
         }
-      } catch (_) {
-        restored = null;
       }
     }
     if (_disposed) return;
-    // Un controllo di rete concluso nel frattempo ha la precedenza.
-    if (availableUpdate != null || _updateFoundEnvelope != raw) return;
-    if (restored != null && updateCheckEnabled) {
-      availableUpdate = restored;
-    } else {
-      _updateFoundEnvelope = null;
-      _updateFoundPageUrl = null;
-      await saveSettings();
-    }
+    _updateRestoreDone = true;
     notifyListeners();
+    if (rejected) await saveSettings();
+  }
+
+  /// L'aggiornamento conservato, oppure `null` se la firma non è valida, la
+  /// pagina non è del repository ufficiale o la versione non è più ammessa.
+  Future<UpdateAvailable?> _verifyFoundUpdate(
+    UpdateManifestVerifier verifier,
+    String? raw,
+    String? page,
+  ) async {
+    if (raw == null || page == null || !isOfficialReleasePageUrl(page)) {
+      return null;
+    }
+    try {
+      final decoded = jsonDecode(raw);
+      final manifest = await verifier.verify(decoded);
+      if (!isUpdateAllowed(
+        installedVersion: _installedVersion,
+        version: manifest.version,
+      )) {
+        return null;
+      }
+      return UpdateAvailable(
+        manifest,
+        page,
+        Map<String, dynamic>.from(decoded as Map),
+      );
+    } catch (_) {
+      return null;
+    }
+  }
+
+  /// Avvia il controllo degli aggiornamenti, una volta sola per avvio.
+  ///
+  /// Serve anche quando il motore non parte: carica le impostazioni se manca
+  /// ancora la lettura e non tocca i modelli. Non lancia mai.
+  Future<void> startUpdateCheck() => _updateCheckFuture ??= _runUpdateCheck();
+
+  Future<void> _runUpdateCheck() async {
+    try {
+      if (!_settingsLoaded) await loadSettings();
+      if (!_settingsLoaded) {
+        // Non si sa se l'utente ha spento il controllo, e salvarne l'esito
+        // sovrascriverebbe il file: si riprova al prossimo tentativo d'avvio.
+        _updateCheckFuture = null;
+        return;
+      }
+      await checkForUpdatesIfDue();
+    } catch (_) {
+      debugPrint('[UPDATES] Controllo non riuscito.');
+    }
   }
 
   /// Controlla se esiste una versione nuova, al massimo una volta ogni 24 ore.
@@ -1189,7 +1236,7 @@ class GameControllerNotifier extends ChangeNotifier {
   Future<void> checkForUpdatesIfDue({DateTime? now}) async {
     final checker = _updateChecker;
     if (checker == null || !updateCheckEnabled || _updateCheckInFlight) return;
-    if (_installedVersion == 'unknown') return;
+    if (isDevelopmentBuild) return;
     final moment = now ?? DateTime.now();
     if (!isUpdateCheckDue(lastCheckAt: _updateLastCheckAt, now: moment)) {
       return;
@@ -1217,7 +1264,7 @@ class GameControllerNotifier extends ChangeNotifier {
       }
       _updateLastCheckAt = moment.toUtc().toIso8601String();
       await saveSettings();
-      notifyListeners();
+      if (!_disposed) notifyListeners();
     } finally {
       _updateCheckInFlight = false;
     }

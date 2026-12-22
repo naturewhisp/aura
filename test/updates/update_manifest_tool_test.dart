@@ -3,6 +3,7 @@ import 'dart:io';
 
 import 'package:aura_core/aura_core.dart';
 import 'package:crypto/crypto.dart' as crypto;
+import 'package:cryptography/cryptography.dart' as ed;
 import 'package:test/test.dart';
 
 void main() {
@@ -78,4 +79,123 @@ void main() {
     expect(await checkPackagesAgainstFiles(manifest, dir.path),
         ['aura_setup_v0.7.1.exe']);
   });
+
+  group('script da riga di comando', () {
+    // Seme di prova, usato solo qui.
+    final seedHex = '07' * 32;
+    const keyId = 'aura-catalog-release-2026-01';
+    late String publicKeyHex;
+
+    setUpAll(() async {
+      final pair =
+          await ed.Ed25519().newKeyPairFromSeed(List<int>.filled(32, 7));
+      publicKeyHex = (await pair.extractPublicKey())
+          .bytes
+          .map((b) => b.toRadixString(16).padLeft(2, '0'))
+          .join();
+    });
+
+    String inDir(String name) => '${dir.path}${Platform.pathSeparator}$name';
+
+    Future<ProcessResult> run(String script, List<String> args) => Process.run(
+          Platform.resolvedExecutable,
+          ['run', 'tool/updates/$script', ...args],
+          stdoutEncoding: utf8,
+          stderrEncoding: utf8,
+        );
+
+    Future<ProcessResult> sign({
+      String? releaseDir,
+      String? out,
+      List<String> extra = const [],
+    }) =>
+        run('sign_update_manifest.dart', [
+          ...['--version', '0.7.1'],
+          ...['--kind', 'official'],
+          ...['--commit', 'abc123'],
+          ...['--release-dir', releaseDir ?? dir.path],
+          ...['--out', out ?? inDir('update-manifest.json')],
+          ...['--key-id', keyId],
+          ...['--private-key-hex', seedHex],
+          ...extra,
+        ]);
+
+    Future<ProcessResult> verify({
+      String? releaseDir,
+      List<String> extra = const [],
+    }) =>
+        run('verify_update_manifest.dart', [
+          ...['--manifest', inDir('update-manifest.json')],
+          ...['--release-dir', releaseDir ?? dir.path],
+          ...['--public-key-hex', publicKeyHex],
+          ...['--key-id', keyId],
+          ...extra,
+        ]);
+
+    void expectNoSecrets(ProcessResult result) {
+      for (final output in [result.stdout, result.stderr]) {
+        expect(output, isNot(contains('aura_update_tool_')));
+        expect(output, isNot(contains(seedHex)));
+      }
+    }
+
+    void expectFailClosed(ProcessResult result) {
+      final err = (result.stderr as String).trim();
+      expect(result.exitCode, 1, reason: err);
+      expect(err, startsWith('[FAIL-CLOSED] '));
+      expect(err.split('\n'), hasLength(1), reason: err);
+      expect(err, isNot(contains('#0')));
+      expectNoSecrets(result);
+    }
+
+    test('firma e verifica: esito 0, senza percorsi né chiavi', () async {
+      final signed = await sign();
+      expect(signed.exitCode, 0, reason: signed.stderr as String);
+      expectNoSecrets(signed);
+      final verified = await verify();
+      expect(verified.exitCode, 0, reason: verified.stderr as String);
+      expectNoSecrets(verified);
+    });
+
+    test('firma: cartella della versione inesistente', () async {
+      expectFailClosed(await sign(releaseDir: inDir('assente')));
+      expect(File(inDir('update-manifest.json')).existsSync(), isFalse);
+    });
+
+    test('firma: destinazione non scrivibile', () async {
+      // Un file al posto della cartella di destinazione.
+      expectFailClosed(
+        await sign(out: '${apk.path}${Platform.pathSeparator}elenco.json'),
+      );
+    });
+
+    test('firma: opzione sconosciuta o senza valore', () async {
+      expectFailClosed(await sign(extra: ['--sconosciuta', 'x']));
+      expectFailClosed(await sign(extra: ['--key-file']));
+      expect(File(inDir('update-manifest.json')).existsSync(), isFalse);
+    });
+
+    test('verifica: cartella della versione inesistente', () async {
+      // Elenco senza pacchetti: nessun file da cercare, serve il controllo
+      // sulla cartella.
+      installer.deleteSync();
+      apk.deleteSync();
+      expect((await sign()).exitCode, 0);
+      expectFailClosed(await verify(releaseDir: inDir('assente')));
+    });
+
+    test('verifica: JSON non valido o non UTF-8', () async {
+      final manifest = File(inDir('update-manifest.json'));
+      manifest.writeAsStringSync('{non json');
+      expectFailClosed(await verify());
+      manifest.writeAsBytesSync([0xff, 0xfe, 0x00]);
+      expectFailClosed(await verify());
+    });
+
+    test('verifica: opzione sconosciuta o senza valore', () async {
+      expect((await sign()).exitCode, 0);
+      expectFailClosed(await verify(extra: ['--sconosciuta', 'x']));
+      expectFailClosed(await verify(extra: ['--manifest']));
+    });
+  }, timeout: const Timeout(Duration(minutes: 3)));
 }

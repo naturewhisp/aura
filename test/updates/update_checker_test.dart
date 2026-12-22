@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
@@ -68,7 +69,192 @@ Uri _manifestUri(String version) => Uri.parse(
       'https://github.com/naturewhisp/aura/releases/download/v$version/update-manifest.json',
     );
 
+/// Server grezzo su 127.0.0.1: invia una risposta fissa e poi lascia la
+/// connessione aperta, così si vede se è il client a interromperla.
+class _StallingServer {
+  final ServerSocket _server;
+  final Completer<void> clientGone = Completer<void>();
+  final Completer<void> requestSeen = Completer<void>();
+  int connections = 0;
+
+  _StallingServer._(this._server);
+
+  static Future<_StallingServer> start(String reply) async {
+    final server = _StallingServer._(
+      await ServerSocket.bind(InternetAddress.loopbackIPv4, 0),
+    );
+    server._server.listen((socket) {
+      server.connections++;
+      void gone() {
+        if (!server.clientGone.isCompleted) server.clientGone.complete();
+        socket.destroy();
+      }
+
+      socket.done.ignore();
+      socket.listen(
+        (_) {
+          if (server.requestSeen.isCompleted) return;
+          server.requestSeen.complete();
+          socket.write(reply);
+        },
+        onError: (_) => gone(),
+        onDone: gone,
+      );
+    });
+    return server;
+  }
+
+  Future<Socket> connect() =>
+      Socket.connect(InternetAddress.loopbackIPv4, _server.port);
+
+  Future<void> close() => _server.close();
+}
+
+/// Client che porta ogni indirizzo `https` al server locale, in chiaro.
+HttpClient _clientTo(Future<Socket> Function() connect) => HttpClient()
+  ..connectionFactory = (uri, proxyHost, proxyPort) =>
+      Future.value(ConnectionTask.fromSocket(connect(), () {}));
+
 void main() {
+  group('updatePackageUri', () {
+    UpdatePackage package(String fileName) => UpdatePackage(
+          platform: UpdatePackagePlatform.android,
+          fileName: fileName,
+          sizeBytes: 1000,
+          sha256: 'ab' * 32,
+        );
+
+    UpdateManifest manifest(String version, UpdatePackage package) =>
+        UpdateManifest(
+          keyId: _releaseKeyId,
+          version: version,
+          releaseKind: UpdateReleaseKind.official,
+          sourceCommit: 'unknown',
+          issuedAt: '2026-12-22T10:00:00Z',
+          packages: [package],
+        );
+
+    test('indirizzo derivato da versione e nome del pacchetto', () {
+      final apk = package('aura-v0.8.0-android-arm64.apk');
+      final uri = updatePackageUri(manifest('0.8.0', apk), apk);
+      expect(
+        uri.toString(),
+        'https://github.com/naturewhisp/aura/releases/download/v0.8.0/aura-v0.8.0-android-arm64.apk',
+      );
+      expect(isAllowedUpdateUri(uri), isTrue);
+    });
+
+    test('segmenti codificati: nessuno può aggiungere un percorso', () {
+      final apk = package('a.apk');
+      final uri = updatePackageUri(manifest('0.8.0/../x?y#z', apk), apk);
+      expect(uri.pathSegments, [
+        'naturewhisp',
+        'aura',
+        'releases',
+        'download',
+        'v0.8.0/../x?y#z',
+        'a.apk',
+      ]);
+      expect(uri.hasQuery, isFalse);
+      expect(uri.hasFragment, isFalse);
+    });
+  });
+
+  group('IoUpdateHttpTransport: interruzione', () {
+    const shortTimeout = Duration(milliseconds: 200);
+    // Troppo lungo per scattare: qui deve bastare il limite di dimensione.
+    const longTimeout = Duration(minutes: 5);
+    final uri = Uri.parse('https://aggiornamenti.test/elenco.json');
+    final throwsNetwork = throwsA(
+      isA<UpdateCheckException>()
+          .having((e) => e.reason, 'reason', UpdateCheckFailure.network),
+    );
+
+    Future<void> expectInterrupted(String reply, Duration timeout) async {
+      final server = await _StallingServer.start(reply);
+      final transport = IoUpdateHttpTransport(
+        client: _clientTo(server.connect),
+        timeout: timeout,
+      );
+      addTearDown(server.close);
+      addTearDown(transport.close);
+      await expectLater(transport.get(uri, maxBytes: 100), throwsNetwork);
+      // Il trasporto è ancora aperto: la connessione l'ha chiusa la richiesta.
+      await server.clientGone.future;
+      expect(server.connections, 1);
+    }
+
+    test('scaduto in attesa della risposta', () async {
+      await expectInterrupted('', shortTimeout);
+    });
+
+    test('scaduto a metà del corpo', () async {
+      await expectInterrupted(
+        'HTTP/1.1 200 OK\r\nContent-Length: 50\r\n\r\nmeta',
+        shortTimeout,
+      );
+    });
+
+    test('scaduto a metà del corpo di un rinvio', () async {
+      await expectInterrupted(
+        'HTTP/1.1 302 Found\r\nLocation: /altro\r\n'
+        'Content-Length: 50\r\n\r\nmeta',
+        shortTimeout,
+      );
+    });
+
+    test('dimensione dichiarata oltre il limite: non aspetta il corpo',
+        () async {
+      await expectInterrupted(
+        'HTTP/1.1 200 OK\r\nContent-Length: 5000\r\n\r\nmeta',
+        longTimeout,
+      );
+    });
+
+    test('corpo oltre il limite senza dimensione dichiarata', () async {
+      await expectInterrupted(
+        'HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n'
+        '65\r\n${'a' * 101}\r\n',
+        longTimeout,
+      );
+    });
+
+    test('stato di errore: non aspetta il corpo', () async {
+      await expectInterrupted(
+        'HTTP/1.1 500 Errore\r\nContent-Length: 50\r\n\r\nmeta',
+        longTimeout,
+      );
+    });
+
+    test('scaduto prima della connessione: nessuna richiesta parte dopo',
+        () async {
+      final server = await _StallingServer.start('');
+      final connected = Completer<Socket>();
+      final transport = IoUpdateHttpTransport(
+        client: _clientTo(() => connected.future),
+        timeout: shortTimeout,
+      );
+      addTearDown(server.close);
+      addTearDown(transport.close);
+      await expectLater(transport.get(uri, maxBytes: 100), throwsNetwork);
+
+      connected.complete(await server.connect());
+      await server.clientGone.future;
+      expect(server.requestSeen.isCompleted, isFalse);
+    });
+
+    test('risposta entro i limiti: byte restituiti', () async {
+      final server = await _StallingServer.start(
+        'HTTP/1.1 200 OK\r\nContent-Length: 4\r\n\r\nmeta',
+      );
+      final transport =
+          IoUpdateHttpTransport(client: _clientTo(server.connect));
+      addTearDown(server.close);
+      addTearDown(transport.close);
+      expect(utf8.decode(await transport.get(uri, maxBytes: 100)), 'meta');
+    });
+  });
+
   group('pickUpdateTarget', () {
     String? pick(String installed, List<PublishedRelease> releases) =>
         pickUpdateTarget(installedVersion: installed, releases: releases)

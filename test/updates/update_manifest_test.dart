@@ -267,6 +267,23 @@ void main() {
       }
     });
 
+    test('nomi con caratteri fuori da lettere, cifre e . _ + -', () async {
+      for (final name in [
+        'aura v0.8.0.apk',
+        'aura%2fx.apk',
+        'aura#x.apk',
+        'aurà.apk',
+        'aura\u202egpj.apk',
+        '-aura.apk',
+        '.aura.apk',
+        '${'a' * 252}.apk',
+      ]) {
+        await expectMalformedPatch(
+          (p) => (p['packages'] as List).first['fileName'] = name,
+        );
+      }
+    });
+
     test('version con spazi ai margini', () async {
       for (final v in [' 0.7.1', '0.7.1 ']) {
         await expectMalformedPatch((p) => p['version'] = v);

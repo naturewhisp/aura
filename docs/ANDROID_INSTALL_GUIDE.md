@@ -38,6 +38,10 @@ Da quel momento A.U.R.A. scarica la versione ufficiale nuova (circa 230 MB) solo
 controlla con l'elenco firmato. L'installazione parte solo dal menu principale, mai durante una partita, dopo un conto di 10 secondi:
 «Più tardi» la rimanda al prossimo avvio, «Installa ora» la fa partire subito.
 
+Se stai scaricando o importando un modello o la voce, l'aggiornamento aspetta: nel menu leggi «In attesa del modello» e alla fine il conto
+riparte da 10. Serve anche spazio libero, circa 1 GB: se manca, il menu dice quanto liberarne e A.U.R.A. riprova al prossimo avvio, oppure
+subito con «Riprova».
+
 **L'app si chiude** mentre Android la aggiorna. Sul Pixel 10 Pro con Android 17 si riapre da sola; se non succede, riaprila tu o, se hai
 consentito le notifiche, tocca «A.U.R.A. è stata aggiornata». Partite, impostazioni e modelli restano.
 

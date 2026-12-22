@@ -234,6 +234,8 @@ Servono:
   `tool/updates/sign_update_manifest.dart` con `--kind official`, `--key-id aura-catalog-release-2026-01` e la chiave privata usa e getta.
 - **Un server locale** su `127.0.0.1:8765` che risponda agli stessi percorsi di GitHub: `/repos/naturewhisp/aura/releases` per l'elenco delle
   versioni e `/naturewhisp/aura/releases/download/v<version>/<file>` per elenco firmato e APK. Per provare la ripresa deve accettare `Range`.
+  Nell'elenco delle versioni gli indirizzi (`html_url`, `browser_download_url`) restano quelli `https` di GitHub: l'app rifiuta gli altri,
+  ed è l'app di prova a inoltrare le richieste al server locale.
 - **Il collegamento** `adb reverse tcp:8765 tcp:8765` e il Wi-Fi acceso: l'aggiornamento si scarica solo con una rete non a consumo.
 
 ---

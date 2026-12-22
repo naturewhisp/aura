@@ -470,9 +470,11 @@ final class UpdateInstallController extends ChangeNotifier {
         _status = status;
         _stage = _Stage.install;
       case UpdateInstallPhase.failed
-          when status.error == UpdateInstallError.declined && !_requested:
-        // Rifiuto mai registrato: arrivato con la regia spenta o chiusa.
-        await _fail(target, UpdateInstallError.declined, skip: true);
+          when (status.error == UpdateInstallError.declined ||
+                  status.error == UpdateInstallError.notInstalled) &&
+              !_requested:
+        // Esito mai registrato: arrivato con la regia spenta o chiusa.
+        await _fail(target, status.error!, skip: true);
       default:
         // Un altro fallimento è di prima: `download` lo cancella.
         await _requestDownload(target, generation, status);

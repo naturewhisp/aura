@@ -1035,6 +1035,28 @@ void main() {
       expect(h.notifier.updateSkippedVersion, '0.8.0');
     });
 
+    _test('installazione non riuscita: al riavvio non riprova da sola',
+        (h) async {
+      h.installer.statuses[_apk1] = _failed(UpdateInstallError.notInstalled);
+      await h.start(menuVisible: true);
+      await h.seconds(30);
+      expect(h.commands, ['discard $_apk1']);
+      expect(h.controller.status.error, UpdateInstallError.notInstalled);
+      expect(h.controller.canRetry, isTrue);
+      expect(h.settings.saved!.updateSkippedVersion, '0.8.0');
+    });
+
+    _test('installazione non riuscita: installNow riprova', (h) async {
+      h.installer.statuses[_apk1] = _failed(UpdateInstallError.notInstalled);
+      await h.start(menuVisible: true);
+      h.installer.afterDownload = _ready;
+      await h.controller.installNow();
+      await h.seconds(2);
+      expect(
+          h.commands, ['discard $_apk1', 'download $_apk1', 'install $_apk1']);
+      expect(h.controller.status, _installing);
+    });
+
     _test('rifiuto arrivato mentre la regia non c\'era: vale lo stesso',
         (h) async {
       h.installer.statuses[_apk1] = _failed(UpdateInstallError.declined);

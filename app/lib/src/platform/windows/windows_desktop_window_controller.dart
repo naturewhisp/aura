@@ -16,6 +16,21 @@ final class WindowsDesktopWindowController
 
   bool _initialized = false;
 
+  /// Letture di `isVisible` prima di rinunciare: ognuna attraversa la coda dei
+  /// messaggi di Windows, dove `show` ha lasciato la sua richiesta.
+  static const int _maxVisibilityReads = 1000;
+
+  final Future<void> Function() _waitForFirstFrame;
+
+  /// [waitForFirstFrame] si sostituisce nei test, dove nessun fotogramma viene
+  /// disegnato davvero.
+  WindowsDesktopWindowController({
+    Future<void> Function()? waitForFirstFrame,
+  }) : _waitForFirstFrame = waitForFirstFrame ?? _firstFrameRasterized;
+
+  static Future<void> _firstFrameRasterized() =>
+      WidgetsBinding.instance.waitUntilFirstFrameRasterized;
+
   @override
   Future<void> initialize() async {
     if (_initialized) return;
@@ -27,8 +42,23 @@ final class WindowsDesktopWindowController
         WindowGeometryValidator.minLogicalWidth,
         WindowGeometryValidator.minLogicalHeight,
       ));
+      await _ensureVisible();
     }
     _initialized = true;
+  }
+
+  /// Geometria e modalità si applicano solo a finestra visibile: per lo schermo
+  /// intero `window_manager` salva lo stile corrente e poi lo riscrive, e a
+  /// finestra nascosta la lascerebbe senza WS_VISIBLE.
+  Future<void> _ensureVisible() async {
+    // Prima del primo fotogramma si vedrebbe una finestra vuota.
+    await _waitForFirstFrame();
+    if (await wm.windowManager.isVisible()) return;
+    await wm.windowManager.show();
+    // Il plugin usa ShowWindowAsync: il ritorno di `show` non basta.
+    for (var read = 0; read < _maxVisibilityReads; read++) {
+      if (await wm.windowManager.isVisible()) return;
+    }
   }
 
   @override

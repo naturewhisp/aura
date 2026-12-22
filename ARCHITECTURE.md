@@ -718,6 +718,7 @@ Componenti implementati:
    - Avvio deterministico con monitoraggio di `processExitedEarly` e timeout di avvio (`startupTimeout`).
    - Shutdown graceful tramite `SIGTERM` con fallback deterministico a `SIGKILL` in caso di timeout (`shutdownTimeout`). Dispose single-flight ed idempotente.
    - Ownership rigorosa del processo: il supervisor interagisce esclusivamente ed unicamente con il processo da esso direttamente avviato.
+   - **Arresto durante l'avvio:** `stop()` interrompe anche uno `start()` in corso: aspetta il processo che sta nascendo, lo ferma e impedisce altri tentativi (`startupCancelled`). L'app consegna allo spegnimento la chiusura del bootstrap prima di avviarlo, così chiudere durante il caricamento dei modelli non lascia `llama-server` accesi.
 
 5. **Integrazione Composition Root & CLI**:
    - Estensione di `ApplicationRuntimeMode` con il valore `managedLlamaServer`.

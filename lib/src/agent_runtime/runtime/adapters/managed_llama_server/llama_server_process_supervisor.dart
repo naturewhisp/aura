@@ -53,6 +53,12 @@ class LlamaServerProcessSupervisor {
   Future<void>? _stopFuture;
   Future<void>? _disposeFuture;
 
+  /// Numero dell'avvio in corso: un arresto lo cambia e l'avvio rinuncia.
+  int _startSequence = 0;
+
+  /// Lancio del processo in corso, finché l'handle non è in [_process].
+  Completer<void>? _launching;
+
   DateTime? _startedAt;
   DateTime? _readyAt;
 
@@ -111,6 +117,7 @@ class LlamaServerProcessSupervisor {
     _lastExitCode = null;
     _startedAt = DateTime.now();
 
+    final sequence = ++_startSequence;
     final maxAttempts = _configuration.maxStartupAttempts;
     ManagedLlamaServerException? lastException;
 
@@ -135,6 +142,7 @@ class LlamaServerProcessSupervisor {
             cause: e,
           );
         }
+        _checkNotCancelled(sequence);
 
         // 3. Costruzione argomenti CLI
         final args = _commandBuilder.build(
@@ -160,6 +168,7 @@ class LlamaServerProcessSupervisor {
           environment: resolvedEnv.environmentOverrides,
         );
 
+        final launching = _launching = Completer<void>();
         try {
           _process = await _processLauncher.start(launchRequest);
           _initLogFileSink();
@@ -169,6 +178,9 @@ class LlamaServerProcessSupervisor {
             message: 'Impossibile avviare il processo llama-server.',
             cause: e,
           );
+        } finally {
+          _launching = null;
+          launching.complete();
         }
 
         // 5. Sottoscrizione stream
@@ -199,6 +211,7 @@ class LlamaServerProcessSupervisor {
         }));
 
         // 7. Polling di readiness HTTP entro il timeout di avvio
+        _checkNotCancelled(sequence);
         _state = LlamaServerSupervisorState.probing;
         final baseUri =
             Uri.parse('http://${_configuration.host}:$_allocatedPort');
@@ -221,6 +234,7 @@ class LlamaServerProcessSupervisor {
             expectedModelAlias: _configuration.modelAlias,
             timeout: const Duration(seconds: 1),
           );
+          _checkNotCancelled(sequence);
 
           if (probeResult.responsive && probeResult.modelVisible) {
             ready = true;
@@ -228,6 +242,7 @@ class LlamaServerProcessSupervisor {
           }
 
           await Future.delayed(_configuration.healthPollInterval);
+          _checkNotCancelled(sequence);
         }
 
         if (ready) {
@@ -251,6 +266,7 @@ class LlamaServerProcessSupervisor {
               state: 'ready',
             );
             await _processOwnershipRegistry!.registerRecord(record);
+            _checkNotCancelled(sequence);
           }
 
           return _allocatedPort!;
@@ -267,14 +283,17 @@ class LlamaServerProcessSupervisor {
           message: _failureReason!,
         );
       } on ManagedLlamaServerException catch (e) {
+        _checkNotCancelled(sequence);
         lastException = e;
         if (attempt < maxAttempts) {
           try {
             await _terminateProcess(force: true);
           } catch (_) {}
           await Future.delayed(const Duration(milliseconds: 500));
+          _checkNotCancelled(sequence);
         }
       } catch (e) {
+        _checkNotCancelled(sequence);
         lastException = ManagedLlamaServerException(
           code: ManagedLlamaServerFailureCode.unexpectedProcessState,
           message: 'Errore inatteso durante l\'avvio.',
@@ -285,6 +304,7 @@ class LlamaServerProcessSupervisor {
             await _terminateProcess(force: true);
           } catch (_) {}
           await Future.delayed(const Duration(milliseconds: 500));
+          _checkNotCancelled(sequence);
         }
       }
     }
@@ -294,6 +314,16 @@ class LlamaServerProcessSupervisor {
         ManagedLlamaServerFailureCode.unexpectedProcessState;
     _failureReason = lastException?.message ?? 'Tentativi di avvio falliti.';
     throw lastException!;
+  }
+
+  /// Interrompe un avvio superato da [stop]: lo stato appartiene già all'arresto
+  /// e non va più toccato.
+  void _checkNotCancelled(int sequence) {
+    if (sequence == _startSequence) return;
+    throw const ManagedLlamaServerException(
+      code: ManagedLlamaServerFailureCode.startupCancelled,
+      message: 'Avvio di llama-server interrotto da una richiesta di arresto.',
+    );
   }
 
   io.IOSink? _logFileSink;
@@ -421,8 +451,12 @@ $provenanceBlock
   }
 
   Future<void> _performStop() async {
+    _startSequence++;
     _state = LlamaServerSupervisorState.stopping;
     try {
+      // Un processo che sta nascendo non ha ancora un handle: senza aspettarlo
+      // resterebbe acceso dopo l'arresto.
+      await _launching?.future;
       await _terminateProcess(force: false);
       _state = LlamaServerSupervisorState.stopped;
     } catch (e) {

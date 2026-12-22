@@ -471,7 +471,10 @@ class GameControllerNotifier extends ChangeNotifier {
     UpdateChecker? updateChecker,
     UpdateManifestVerifier? updateVerifier,
     String installedVersion = SessionProvenanceFactory.defaultAppVersion,
-  })  : _updateChecker = updateChecker,
+    ApplicationBootstrapFactory bootstrapFactory =
+        const ApplicationBootstrapFactory(),
+  })  : _bootstrapFactory = bootstrapFactory,
+        _updateChecker = updateChecker,
         _updateVerifier = updateVerifier,
         _installedVersion = installedVersion,
         actorModelId = actorModelId ?? "gemma-4-12b-it-qat-q4-0",
@@ -863,6 +866,9 @@ class GameControllerNotifier extends ChangeNotifier {
     notifyListeners();
   }
 
+  final ApplicationBootstrapFactory _bootstrapFactory;
+
+  /// Ferma i processi del bootstrap managed, anche mentre si stanno avviando.
   Future<void> Function()? _managedBootstrapDispose;
 
   /// Aggiorna il bridge attivo, gli ID dei modelli e la callback di cleanup a seguito del bootstrap managed completato.
@@ -1072,8 +1078,15 @@ class GameControllerNotifier extends ChangeNotifier {
             'AURA_INIT> LOADING GGUF WEIGHTS INTO VRAM (ACTOR + EVALUATOR)...');
       }
 
-      const bootstrapFactory = ApplicationBootstrapFactory();
-      final bootstrap = bootstrapFactory.create();
+      // Con l'app in chiusura nessuno fermerebbe più i processi avviati qui.
+      if (_isClosing || isShutdown || _disposed) {
+        completer.complete();
+        return;
+      }
+      final bootstrap = _bootstrapFactory.create();
+      // Prima dell'avvio: se l'app si chiude durante il caricamento, lo
+      // spegnimento deve poter fermare i processi già partiti.
+      _managedBootstrapDispose = bootstrap.dispose;
 
       final result = await bootstrap.bootstrap(
         ApplicationBootstrapRequest(
@@ -1102,6 +1115,13 @@ class GameControllerNotifier extends ChangeNotifier {
       // Un runtime risolto ma non avviato non è un'osservazione valida.
       _observedRuntimeProvenance = null;
       _observedRuntimeBackend = 'unknown';
+      if (_isClosing || isShutdown || _disposed) {
+        // Interrotto dalla chiusura dell'app: non è un guasto da mostrare.
+        completer.complete();
+        return;
+      }
+      // Il bootstrap fallito ha già rilasciato le proprie risorse.
+      _managedBootstrapDispose = null;
       if (runtimeConfig?.runtimeMode ==
               ApplicationRuntimeMode.managedLlamaServer ||
           runtimeConfig == null) {

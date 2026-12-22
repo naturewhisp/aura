@@ -353,6 +353,7 @@ class ManagedLlamaServerRuntime implements InferenceRuntime {
         return RuntimeFailureCode.timeout;
       case ManagedLlamaServerFailureCode.forcedTerminationFailed:
         return RuntimeFailureCode.invalidState;
+      case ManagedLlamaServerFailureCode.startupCancelled:
       case ManagedLlamaServerFailureCode.unexpectedProcessState:
         return RuntimeFailureCode.invalidState;
     }

@@ -86,6 +86,20 @@ void main() {
     expect(await installer.status(package), UpdateInstallStatus.idle);
   });
 
+  test('motivo dell\'attesa; uno sconosciuto vale come nessuno', () async {
+    Object? reason;
+    answer((_) => {'phase': 'waiting', 'bytes': 1, 'waitsFor': reason});
+    for (final (value, expected) in [
+      ('model', UpdateWait.model),
+      ('wifi', UpdateWait.wifi),
+      ('altro', null),
+      (null, null),
+    ]) {
+      reason = value;
+      expect((await installer.status(package)).waitsFor, expected);
+    }
+  });
+
   test('comandi: solo UpdateInstallerException, con il solo codice', () async {
     answer((_) => throw PlatformException(code: 'busy', message: 'dettagli'));
     final busy = throwsA(isA<UpdateInstallerException>()

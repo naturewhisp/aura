@@ -32,8 +32,9 @@ void main() {
       'Manca il permesso: Android chiederà conferma a ogni aggiornamento';
   const dialogTitle = 'PERMESSO DI ANDROID';
 
-  UpdateInstallStatus phase(UpdateInstallPhase phase, {int bytes = 1000}) =>
-      UpdateInstallStatus(phase: phase, bytes: bytes);
+  UpdateInstallStatus phase(UpdateInstallPhase phase,
+          {int bytes = 1000, UpdateWait? waitsFor}) =>
+      UpdateInstallStatus(phase: phase, bytes: bytes, waitsFor: waitsFor);
 
   late List<String> log;
   late FakeUpdateInstaller installer;
@@ -160,6 +161,23 @@ void main() {
     final rows = <(String, List<String>, Future<void> Function(WidgetTester))>[
       (
         'IN ATTESA DEL WI-FI',
+        [openPage],
+        (tester) async {
+          installer.afterDownload =
+              phase(UpdateInstallPhase.waiting, waitsFor: UpdateWait.wifi);
+        }
+      ),
+      (
+        'IN ATTESA DEL MODELLO',
+        [openPage],
+        (tester) async {
+          installer.errors['download'] = UpdateInstallError.busy;
+          installer.statuses[apk] =
+              phase(UpdateInstallPhase.idle, waitsFor: UpdateWait.model);
+        }
+      ),
+      (
+        'IN ATTESA',
         [openPage],
         (tester) async {
           installer.afterDownload = phase(UpdateInstallPhase.waiting);

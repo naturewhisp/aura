@@ -86,6 +86,9 @@ open class Transfers {
     /** File in corso di trasferimento, o null. */
     val active: ModelSpec? get() = lock.withLock { current?.spec?.takeIf { state(it.folder).phase.isBusy } }
 
+    /** Un modello si sta scaricando, controllando o importando. Falso se aspetta soltanto la rete. */
+    val isModelActive: Boolean get() = active?.isUpdate == false
+
     /** La coda è occupata da un aggiornamento non fermato, che può durare a lungo. */
     val isUpdateWriting: Boolean
         get() = lock.withLock { writer?.let { it.spec.isUpdate && !it.isStopped } ?: false }

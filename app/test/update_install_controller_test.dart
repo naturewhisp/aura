@@ -14,8 +14,9 @@ const _apk1 = 'AURA-0.8.0.apk';
 const _apk2 = 'AURA-0.9.0.apk';
 
 UpdateInstallStatus _phase(UpdateInstallPhase phase,
-        {int bytes = 0, String? error}) =>
-    UpdateInstallStatus(phase: phase, bytes: bytes, error: error);
+        {int bytes = 0, String? error, UpdateWait? waitsFor}) =>
+    UpdateInstallStatus(
+        phase: phase, bytes: bytes, error: error, waitsFor: waitsFor);
 
 final _ready = _phase(UpdateInstallPhase.ready, bytes: 1000);
 final _downloading = _phase(UpdateInstallPhase.downloading, bytes: 420);
@@ -274,6 +275,36 @@ void main() {
       expect(h.controller.status, _downloading);
       expect(h.notifier.updateSkippedVersion, isNull);
       expect(h.controller.canRetry, isFalse);
+    });
+
+    _test('dice che cosa aspetta, e smette quando non è più vero', (h) async {
+      const model = UpdateWait.model;
+      h.installer.errors['download'] = UpdateInstallError.busy;
+      h.installer.statuses[_apk1] =
+          _phase(UpdateInstallPhase.idle, bytes: 420, waitsFor: model);
+      await h.start();
+      final waiting =
+          _phase(UpdateInstallPhase.waiting, bytes: 420, waitsFor: model);
+      expect(h.controller.status, waiting);
+      await h.seconds(2);
+      expect(h.controller.status, waiting);
+      await h.native(_apk1, _phase(UpdateInstallPhase.idle, bytes: 420));
+      expect(
+          h.controller.status, _phase(UpdateInstallPhase.waiting, bytes: 420));
+
+      h.installer
+        ..errors.clear()
+        ..afterDownload =
+            _phase(UpdateInstallPhase.waiting, waitsFor: UpdateWait.wifi);
+      await h.seconds(UpdateInstallController.busyRetry.inSeconds);
+      expect(h.controller.status.waitsFor, UpdateWait.wifi);
+    });
+
+    _test('rifiutato fuori dal menu: non dice di aspettare un modello',
+        (h) async {
+      h.installer.errors['download'] = 'download';
+      await h.start();
+      expect(h.controller.status, _phase(UpdateInstallPhase.waiting));
     });
 
     _test('sostituito da un modello: riprende da solo', (h) async {

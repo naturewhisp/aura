@@ -104,7 +104,7 @@ class ModelChannel(private val activity: MainActivity) : MethodChannel.MethodCal
     }
 
     private fun pick(store: ModelStore, result: MethodChannel.Result) {
-        if (pendingImport != null || ModelTransfer.active?.isUpdate == false) return result.success(false)
+        if (pendingImport != null || ModelTransfer.isModelActive) return result.success(false)
         pendingImport = result to store
         val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*")
         @Suppress("DEPRECATION")

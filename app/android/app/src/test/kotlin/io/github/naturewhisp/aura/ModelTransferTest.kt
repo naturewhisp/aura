@@ -60,6 +60,22 @@ class ModelTransferTest {
         assertEquals(model, transfers.active)
     }
 
+    @Test fun `un modello è in corso mentre scarica, si controlla o si importa, non mentre aspetta la rete`() {
+        val job = transfers.startJob(model, 0)!!
+        assertFalse(transfers.isModelActive)
+        for (phase in listOf(TransferPhase.DOWNLOADING, TransferPhase.VERIFYING, TransferPhase.IMPORTING)) {
+            job.enter(phase)
+            assertTrue("$phase", transfers.isModelActive)
+        }
+        // Fermato da Android: riparte da solo quando torna la rete.
+        job.enter(TransferPhase.IDLE)
+        assertFalse(transfers.isModelActive)
+        job.fail(EngineException(EngineException.DOWNLOAD, ""))
+        assertFalse(transfers.isModelActive)
+        transfers.claim(update, 0).enter(TransferPhase.DOWNLOADING)
+        assertFalse(transfers.isModelActive)
+    }
+
     @Test fun `annullare libera subito il posto, senza toccare gli altri`() {
         val running = transfers.claim(update, 0)
         running.enter(TransferPhase.DOWNLOADING, 7)

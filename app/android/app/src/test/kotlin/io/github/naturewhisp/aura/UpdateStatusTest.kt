@@ -12,10 +12,16 @@ class UpdateStatusTest {
         isScheduled: Boolean = false,
         isReady: Boolean = false,
         savedBytes: Long = 40,
-    ) = updateStatus("a.apk", install, installFile, installError, download, isScheduled, isReady, savedBytes)
+        isModelActive: Boolean = false,
+        isModelScheduled: Boolean = false,
+        isMetered: Boolean = false,
+    ) = updateStatus(
+        "a.apk", install, installFile, installError, download, isScheduled, isReady, savedBytes,
+        isModelActive, isModelScheduled, isMetered,
+    )
 
-    private fun expected(phase: String, bytes: Long = 40, error: String? = null) =
-        mapOf("phase" to phase, "bytes" to bytes, "error" to error)
+    private fun expected(phase: String, bytes: Long = 40, error: String? = null, waitsFor: String? = null) =
+        mapOf("phase" to phase, "bytes" to bytes, "error" to error, "waitsFor" to waitsFor)
 
     private fun transfer(phase: TransferPhase, file: String = "a.apk", error: String? = null) =
         TransferState(phase, file, 70, error)
@@ -28,6 +34,24 @@ class UpdateStatusTest {
         assertEquals(expected("failed", 40, "noSpace"), status(download = transfer(TransferPhase.FAILED, error = "noSpace")))
         // Il lavoro resta in elenco per un attimo dopo la fine.
         assertEquals(expected("ready"), status(download = transfer(TransferPhase.IDLE), isScheduled = true, isReady = true))
+    }
+
+    @Test fun `dice Wi-Fi solo se manca davvero una rete non a consumo`() {
+        assertEquals(expected("waiting", waitsFor = "wifi"), status(isScheduled = true, isMetered = true))
+        assertEquals(expected("waiting"), status(isScheduled = true))
+        assertEquals(expected("idle"), status(isMetered = true))
+    }
+
+    @Test fun `il download aspetta un modello in corso o in attesa, l'installazione solo uno in corso`() {
+        val model = expected("idle", waitsFor = "model")
+        assertEquals(model, status(isModelActive = true, isMetered = true))
+        assertEquals(model, status(isModelScheduled = true, isMetered = true))
+        assertEquals(expected("ready", waitsFor = "model"), status(isReady = true, isModelActive = true))
+        assertEquals(expected("ready"), status(isReady = true, isModelScheduled = true))
+        val confirmation = UpdateInstallState.Phase.NEEDS_CONFIRMATION
+        assertEquals(expected("needsConfirmation", waitsFor = "model"), status(confirmation, isModelActive = true))
+        assertEquals(expected("needsConfirmation"), status(confirmation, isModelScheduled = true))
+        assertEquals(expected("installing"), status(UpdateInstallState.Phase.INSTALLING, isModelActive = true))
     }
 
     @Test fun `non mostra mai lo stato di un altro pacchetto`() {

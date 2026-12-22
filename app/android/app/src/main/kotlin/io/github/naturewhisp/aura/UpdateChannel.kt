@@ -1,6 +1,7 @@
 package io.github.naturewhisp.aura
 
 import android.content.Intent
+import android.net.ConnectivityManager
 import android.net.Uri
 import android.provider.Settings
 import io.flutter.plugin.common.MethodCall
@@ -89,15 +90,20 @@ class UpdateChannel(private val activity: MainActivity) : MethodChannel.MethodCa
     /** Non legge il contenuto dei file: l'impronta si controlla a fine download e installando. */
     private fun status(call: MethodCall): Map<String, Any?> {
         val store = store(call)
+        val scheduled = ModelDownloadService.scheduled(activity)
         return updateStatus(
             fileName = call.argument<String>("fileName")!!,
             install = UpdateInstallState.phase,
             installFile = UpdateInstallState.fileName,
             installError = UpdateInstallState.errorCode,
             download = downloadState,
-            isScheduled = store != null && ModelDownloadService.scheduled(activity)?.isSameFile(store.spec) == true,
+            isScheduled = store != null && scheduled?.isSameFile(store.spec) == true,
             isReady = store?.isPresent == true,
             savedBytes = store?.run { if (isPresent) spec.sizeBytes else partBytes } ?: 0,
+            isModelActive = ModelTransfer.isModelActive,
+            isModelScheduled = scheduled?.isUpdate == false,
+            // Vero anche senza rete.
+            isMetered = activity.getSystemService(ConnectivityManager::class.java).isActiveNetworkMetered,
         )
     }
 
@@ -132,6 +138,9 @@ class UpdateChannel(private val activity: MainActivity) : MethodChannel.MethodCa
  * L'installazione, in corso o fallita, vince su tutto: dopo un fallimento il file è ancora pronto, ma va
  * mostrato l'errore finché `download` o `install` non lo cancellano. Poi vengono il trasferimento in corso,
  * il file pronto, il download fallito e infine l'attesa: a lavoro finito Android lo elenca ancora per un attimo.
+ *
+ * `waitsFor` dice che cosa blocca la prossima mossa. Un modello che aspetta la rete blocca solo il download, perché
+ * occupa il posto; l'installazione invece chiude l'app e deve aspettare solo un trasferimento in corso.
  */
 internal fun updateStatus(
     fileName: String,
@@ -142,14 +151,20 @@ internal fun updateStatus(
     isScheduled: Boolean,
     isReady: Boolean,
     savedBytes: Long,
+    isModelActive: Boolean,
+    isModelScheduled: Boolean,
+    isMetered: Boolean,
 ): Map<String, Any?> {
-    fun status(phase: String, bytes: Long = savedBytes, error: String? = null) =
-        mapOf("phase" to phase, "bytes" to bytes, "error" to error)
+    fun status(phase: String, bytes: Long = savedBytes, error: String? = null, waitsFor: String? = null) =
+        mapOf("phase" to phase, "bytes" to bytes, "error" to error, "waitsFor" to waitsFor)
+
+    val toInstall = if (isModelActive) "model" else null
+    val toDownload = if (isModelActive || isModelScheduled) "model" else null
 
     if (installFile == fileName) {
         when (install) {
             UpdateInstallState.Phase.INSTALLING -> return status("installing")
-            UpdateInstallState.Phase.NEEDS_CONFIRMATION -> return status("needsConfirmation")
+            UpdateInstallState.Phase.NEEDS_CONFIRMATION -> return status("needsConfirmation", waitsFor = toInstall)
             UpdateInstallState.Phase.FAILED -> return status("failed", error = installError)
             UpdateInstallState.Phase.IDLE -> Unit
         }
@@ -157,9 +172,9 @@ internal fun updateStatus(
     val transfer = download.takeIf { it.fileName == fileName }
     return when {
         transfer?.phase?.isBusy == true -> status(transfer.phase.name.lowercase(), transfer.bytes)
-        isReady -> status("ready")
-        transfer?.phase == TransferPhase.FAILED -> status("failed", error = transfer.errorCode)
-        isScheduled -> status("waiting")
-        else -> status("idle")
+        isReady -> status("ready", waitsFor = toInstall)
+        transfer?.phase == TransferPhase.FAILED -> status("failed", error = transfer.errorCode, waitsFor = toDownload)
+        isScheduled -> status("waiting", waitsFor = if (isMetered) "wifi" else null)
+        else -> status("idle", waitsFor = toDownload)
     }
 }

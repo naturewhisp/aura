@@ -54,7 +54,15 @@ class UpdateInstallLine extends StatelessWidget {
     return switch (controller.status.phase) {
       UpdateInstallPhase.idle => null,
       UpdateInstallPhase.waiting => (
-          const Text('IN ATTESA DEL WI-FI', style: _style),
+          Text(
+            switch (controller.status.waitsFor) {
+              // Vale anche per la voce e per un'importazione.
+              UpdateWait.model => 'IN ATTESA DEL MODELLO',
+              UpdateWait.wifi => 'IN ATTESA DEL WI-FI',
+              null => 'IN ATTESA',
+            },
+            style: _style,
+          ),
           [openPage],
         ),
       UpdateInstallPhase.downloading => (

@@ -472,23 +472,31 @@ final class UpdateInstallController extends ChangeNotifier {
       _retryIn = null;
       _pollDue = true;
       _wakeUp = true;
-    } else if (error == UpdateInstallError.busy ||
-        // Fuori dal menu l'app può essere in secondo piano, dove Android non
-        // accetta download: non è un guasto.
-        (error == UpdateInstallError.download &&
-            !(wasVisible && _menuVisible))) {
-      _waitTurn(bytes);
+    } else if (error == UpdateInstallError.busy) {
+      _waitTurn(bytes, UpdateWait.model);
+    } else if (error == UpdateInstallError.download &&
+        !(wasVisible && _menuVisible)) {
+      // Fuori dal menu l'app può essere in secondo piano, dove Android non
+      // accetta download: non è un guasto.
+      _waitTurn(bytes, null);
     } else {
       await _fail(target, error);
     }
   }
 
   /// La piattaforma non può accettare il download adesso: si richiede più tardi.
-  void _waitTurn(int bytes) {
+  void _waitTurn(int bytes, UpdateWait? waitsFor) {
     _stage = _Stage.transfer;
     _retryIn = busyRetry.inSeconds;
-    _status =
-        UpdateInstallStatus(phase: UpdateInstallPhase.waiting, bytes: bytes);
+    _showWaiting(bytes, waitsFor);
+  }
+
+  void _showWaiting(int bytes, UpdateWait? waitsFor) {
+    _status = UpdateInstallStatus(
+      phase: UpdateInstallPhase.waiting,
+      bytes: bytes,
+      waitsFor: waitsFor,
+    );
   }
 
   Future<void> _followTransfer(_Target target, int generation) async {
@@ -520,9 +528,11 @@ final class UpdateInstallController extends ChangeNotifier {
       case UpdateInstallPhase.idle:
         // Richiesta non ancora accettata, oppure un modello ha preso il posto.
         if (retryIn == null) {
-          _waitTurn(status.bytes);
+          _waitTurn(status.bytes, status.waitsFor);
         } else if (retryIn == 0) {
           await _requestDownload(target, generation, status.bytes);
+        } else {
+          _showWaiting(status.bytes, status.waitsFor);
         }
     }
   }

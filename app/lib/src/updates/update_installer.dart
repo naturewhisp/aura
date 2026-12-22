@@ -4,7 +4,7 @@ import 'package:aura_core/aura_core.dart';
 enum UpdateInstallPhase {
   idle,
 
-  /// In attesa di una rete non a consumo, o che finisca un altro download.
+  /// Il download non può ancora partire: vedi [UpdateInstallStatus.waitsFor].
   waiting,
   downloading,
   verifying,
@@ -16,6 +16,15 @@ enum UpdateInstallPhase {
   /// Il sistema ha chiesto conferma all'utente.
   needsConfirmation,
   failed,
+}
+
+/// Che cosa deve finire o arrivare prima di proseguire.
+enum UpdateWait {
+  /// Il download o l'importazione di un modello: hanno la precedenza.
+  model,
+
+  /// Una rete non a consumo.
+  wifi,
 }
 
 /// Codici d'errore a cui la regia reagisce; gli altri servono solo a spiegare.
@@ -52,17 +61,27 @@ final class UpdateInstallStatus {
   /// Solo un codice: niente percorsi né testi del sistema.
   final String? error;
 
-  const UpdateInstallStatus({required this.phase, this.bytes = 0, this.error});
+  /// Vale per la prossima mossa: scaricare, oppure installare un file pronto.
+  /// `null` se non manca nulla o se il motivo non è noto.
+  final UpdateWait? waitsFor;
+
+  const UpdateInstallStatus({
+    required this.phase,
+    this.bytes = 0,
+    this.error,
+    this.waitsFor,
+  });
 
   @override
   bool operator ==(Object other) =>
       other is UpdateInstallStatus &&
       other.phase == phase &&
       other.bytes == bytes &&
-      other.error == error;
+      other.error == error &&
+      other.waitsFor == waitsFor;
 
   @override
-  int get hashCode => Object.hash(phase, bytes, error);
+  int get hashCode => Object.hash(phase, bytes, error, waitsFor);
 }
 
 /// Comando rifiutato dalla piattaforma.

@@ -30,6 +30,7 @@ final class AndroidUpdateInstaller implements UpdateInstaller {
           UpdateInstallPhase.idle,
       bytes: map['bytes'] as int? ?? 0,
       error: map['error'] as String?,
+      waitsFor: UpdateWait.values.asNameMap()[map['waitsFor']],
     );
   }
 

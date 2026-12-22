@@ -52,6 +52,9 @@ final class UpdateInstallController extends ChangeNotifier {
 
   static const Duration _tick = Duration(seconds: 1);
 
+  /// Letture dello stato fallite di seguito prima di dare per fallito il lavoro.
+  static const int _maxReadErrors = 3;
+
   final GameControllerNotifier _notifier;
   final UpdateInstaller _installer;
 
@@ -67,6 +70,7 @@ final class UpdateInstallController extends ChangeNotifier {
 
   Timer? _timer;
   bool _pollDue = false;
+  int _readErrors = 0;
 
   /// Secondi alla prossima richiesta di download; `null` se è stata accettata.
   int? _retryIn;
@@ -219,6 +223,7 @@ final class UpdateInstallController extends ChangeNotifier {
       _requested = false;
       _retryIn = null;
       _pollDue = false;
+      _readErrors = 0;
       _cancelLaunch();
       final failed = wanted != null && wanted.version == _failedVersion;
       _status = failed ? _failure : UpdateInstallStatus.idle;
@@ -247,10 +252,12 @@ final class UpdateInstallController extends ChangeNotifier {
     _wake();
   }
 
-  /// Il timer gira solo durante trasferimento, conto o installazione.
+  /// Il timer gira solo durante trasferimento, conto o installazione, oppure
+  /// se lo stato è da rileggere.
   void _updateTimer() {
     final needed = !_disposed &&
         (_secondsLeft != null ||
+            _readErrors > 0 ||
             _stage == _Stage.transfer ||
             _stage == _Stage.install);
     if (!needed) {
@@ -304,10 +311,16 @@ final class UpdateInstallController extends ChangeNotifier {
     }
   }
 
-  Future<UpdateInstallStatus> _readStatus(_Target target) async {
+  /// `null` se la lettura non è riuscita o non serve più: si rilegge al
+  /// prossimo secondo. Solo un errore che si ripete vale come fallimento.
+  Future<UpdateInstallStatus?> _readStatus(
+      _Target target, int generation) async {
     var status = UpdateInstallStatus.idle;
     final error = await _command(
         () async => status = await _installer.status(target.package));
+    if (_isStale(generation)) return null;
+    if (error != null && ++_readErrors < _maxReadErrors) return null;
+    _readErrors = 0;
     return error == null
         ? status
         : UpdateInstallStatus(phase: UpdateInstallPhase.failed, error: error);
@@ -375,8 +388,11 @@ final class UpdateInstallController extends ChangeNotifier {
   }
 
   Future<void> _inspect(_Target target, int generation) async {
-    final status = await _readStatus(target);
-    if (_isStale(generation)) return;
+    // Dopo una lettura fallita si aspetta il prossimo secondo.
+    if (_readErrors > 0 && !_pollDue) return;
+    _pollDue = false;
+    final status = await _readStatus(target, generation);
+    if (status == null) return;
     switch (status.phase) {
       case UpdateInstallPhase.ready:
         _status = status;
@@ -398,6 +414,7 @@ final class UpdateInstallController extends ChangeNotifier {
 
   Future<void> _requestDownload(
       _Target target, int generation, int bytes) async {
+    final wasVisible = _menuVisible;
     final error =
         await _command(() => _installer.download(target.url, target.package));
     if (_isStale(generation)) return;
@@ -406,14 +423,18 @@ final class UpdateInstallController extends ChangeNotifier {
       _retryIn = null;
       _pollDue = true;
       _wakeUp = true;
-    } else if (error == UpdateInstallError.busy) {
+    } else if (error == UpdateInstallError.busy ||
+        // Fuori dal menu l'app può essere in secondo piano, dove Android non
+        // accetta download: non è un guasto.
+        (error == UpdateInstallError.download &&
+            !(wasVisible && _menuVisible))) {
       _waitTurn(bytes);
     } else {
       await _fail(target, error);
     }
   }
 
-  /// La piattaforma sta scaricando un modello: si richiede più tardi.
+  /// La piattaforma non può accettare il download adesso: si richiede più tardi.
   void _waitTurn(int bytes) {
     _stage = _Stage.transfer;
     _retryIn = busyRetry.inSeconds;
@@ -424,8 +445,8 @@ final class UpdateInstallController extends ChangeNotifier {
   Future<void> _followTransfer(_Target target, int generation) async {
     if (!_pollDue) return;
     _pollDue = false;
-    final status = await _readStatus(target);
-    if (_isStale(generation)) return;
+    final status = await _readStatus(target, generation);
+    if (status == null) return;
     final retryIn = _retryIn;
     switch (status.phase) {
       case UpdateInstallPhase.waiting:
@@ -494,13 +515,15 @@ final class UpdateInstallController extends ChangeNotifier {
 
   Future<void> _followInstall(_Target target, int generation) async {
     // Solo a richiesta: l'utente può aver lasciato la finestra senza rispondere.
-    if (_installNow && _status.phase == UpdateInstallPhase.needsConfirmation) {
+    if (_installNow &&
+        _menuVisible &&
+        _status.phase == UpdateInstallPhase.needsConfirmation) {
       return _launch(target, generation);
     }
     if (!_pollDue) return;
     _pollDue = false;
-    final status = await _readStatus(target);
-    if (_isStale(generation)) return;
+    final status = await _readStatus(target, generation);
+    if (status == null) return;
     switch (status.phase) {
       case UpdateInstallPhase.installing:
       case UpdateInstallPhase.needsConfirmation:
@@ -528,6 +551,7 @@ final class UpdateInstallController extends ChangeNotifier {
     _stage = _Stage.unknown;
     _requested = false;
     _retryIn = null;
+    _readErrors = 0;
     _cancelLaunch();
     _failedVersion = target.version;
     _status = _failure = UpdateInstallStatus(

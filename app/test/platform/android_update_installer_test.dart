@@ -86,16 +86,6 @@ void main() {
     expect(await installer.status(package), UpdateInstallStatus.idle);
   });
 
-  test('stato: PlatformException → failed con il solo codice', () async {
-    answer((_) => throw PlatformException(
-        code: 'engine', message: '/data/user/0/segreto', details: 'x'));
-    expect(
-      await installer.status(package),
-      const UpdateInstallStatus(
-          phase: UpdateInstallPhase.failed, error: 'engine'),
-    );
-  });
-
   test('comandi: solo UpdateInstallerException, con il solo codice', () async {
     answer((_) => throw PlatformException(code: 'busy', message: 'dettagli'));
     final busy = throwsA(isA<UpdateInstallerException>()
@@ -107,6 +97,8 @@ void main() {
     await expectLater(installer.discard(), busy);
     await expectLater(installer.cancelDownload(), busy);
     await expectLater(installer.canInstall(), busy);
+    // Una lettura fallita non è un aggiornamento fallito.
+    await expectLater(installer.status(package), busy);
     await expectLater(installer.requestPermission(), busy);
   });
 
@@ -114,10 +106,6 @@ void main() {
     final missing = throwsA(isA<UpdateInstallerException>()
         .having((e) => e.code, 'code', UpdateInstallError.unavailable));
     await expectLater(installer.canInstall(), missing);
-    expect(
-        await installer.status(package),
-        const UpdateInstallStatus(
-            phase: UpdateInstallPhase.failed,
-            error: UpdateInstallError.unavailable));
+    await expectLater(installer.status(package), missing);
   });
 }

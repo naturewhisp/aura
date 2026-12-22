@@ -23,6 +23,9 @@ abstract final class UpdateInstallError {
   /// Sta scaricando un modello: l'aggiornamento aspetta.
   static const String busy = 'busy';
 
+  /// Il sistema non ha accettato il download, per esempio in secondo piano.
+  static const String download = 'download';
+
   /// L'utente ha rifiutato la conferma.
   static const String declined = 'declined';
 
@@ -86,7 +89,8 @@ abstract interface class UpdateInstaller {
   /// Apre la pagina del sistema dove si concede il permesso.
   Future<void> requestPermission();
 
-  /// Non lancia: un errore di lettura è uno stato `failed`.
+  /// Lancia se non si riesce a leggerlo; `failed` vuol dire solo che il
+  /// download o l'installazione è fallito.
   Future<UpdateInstallStatus> status(UpdatePackage package);
 
   /// Avvia o riprende il download e dimentica il fallimento precedente di

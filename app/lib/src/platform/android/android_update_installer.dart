@@ -22,20 +22,15 @@ final class AndroidUpdateInstaller implements UpdateInstaller {
 
   @override
   Future<UpdateInstallStatus> status(UpdatePackage package) async {
-    try {
-      final map =
-          await _invoke<Map<Object?, Object?>>('status', _arguments(package)) ??
-              const {};
-      return UpdateInstallStatus(
-        phase: UpdateInstallPhase.values.asNameMap()[map['phase']] ??
-            UpdateInstallPhase.idle,
-        bytes: map['bytes'] as int? ?? 0,
-        error: map['error'] as String?,
-      );
-    } on UpdateInstallerException catch (error) {
-      return UpdateInstallStatus(
-          phase: UpdateInstallPhase.failed, error: error.code);
-    }
+    final map =
+        await _invoke<Map<Object?, Object?>>('status', _arguments(package)) ??
+            const {};
+    return UpdateInstallStatus(
+      phase: UpdateInstallPhase.values.asNameMap()[map['phase']] ??
+          UpdateInstallPhase.idle,
+      bytes: map['bytes'] as int? ?? 0,
+      error: map['error'] as String?,
+    );
   }
 
   @override

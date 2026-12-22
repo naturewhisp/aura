@@ -221,11 +221,12 @@ final class _Harness {
 
   int count(String entry) => log.where((e) => e == entry).length;
 
-  Future<void> start() async {
+  Future<void> start({bool menuVisible = false}) async {
     controller =
         UpdateInstallController(notifier: notifier, installer: installer);
     controller.addListener(() => notifications++);
     _closed = false;
+    if (menuVisible) controller.setMenuVisible(true);
     await tester.pump();
   }
 
@@ -384,6 +385,39 @@ void main() {
       expect(h.commands, ['discard $_apk2', 'download $_apk2']);
     });
 
+    _test('due letture dello stato fallite non fermano il download', (h) async {
+      await h.start();
+      for (var i = 0; i < 2; i++) {
+        h.installer.errors['status'] = 'engine';
+        await h.seconds(2);
+        expect(h.controller.status, _downloading);
+        // Una lettura riuscita azzera il conto.
+        h.installer.errors.clear();
+        await h.seconds(1);
+      }
+      expect(h.controller.canRetry, isFalse);
+
+      h.installer.errors['status'] = 'engine';
+      await h.seconds(3);
+      expect(h.controller.status.phase, UpdateInstallPhase.failed);
+      expect(h.controller.status.error, 'engine');
+      expect(h.controller.canRetry, isTrue);
+    });
+
+    _test('stato illeggibile all\'avvio: rilegge prima di scaricare',
+        (h) async {
+      h.installer.statuses[_apk1] = _failed(UpdateInstallError.declined);
+      h.installer.errors['status'] = 'engine';
+      await h.start();
+      expect(h.commands, ['discard $_apk1']);
+      h.installer.errors.clear();
+      await h.seconds(1);
+      // Il rifiuto dell'utente non è andato perso.
+      expect(h.commands, ['discard $_apk1']);
+      expect(h.controller.canRetry, isTrue);
+      expect(h.notifier.updateSkippedVersion, '0.8.0');
+    });
+
     _test('la stessa versione trovata di nuovo non ricomincia', (h) async {
       await h.start();
       h.notifier.publish(_update('0.8.0'));
@@ -409,6 +443,32 @@ void main() {
       await h.tester.pump();
       expect(h.commands, ['discard -']);
     }, available: null);
+
+    _test('spenta prima del ripristino, poi accesa: mai una pulizia totale',
+        (h) async {
+      h.notifier.restored = false;
+      await h.start();
+      await h.seconds(2);
+      expect(h.commands, isEmpty);
+      await h.controller.setEnabled(true);
+      await h.seconds(2);
+      expect(h.commands, isEmpty);
+
+      h.notifier.publish(_update('0.8.0'));
+      await h.tester.pump();
+      h.notifier.restored = true;
+      h.notifier.publish(_update('0.8.0'));
+      await h.seconds(2);
+      expect(h.commands, ['discard $_apk1', 'download $_apk1']);
+    }, enabled: false, available: null);
+
+    _test('spenta all\'avvio: ferma il download e pulisce, una volta',
+        (h) async {
+      await h.start();
+      h.notifier.publish(_update('0.8.0'));
+      await h.seconds(5);
+      expect(h.commands, ['cancelDownload', 'discard -']);
+    }, enabled: false);
 
     _test('aggiornamento conservato ma non giudicabile: non elimina',
         (h) async {
@@ -516,6 +576,51 @@ void main() {
       h.controller.setMenuVisible(true);
       await h.tester.pump();
       expect(h.controller.secondsLeft, 10);
+    });
+
+    /// Porta la regia al salvataggio che precede l'installazione.
+    Future<Completer<void>> untilSaving(_Harness h) async {
+      h.installer.statuses[_apk1] = _ready;
+      await h.start(menuVisible: true);
+      final gate = h.settings.gate = Completer<void>();
+      await h.seconds(11);
+      expect(h.count('save'), 1);
+      expect(h.controller.status.phase, UpdateInstallPhase.installing);
+      h.settings.gate = null;
+      return gate;
+    }
+
+    _test('spenta durante il salvataggio: non installa', (h) async {
+      final gate = await untilSaving(h);
+      await h.controller.setEnabled(false);
+      gate.complete();
+      await h.seconds(20);
+      expect(h.count('install $_apk1'), 0);
+      expect(h.controller.status, UpdateInstallStatus.idle);
+      expect(h.commands, ['discard $_apk1', 'cancelDownload', 'discard -']);
+    });
+
+    _test('versione nuova durante il salvataggio: scarica quella', (h) async {
+      final gate = await untilSaving(h);
+      h.notifier.publish(_update('0.9.0'));
+      gate.complete();
+      await h.seconds(20);
+      expect(h.controller.status, _downloading);
+      expect(
+          h.commands, ['discard $_apk1', 'discard $_apk2', 'download $_apk2']);
+    });
+
+    _test('rimandata durante il salvataggio: resta pronta', (h) async {
+      final gate = await untilSaving(h);
+      h.controller.postpone();
+      gate.complete();
+      await h.seconds(20);
+      expect(h.count('install $_apk1'), 0);
+      expect(h.controller.status, _ready);
+      expect(h.controller.secondsLeft, isNull);
+      await h.controller.installNow();
+      await h.tester.pump();
+      expect(h.count('install $_apk1'), 1);
     });
 
     _test('salvataggio fallito: non installa da sola, ma a richiesta sì',
@@ -681,13 +786,30 @@ void main() {
     _test('download rifiutato dal sistema: come un download fallito',
         (h) async {
       h.installer.errors['download'] = 'download';
-      await h.start();
+      await h.start(menuVisible: true);
       await h.seconds(30);
       expect(h.count('download $_apk1'), 1);
       expect(h.controller.status.phase, UpdateInstallPhase.failed);
       expect(h.controller.status.error, 'download');
       expect(h.controller.canRetry, isTrue);
       expect(h.notifier.updateSkippedVersion, isNull);
+    });
+
+    _test('download rifiutato fuori dal menu: aspetta il turno e riprova',
+        (h) async {
+      // Android non accetta lavori con l'app in secondo piano.
+      h.installer.errors['download'] = 'download';
+      await h.start();
+      expect(h.controller.status.phase, UpdateInstallPhase.waiting);
+      await h.seconds(UpdateInstallController.busyRetry.inSeconds);
+      expect(h.count('download $_apk1'), 2);
+      expect(h.controller.canRetry, isFalse);
+
+      h.installer.errors.clear();
+      h.controller.setMenuVisible(true);
+      await h.seconds(UpdateInstallController.busyRetry.inSeconds);
+      expect(h.count('download $_apk1'), 3);
+      expect(h.controller.status, _downloading);
     });
 
     _test('installazione con file alterato: elimina e non riprova', (h) async {
@@ -771,6 +893,19 @@ void main() {
       await h.controller.installNow();
       await h.tester.pump();
       expect(h.count('install $_apk1'), 2);
+    });
+
+    _test('a richiesta, ma solo con il menu in vista', (h) async {
+      h.installer.statuses[_apk1] = _confirm;
+      await h.start();
+      await h.controller.installNow();
+      await h.seconds(5);
+      expect(h.count('install $_apk1'), 0);
+      expect(h.controller.status, _confirm);
+      h.controller.setMenuVisible(true);
+      await h.controller.installNow();
+      await h.tester.pump();
+      expect(h.count('install $_apk1'), 1);
     });
 
     _test('conferma già aperta quando la regia riparte: non la ripete',
@@ -1029,7 +1164,7 @@ void main() {
         await h.controller.refreshPermission();
         await h.controller.openPermissionSettings();
         await h.controller.installNow();
-        await h.seconds(3);
+        await h.seconds(5);
         expect(h.controller.status.phase, UpdateInstallPhase.failed);
         expect(h.controller.canRetry, isTrue);
         await h.controller.setEnabled(false);

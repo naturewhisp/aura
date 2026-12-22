@@ -2,6 +2,8 @@
 #include <flutter/flutter_view_controller.h>
 #include <windows.h>
 
+#include <cwchar>
+
 #include "flutter_window.h"
 #include "utils.h"
 
@@ -13,6 +15,23 @@ constexpr const wchar_t kWindowTitle[] =
 // Same name checked by the installer (AppMutex / CheckForMutexes).
 constexpr const wchar_t kSingleInstanceMutex[] =
     L"AURA_APPLICATION_SINGLE_INSTANCE_MUTEX";
+
+// Held by the installer while it replaces the files (tool/aura_installer.iss).
+// Contract between app versions: do not rename.
+constexpr const wchar_t kUpdateInProgressMutex[] =
+    L"AURA_UPDATE_IN_PROGRESS_MUTEX";
+
+// True when an update is running and this process was not started by it. The
+// installer reopens the app with --after-update while its mutex still exists.
+bool MustYieldToUpdate(const wchar_t* command_line) {
+  HANDLE update_mutex =
+      ::OpenMutexW(SYNCHRONIZE, FALSE, kUpdateInProgressMutex);
+  if (update_mutex == nullptr) {
+    return false;
+  }
+  ::CloseHandle(update_mutex);
+  return ::wcsstr(command_line, L"--after-update") == nullptr;
+}
 
 // Brings the window of an already running instance to the foreground.
 void ActivateExistingInstance() {
@@ -30,6 +49,12 @@ void ActivateExistingInstance() {
 
 int APIENTRY wWinMain(_In_ HINSTANCE instance, _In_opt_ HINSTANCE prev,
                       _In_ wchar_t *command_line, _In_ int show_command) {
+  // No window here: a running app would lock the files being replaced, and the
+  // installer already shows its progress.
+  if (MustYieldToUpdate(command_line)) {
+    return EXIT_SUCCESS;
+  }
+
   // A second instance would start its own managed llama-server processes
   // and compete for VRAM and session files: hand focus to the first one.
   HANDLE single_instance_mutex =

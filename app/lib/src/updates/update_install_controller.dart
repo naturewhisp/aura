@@ -120,6 +120,13 @@ final class UpdateInstallController extends ChangeNotifier {
   /// Stato da mostrare. `ready` senza [secondsLeft] vuol dire rimandato.
   UpdateInstallStatus get status => _status;
 
+  /// Avanzamento del download, da 0 a 100.
+  int get downloadPercent {
+    final size = _target?.package.sizeBytes ?? 0;
+    if (size <= 0) return 0;
+    return (_status.bytes * 100 ~/ size).clamp(0, 100).toInt();
+  }
+
   /// Secondi all'installazione; `null` se il conto non è attivo.
   int? get secondsLeft => _secondsLeft;
 
@@ -150,11 +157,14 @@ final class UpdateInstallController extends ChangeNotifier {
   }
 
   /// Vero solo con il menu principale in vista e l'app in primo piano.
+  ///
+  /// Il conto si ferma subito, ma gli ascoltatori si avvisano dopo: chi chiama
+  /// può essere una schermata in costruzione o in chiusura.
   void setMenuVisible(bool visible) {
     if (_menuVisible == visible) return;
     _menuVisible = visible;
     if (!visible) _cancelLaunch();
-    _wake();
+    scheduleMicrotask(_wake);
   }
 
   /// Rimanda l'installazione al prossimo avvio dell'app.

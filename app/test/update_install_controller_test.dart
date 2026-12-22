@@ -8,6 +8,8 @@ import 'package:aura_app/src/updates/update_installer.dart';
 import 'package:aura_core/aura_testing.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import 'support/fake_update_installer.dart';
+
 const _apk1 = 'AURA-0.8.0.apk';
 const _apk2 = 'AURA-0.9.0.apk';
 
@@ -46,95 +48,6 @@ UpdateAvailable _update(
       'https://github.com/naturewhisp/aura/releases/tag/v$version',
       const {},
     );
-
-/// Installatore finto: registra i comandi e rileva se due si sovrappongono.
-final class FakeUpdateInstaller implements UpdateInstaller {
-  final List<String> log;
-
-  FakeUpdateInstaller(this.log);
-
-  /// Stato letto per ciascun file; `idle` se assente.
-  final Map<String, UpdateInstallStatus> statuses = {};
-
-  /// Stato in cui [download] e [install] lasciano il file.
-  UpdateInstallStatus afterDownload = _downloading;
-  UpdateInstallStatus afterInstall = _installing;
-
-  /// Codice con cui un comando fallisce, per nome.
-  final Map<String, String> errors = {};
-
-  /// Comandi che restano sospesi finché il gate non si completa.
-  final Map<String, Completer<void>> gates = {};
-
-  final List<Uri> urls = [];
-  bool permission = true;
-  int statusCalls = 0;
-  bool overlapped = false;
-  bool _busy = false;
-
-  void _throwIfAsked(String name) {
-    final code = errors[name];
-    // Un errore non previsto dal contratto dell'interfaccia.
-    if (code == 'crash') throw StateError('guasto');
-    if (code != null) throw UpdateInstallerException(code);
-  }
-
-  Future<void> _command(String name, String entry) async {
-    log.add(entry);
-    if (_busy) overlapped = true;
-    _busy = true;
-    try {
-      await gates[name]?.future;
-      _throwIfAsked(name);
-    } finally {
-      _busy = false;
-    }
-  }
-
-  @override
-  UpdatePackagePlatform get platform => UpdatePackagePlatform.android;
-
-  @override
-  Future<bool> canInstall() async {
-    log.add('canInstall');
-    _throwIfAsked('canInstall');
-    return permission;
-  }
-
-  @override
-  Future<void> requestPermission() async {
-    log.add('requestPermission');
-    _throwIfAsked('requestPermission');
-  }
-
-  @override
-  Future<UpdateInstallStatus> status(UpdatePackage package) async {
-    statusCalls++;
-    await gates['status']?.future;
-    _throwIfAsked('status');
-    return statuses[package.fileName] ?? UpdateInstallStatus.idle;
-  }
-
-  @override
-  Future<void> download(Uri url, UpdatePackage package) async {
-    urls.add(url);
-    await _command('download', 'download ${package.fileName}');
-    statuses[package.fileName] = afterDownload;
-  }
-
-  @override
-  Future<void> cancelDownload() => _command('cancelDownload', 'cancelDownload');
-
-  @override
-  Future<void> install(UpdatePackage package) async {
-    await _command('install', 'install ${package.fileName}');
-    statuses[package.fileName] = afterInstall;
-  }
-
-  @override
-  Future<void> discard({String? keepFileName}) =>
-      _command('discard', 'discard ${keepFileName ?? '-'}');
-}
 
 final class _Settings implements SettingsRepository {
   final List<String> log;
@@ -385,6 +298,21 @@ void main() {
       expect(h.commands, ['discard $_apk2', 'download $_apk2']);
     });
 
+    _test('percentuale: byte sul pacchetto, sempre tra 0 e 100', (h) async {
+      await h.start();
+      for (final (bytes, percent) in [
+        (-5, 0),
+        (0, 0),
+        (429, 42),
+        (1000, 100),
+        (5000, 100)
+      ]) {
+        await h.native(
+            _apk1, _phase(UpdateInstallPhase.downloading, bytes: bytes));
+        expect(h.controller.downloadPercent, percent, reason: '$bytes byte');
+      }
+    });
+
     _test('due letture dello stato fallite non fermano il download', (h) async {
       await h.start();
       for (var i = 0; i < 2; i++) {
@@ -515,6 +443,19 @@ void main() {
       expect(h.count('install $_apk1'), 0);
       await h.seconds(1);
       expect(h.count('install $_apk1'), 1);
+    });
+
+    _test('uscita dal menu: conto fermo subito, avviso dopo', (h) async {
+      h.installer.statuses[_apk1] = _ready;
+      await h.start(menuVisible: true);
+      expect(h.controller.secondsLeft, 10);
+      final before = h.notifications;
+      h.controller.setMenuVisible(false);
+      expect(h.controller.secondsLeft, isNull);
+      // Lo chiama anche una schermata che si sta chiudendo.
+      expect(h.notifications, before);
+      await h.tester.pump();
+      expect(h.notifications, before + 1);
     });
 
     _test('pronto senza menu: nessun timer', (h) async {

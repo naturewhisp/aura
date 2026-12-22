@@ -115,6 +115,8 @@ open class Transfers {
             if (!matches(last.spec) || state(last.spec.folder).phase == TransferPhase.IMPORTING) return
             last.isCancelled = true
             release(last)
+            // Un vecchio fallimento non deve ricomparire. Per i modelli invece l'interfaccia lo mostra ancora.
+            if (last.spec.isUpdate) states.remove(last.spec.folder)
         }
     }
 
@@ -135,7 +137,8 @@ open class Transfers {
     }
 
     /**
-     * Svuota la cartella degli aggiornamenti, tranne [keepFileName] e la sua parte. Va chiamato dopo [cancel]
+     * Svuota la cartella degli aggiornamenti, tranne [keepFileName] e la sua parte, e dimentica lo stato del file
+     * eliminato. Il segnaposto [UpdateMarker] resta: può servire a un'installazione in corso. Va chiamato dopo [cancel]
      * e fuori dal thread principale: aspetta che un download fermato chiuda il file, altrimenti lo ricreerebbe.
      */
     fun discardUpdates(filesDir: File, keepFileName: String?) {
@@ -145,8 +148,10 @@ open class Transfers {
             }
             // Non annullato: è stato chiesto dopo questa pulizia.
             val newer = current?.takeIf { it.spec.isUpdate && !it.isCancelled }?.spec?.fileName
-            val kept = listOfNotNull(keepFileName, newer).flatMap { listOf(it, it + ModelStore.PART) }
+            val names = listOfNotNull(keepFileName, newer)
+            val kept = names.flatMap { listOf(it, it + ModelStore.PART) } + UpdateMarker.NAME
             File(filesDir, ModelSpec.UPDATES).listFiles { file -> file.name !in kept }?.forEach(::remove)
+            if (state(ModelSpec.UPDATES).fileName !in names) states.remove(ModelSpec.UPDATES)
         }
     }
 

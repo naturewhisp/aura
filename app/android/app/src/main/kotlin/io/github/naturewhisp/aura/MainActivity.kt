@@ -1,5 +1,6 @@
 package io.github.naturewhisp.aura
 
+import android.app.NotificationManager
 import android.content.Intent
 import android.os.PowerManager
 import io.flutter.embedding.android.FlutterActivity
@@ -78,11 +79,16 @@ class MainActivity : FlutterActivity() {
 
     override fun onResume() {
         super.onResume()
+        isInForeground = true
         UpdateInstallState.onConfirmation = ::showInstallConfirmation
         showInstallConfirmation()
+        // L'app è già aperta: l'avviso dell'aggiornamento non serve più.
+        UpdateMarker(filesDir).clearIfIdle()
+        getSystemService(NotificationManager::class.java).cancel(AppNotifications.UPDATED)
     }
 
     override fun onPause() {
+        isInForeground = false
         UpdateInstallState.onConfirmation = null
         super.onPause()
     }
@@ -92,8 +98,10 @@ class MainActivity : FlutterActivity() {
         val confirmation = UpdateInstallState.takeConfirmation() ?: return
         runCatching { startActivity(confirmation) }.onFailure {
             // Senza finestra non arriverà mai un esito: si chiude qui per poter riprovare.
-            UpdateInstallState.fail("installFailed")
-            UpdateInstaller(this).abandonStale()
+            UpdateInstaller(this).run {
+                fail("installFailed")
+                abandonStale()
+            }
         }
     }
 
@@ -129,7 +137,10 @@ class MainActivity : FlutterActivity() {
         }, block)
     }
 
-    private companion object {
-        const val VOICE_STYLE = "im_nicola.bin"
+    companion object {
+        private const val VOICE_STYLE = "im_nicola.bin"
+
+        @Volatile var isInForeground = false
+            private set
     }
 }

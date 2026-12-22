@@ -5,6 +5,7 @@ import 'package:aura_core/aura_offline.dart';
 import '../platform/embedded_engine.dart';
 import '../state_management/game_controller_notifier.dart';
 import '../state_management/ui_failure_message.dart';
+import '../updates/update_install_controller.dart';
 import 'boot_menu_screen.dart';
 import 'first_run_model_setup_screen.dart';
 
@@ -34,6 +35,9 @@ class AppStartupGate extends StatefulWidget {
   /// Motore interno all'app (Android); se assente si usa `llama-server`.
   final EmbeddedEngine? embeddedEngine;
 
+  /// Installazione automatica degli aggiornamenti, inoltrata al [BootMenuScreen].
+  final UpdateInstallController? updateInstall;
+
   const AppStartupGate({
     super.key,
     required this.notifier,
@@ -44,6 +48,7 @@ class AppStartupGate extends StatefulWidget {
     this.onDisconnect,
     this.initialStartupDestination,
     this.embeddedEngine,
+    this.updateInstall,
   });
 
   @override
@@ -253,6 +258,7 @@ class _AppStartupGateState extends State<AppStartupGate> {
           firstRunFacade: widget.firstRunFacade ??
               (widget.embeddedEngine == null ? services.firstRunFacade : null),
           embeddedEngine: widget.embeddedEngine,
+          updateInstall: widget.updateInstall,
           inferenceFacade: services.inferenceFacade,
           services: services,
           onDisconnect: widget.onDisconnect,

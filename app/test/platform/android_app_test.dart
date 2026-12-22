@@ -14,6 +14,8 @@ import 'package:flutter_test/flutter_test.dart';
 import 'dart:async';
 import 'dart:io';
 
+import '../support/fake_update_installer.dart';
+
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   const channel = MethodChannel('aura/llm');
@@ -238,6 +240,51 @@ void main() {
     final notifier = (await start()).notifier;
     await notifier.shutdown();
     expect(calls.last.method, 'unload');
+  });
+
+  group('regia degli aggiornamenti', () {
+    Matcher disposed() => throwsA(isA<FlutterError>());
+    void listen(AuraApp app) => app.updateInstall!.addListener(() {});
+
+    test('c\'è sempre e usa l\'installatore ricevuto', () async {
+      expect((await createAndroidApp()).updateInstall, isNotNull);
+      final log = <String>[];
+      final app =
+          await createAndroidApp(updateInstaller: FakeUpdateInstaller(log));
+      // Una build di sviluppo non interroga mai la piattaforma.
+      await app.updateInstall!.refreshPermission();
+      expect(log, isEmpty);
+      listen(app);
+      await app.notifier.shutdown();
+    });
+
+    test('si chiude con il notifier, prima di lui', () async {
+      final app = await start();
+      app.notifier.dispose();
+      expect(() => listen(app), disposed());
+    });
+
+    test('si chiude con lo spegnimento, anche se il motore non è partito',
+        () async {
+      loadError = 'modelMissing';
+      final app = await start(failing: true);
+      await expectLater(app.embeddedEngine!.initialize(), throwsA(anything));
+      listen(app);
+      await app.notifier.shutdown();
+      expect(() => listen(app), disposed());
+    });
+
+    testWidgets('dall\'app arriva fino al menu', (tester) async {
+      tester.view.physicalSize = const Size(1600, 1200);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      final app = (await tester.runAsync(start))!;
+      await tester.pumpWidget(app);
+      await tester.pump(const Duration(milliseconds: 300));
+      final menu = tester.widget<BootMenuScreen>(find.byType(BootMenuScreen));
+      expect(menu.updateInstall, same(app.updateInstall));
+      await tester.pumpWidget(const SizedBox());
+    });
   });
 
   group('schermata di avvio', () {

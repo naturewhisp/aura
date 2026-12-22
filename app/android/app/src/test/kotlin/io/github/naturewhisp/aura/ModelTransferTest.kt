@@ -123,6 +123,37 @@ class ModelTransferTest {
 
     @Test fun `scartare senza cartella non fa nulla`() = discard(null)
 
+    @Test fun `scartare non tocca il segnaposto di un'installazione`() {
+        updateFiles("a.apk", UpdateMarker.NAME)
+        discard(null)
+        assertEquals(setOf(UpdateMarker.NAME), remaining())
+    }
+
+    @Test fun `scartare un file dimentica il suo download fallito, conservarlo no`() {
+        transfers.claim(update, 0).fail(EngineException(EngineException.DOWNLOAD, ""))
+        discard("a.apk")
+        assertEquals(TransferPhase.FAILED, updateState.phase)
+        discard("b.apk")
+        assertEquals(TransferState(), updateState)
+    }
+
+    @Test fun `annullare dimentica il download fallito di un aggiornamento, non quello di un modello`() {
+        transfers.claim(update, 0).fail(EngineException(EngineException.DOWNLOAD, ""))
+        transfers.cancel { it.isUpdate }
+        assertEquals(TransferState(), updateState)
+        transfers.claim(model, 0).fail(EngineException(EngineException.DOWNLOAD, ""))
+        transfers.cancel { true }
+        assertEquals(TransferPhase.FAILED, modelState.phase)
+    }
+
+    @Test fun `scartare non dimentica un download chiesto nel frattempo`() {
+        transfers.claim(update, 0).fail(EngineException(EngineException.DOWNLOAD, ""))
+        transfers.cancel { it.isUpdate }
+        transfers.claim(newer, 5).enter(TransferPhase.DOWNLOADING)
+        transfers.discardUpdates(folder.root, null)
+        assertEquals(TransferState(TransferPhase.DOWNLOADING, "b.apk", 5), updateState)
+    }
+
     @Test fun `scartare toglie anche l'ultimo file scaricato`() {
         updateFiles("a.apk")
         val job = transfers.startJob(update, 0)!!

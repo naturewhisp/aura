@@ -138,11 +138,12 @@ internal fun isNoSpace(error: Throwable, usableBytes: Long, sizeBytes: Long): Bo
 class UpdateInstaller(context: Context) {
     private val context = context.applicationContext
     private val installer get() = context.packageManager.packageInstaller
+    private val marker = UpdateMarker(this.context.filesDir)
 
     fun install(apk: File, sizeBytes: Long, sha256: String) {
         var created: Int? = null
         try {
-            if (!apk.isFile) return UpdateInstallState.fail(EngineException.MODEL_MISSING)
+            if (!apk.isFile) return fail(EngineException.MODEL_MISSING)
             abandonStale()
             val params = PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL).apply {
                 setAppPackageName(context.packageName)
@@ -167,6 +168,8 @@ class UpdateInstaller(context: Context) {
                 Intent(context, UpdateInstallReceiver::class.java),
                 PendingIntent.FLAG_MUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
             )
+            // Subito prima: con un'installazione silenziosa Android può chiudere il processo da un momento all'altro.
+            marker.write()
             open.commit(result.intentSender)
             open.close()
         } catch (error: Exception) {
@@ -182,8 +185,14 @@ class UpdateInstaller(context: Context) {
                 }
             // Solo il tipo: il messaggio di Android può contenere percorsi.
             Log.w("AURA", "installazione esito=$code tipo=${error.javaClass.simpleName}")
-            UpdateInstallState.fail(code)
+            fail(code)
         }
+    }
+
+    /** Registra il fallimento e toglie il segnaposto: un'installazione fatta poi a mano non deve notificare. */
+    fun fail(code: String) {
+        UpdateInstallState.fail(code)
+        marker.clear()
     }
 
     /** Chiude le sessioni proprie che non servono più, per esempio rimaste da un avvio precedente. */
@@ -207,5 +216,6 @@ class UpdateInstallReceiver : BroadcastReceiver() {
             status,
             intent.getParcelableExtra(Intent.EXTRA_INTENT, Intent::class.java),
         )
+        UpdateMarker(context.filesDir).onResult(status)
     }
 }

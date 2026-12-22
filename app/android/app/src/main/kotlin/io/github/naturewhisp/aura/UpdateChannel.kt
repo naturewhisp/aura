@@ -49,7 +49,7 @@ class UpdateChannel(private val activity: MainActivity) : MethodChannel.MethodCa
     private fun install(fileName: String, sizeBytes: Long, sha256: String) {
         if (!UpdateInstallState.begin(fileName)) return
         val apk = updateFile(activity.filesDir, fileName)
-            ?: return UpdateInstallState.fail(EngineException.MODEL_MISSING)
+            ?: return installer.fail(EngineException.MODEL_MISSING)
         queue.execute { installer.install(apk, sizeBytes, sha256) }
     }
 
@@ -120,7 +120,6 @@ class UpdateChannel(private val activity: MainActivity) : MethodChannel.MethodCa
 
     private companion object {
         const val INVALID_NAME = "Nome di file non valido."
-
 
         /** Non [ModelTransfer.queue]: un download di un modello la occupa anche per decine di minuti. */
         val queue = Executors.newSingleThreadExecutor { Thread(it, "aura-update") }

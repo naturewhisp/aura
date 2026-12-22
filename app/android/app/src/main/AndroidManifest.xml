@@ -46,6 +46,14 @@
         <receiver
             android:name=".UpdateInstallReceiver"
             android:exported="false"/>
+        <!-- Non esportato: questo annuncio lo manda solo il sistema, che lo consegna lo stesso. -->
+        <receiver
+            android:name=".UpdatedReceiver"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED"/>
+            </intent-filter>
+        </receiver>
         <!-- Don't delete the meta-data below.
              This is used by the Flutter tool to generate GeneratedPluginRegistrant.java -->
         <meta-data

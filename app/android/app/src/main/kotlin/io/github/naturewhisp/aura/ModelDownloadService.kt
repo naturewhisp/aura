@@ -3,14 +3,12 @@ package io.github.naturewhisp.aura
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
-import android.app.PendingIntent
 import android.app.job.JobInfo
 import android.app.job.JobParameters
 import android.app.job.JobScheduler
 import android.app.job.JobService
 import android.content.ComponentName
 import android.content.Context
-import android.content.Intent
 import android.net.NetworkCapabilities
 import android.net.NetworkRequest
 import android.os.PersistableBundle
@@ -32,7 +30,7 @@ class ModelDownloadService : JobService() {
         notifications.createNotificationChannel(
             NotificationChannel(CHANNEL, "Download", NotificationManager.IMPORTANCE_LOW),
         )
-        setNotification(params, PROGRESS_ID, progress(store.partBytes, spec), JOB_END_NOTIFICATION_POLICY_REMOVE)
+        setNotification(params, AppNotifications.PROGRESS, progress(store.partBytes, spec), JOB_END_NOTIFICATION_POLICY_REMOVE)
 
         var shown = 0L
         val network = params.network
@@ -42,7 +40,7 @@ class ModelDownloadService : JobService() {
             onBytes = { bytes ->
                 if (transfer.progress(bytes) && bytes - shown >= NOTIFY_EVERY_BYTES) {
                     shown = bytes
-                    notifications.notify(PROGRESS_ID, progress(bytes, spec))
+                    notifications.notify(AppNotifications.PROGRESS, progress(bytes, spec))
                 }
             },
             onVerify = { transfer.enter(TransferPhase.VERIFYING) },
@@ -60,12 +58,15 @@ class ModelDownloadService : JobService() {
             outcome.fold({ transfer.enter(TransferPhase.IDLE) }, transfer::fail)
             if (outcome.getOrNull() == false) {
                 // Lavoro fermato: è il sistema a decidere se riavviarlo.
-                notifications.cancel(PROGRESS_ID)
+                notifications.cancel(AppNotifications.PROGRESS)
             } else {
                 // Se è stato sostituito all'ultimo momento, l'esito non interessa più.
                 if (transfer.isCurrent) {
                     val text = resultText(spec, outcome.isSuccess)
-                    notifications.notify(RESULT_ID, builder(text).setAutoCancel(true).build())
+                    notifications.notify(
+                        AppNotifications.downloadResult(spec),
+                        builder(text).setAutoCancel(true).build(),
+                    )
                 }
                 jobFinished(params, false)
             }
@@ -94,22 +95,17 @@ class ModelDownloadService : JobService() {
         else -> "Download interrotto: apri A.U.R.A. per riprovare."
     }
 
-    private fun builder(text: String): Notification.Builder {
-        val open = Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP)
-        return Notification.Builder(this, CHANNEL)
-            .setSmallIcon(android.R.drawable.stat_sys_download)
-            .setContentTitle("A.U.R.A.")
-            .setContentText(text)
-            .setOnlyAlertOnce(true)
-            .setContentIntent(PendingIntent.getActivity(this, 0, open, PendingIntent.FLAG_IMMUTABLE))
-    }
+    private fun builder(text: String) = Notification.Builder(this, CHANNEL)
+        .setSmallIcon(android.R.drawable.stat_sys_download)
+        .setContentTitle("A.U.R.A.")
+        .setContentText(text)
+        .setOnlyAlertOnce(true)
+        .setContentIntent(AppNotifications.openApp(this))
 
     companion object {
         private const val TAG = "AURA"
         private const val CHANNEL = "model-download"
         private const val JOB_ID = 7001
-        private const val PROGRESS_ID = 1
-        private const val RESULT_ID = 2
         private const val NOTIFY_EVERY_BYTES = 32L shl 20
 
         private fun scheduler(context: Context) = context.getSystemService(JobScheduler::class.java)
@@ -129,7 +125,7 @@ class ModelDownloadService : JobService() {
                 putString("sha256", spec.sha256)
                 putString("folder", spec.folder)
             }
-            context.getSystemService(NotificationManager::class.java).cancel(RESULT_ID)
+            context.getSystemService(NotificationManager::class.java).cancel(AppNotifications.downloadResult(spec))
             val job = JobInfo.Builder(JOB_ID, ComponentName(context, ModelDownloadService::class.java))
                 .setUserInitiated(true)
                 .setRequiredNetwork(network.build())

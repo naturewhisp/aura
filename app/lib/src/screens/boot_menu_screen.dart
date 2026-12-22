@@ -12,9 +12,12 @@ import '../state_management/ui_failure_message.dart';
 import '../audio/audio_manager.dart';
 import '../speech/voice_service.dart';
 import '../state_management/desktop_shell_controller.dart';
+import '../updates/update_install_controller.dart';
 import '../audio/boot_audio_service.dart';
 import '../widgets/audio_reactive_background.dart';
+import '../widgets/install_permission_dialog.dart';
 import '../widgets/overwrite_session_dialog.dart';
+import '../widgets/update_install_line.dart';
 import 'first_run_model_setup_screen.dart';
 import 'new_connection_briefing_screen.dart';
 import '../platform/desktop_shell_provider.dart';
@@ -63,6 +66,9 @@ class BootMenuScreen extends StatefulWidget {
   /// Motore interno all'app (Android); se presente non si rileva `llama-server`.
   final EmbeddedEngine? embeddedEngine;
 
+  /// Installazione automatica degli aggiornamenti; `null` dove non esiste.
+  final UpdateInstallController? updateInstall;
+
   /// Costruisce una schermata [BootMenuScreen] a partire dal notifier.
   const BootMenuScreen({
     super.key,
@@ -77,6 +83,7 @@ class BootMenuScreen extends StatefulWidget {
     this.onDisconnect,
     this.startupSetupState,
     this.embeddedEngine,
+    this.updateInstall,
   });
 
   @override
@@ -90,7 +97,19 @@ class BootMenuScreen extends StatefulWidget {
 class _BootMenuScreenState extends State<BootMenuScreen>
     with SingleTickerProviderStateMixin {
   /// Sotto-schermata attiva all'interno del menu di avvio ("boot", "menu", "replays", "replay_detail", "settings").
-  String _subScreen = "boot";
+  String get _subScreen => _currentSubScreen;
+  String _currentSubScreen = "boot";
+  set _subScreen(String value) {
+    _currentSubScreen = value;
+    _reportMenuVisible();
+    if (value == "settings") _refreshInstallPermission();
+  }
+
+  AppLifecycleListener? _lifecycle;
+
+  /// Nessuna finestra di dialogo o altra schermata sopra questa.
+  bool _isRouteOnTop = false;
+  bool _permissionDialogOpen = false;
 
   // Campi relativi all'animazione di boot
   final List<String> _bootLines = [];
@@ -164,6 +183,12 @@ class _BootMenuScreenState extends State<BootMenuScreen>
   void initState() {
     super.initState();
     _subScreen = widget.initialSubScreen;
+    if (widget.updateInstall != null) {
+      _lifecycle = AppLifecycleListener(
+        onStateChange: (_) => _reportMenuVisible(),
+        onResume: _refreshInstallPermission,
+      );
+    }
     if (_subScreen == "boot") {
       _bootFuture ??= _runBootSequence();
     } else {
@@ -178,7 +203,32 @@ class _BootMenuScreenState extends State<BootMenuScreen>
   }
 
   @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _isRouteOnTop = ModalRoute.isCurrentOf(context) ?? true;
+    _reportMenuVisible();
+  }
+
+  /// L'aggiornamento chiude l'app: parte solo se l'utente sta guardando il menu.
+  /// Una voce appena scelta conta già come uscita, anche se ancora lampeggia.
+  void _reportMenuVisible() {
+    final state = WidgetsBinding.instance.lifecycleState;
+    widget.updateInstall?.setMenuVisible(_currentSubScreen == "menu" &&
+        _isRouteOnTop &&
+        _flashingIndex == null &&
+        (state == null || state == AppLifecycleState.resumed));
+  }
+
+  /// Il permesso si cambia nelle impostazioni di Android, fuori dall'app.
+  void _refreshInstallPermission() {
+    final install = widget.updateInstall;
+    if (install != null) unawaited(install.refreshPermission());
+  }
+
+  @override
   void dispose() {
+    _lifecycle?.dispose();
+    widget.updateInstall?.setMenuVisible(false);
     _settingsDisplayNameController.dispose();
     _focusNode.dispose();
     super.dispose();
@@ -493,6 +543,7 @@ class _BootMenuScreenState extends State<BootMenuScreen>
     setState(() {
       _flashingIndex = index;
     });
+    _reportMenuVisible();
 
     int blinks = 0;
     Timer.periodic(const Duration(milliseconds: 60), (timer) {
@@ -505,6 +556,7 @@ class _BootMenuScreenState extends State<BootMenuScreen>
         setState(() {
           _flashingIndex = null;
         });
+        _reportMenuVisible();
         unawaited(_runOptionAction(index));
       } else {
         setState(() {
@@ -1132,7 +1184,15 @@ class _BootMenuScreenState extends State<BootMenuScreen>
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          _buildNewVersionLine(),
+          if (update != null && widget.updateInstall != null)
+            UpdateInstallLine(
+              controller: widget.updateInstall!,
+              version: update.manifest.version,
+              onOpenPage: () => unawaited(_openExternalUrl(update.pageUrl)),
+              fallback: _buildNewVersionLine(),
+            )
+          else
+            _buildNewVersionLine(),
           if (showNotice)
             InkWell(
               key: const Key('update_notice_line'),
@@ -1752,7 +1812,7 @@ class _BootMenuScreenState extends State<BootMenuScreen>
             fontSize: 12.0,
           ),
         )
-      else
+      else ...[
         _buildToggleSetting(
           "CONTROLLA AGGIORNAMENTI",
           "Una volta al giorno chiede a GitHub se c'è una versione nuova. Nessun dato personale viene inviato",
@@ -1763,6 +1823,14 @@ class _BootMenuScreenState extends State<BootMenuScreen>
             });
           },
         ),
+        if (widget.updateInstall case final install?) ...[
+          const SizedBox(height: 12.0),
+          ListenableBuilder(
+            listenable: install,
+            builder: (context, _) => _buildAutoInstallSetting(install),
+          ),
+        ],
+      ],
       const SizedBox(height: 12.0),
       Align(
         alignment: Alignment.centerLeft,
@@ -1772,6 +1840,67 @@ class _BootMenuScreenState extends State<BootMenuScreen>
         ),
       ),
     ];
+  }
+
+  Widget _buildAutoInstallSetting(UpdateInstallController install) {
+    final isAllowed = install.isAllowedOnThisVersion;
+    final isAvailable = isAllowed && widget.notifier.updateCheckEnabled;
+    // Spenta anche in vista quando non può agire.
+    final isOn = isAvailable && widget.notifier.updateAutoInstall;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        _buildToggleSetting(
+          "INSTALLA AUTOMATICAMENTE",
+          isAllowed
+              ? "Scarica con il Wi-Fi la versione ufficiale nuova (circa 230 MB) e la installa dal menu, mai durante una partita"
+              : "Non disponibile sulle versioni di prova",
+          isOn,
+          !isAvailable
+              ? null
+              : (val) => unawaited(val
+                  ? _enableAutoInstall(install)
+                  : install.setEnabled(false)),
+        ),
+        // `null` vuol dire non ancora letto: non si dà per mancante.
+        if (isOn && install.canInstall == false) ...[
+          const SizedBox(height: 8.0),
+          const Text(
+            'Manca il permesso: Android chiederà conferma a ogni aggiornamento',
+            style: TextStyle(
+              fontFamily: 'monospace',
+              color: Color(0xFFFFB000),
+              fontSize: 12.0,
+            ),
+          ),
+          const SizedBox(height: 8.0),
+          _buildRetroLinkButton(
+              "CONCEDI", () => unawaited(_enableAutoInstall(install))),
+        ],
+      ],
+    );
+  }
+
+  /// Accende l'installazione automatica. Senza il permesso lo spiega prima di
+  /// aprire la pagina di Android; se l'utente rinuncia non cambia nulla.
+  Future<void> _enableAutoInstall(UpdateInstallController install) async {
+    if (_permissionDialogOpen) return;
+    _permissionDialogOpen = true;
+    try {
+      await install.refreshPermission();
+      if (!mounted || _subScreen != "settings") return;
+      if (install.canInstall != true) {
+        final accepted = await InstallPermissionDialog.show(context);
+        if (mounted) _focusNode.requestFocus();
+        if (!accepted) return;
+        await install.setEnabled(true);
+        await install.openPermissionSettings();
+      } else {
+        await install.setEnabled(true);
+      }
+    } finally {
+      _permissionDialogOpen = false;
+    }
   }
 
   List<Widget> _buildEmbeddedEngineSettings() {
@@ -2191,19 +2320,18 @@ class _BootMenuScreenState extends State<BootMenuScreen>
                   fontFamily: 'monospace',
                   color: isEnabled
                       ? const Color(0xFF00FF66)
-                      : const Color(0xFF444444),
+                      : const Color(0xFF4D9966),
                   fontWeight: FontWeight.bold,
                   fontSize: 14.0,
                 ),
               ),
               const SizedBox(height: 2.0),
+              // Leggibile anche da disattivata: spiega perché lo è.
               Text(
                 desc,
-                style: TextStyle(
+                style: const TextStyle(
                   fontFamily: 'monospace',
-                  color: isEnabled
-                      ? const Color(0xFF009944)
-                      : const Color(0xFF333333),
+                  color: Color(0xFF009944),
                   fontSize: 12.0,
                 ),
               ),

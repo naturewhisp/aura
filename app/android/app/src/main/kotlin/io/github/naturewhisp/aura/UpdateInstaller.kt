@@ -30,6 +30,7 @@ object UpdateInstallState {
 
     /** Finestra di conferma di Android ancora da aprire. */
     @Volatile var confirmation: Intent? = null
+        private set
 
     /** Presente solo mentre l'Activity è in primo piano. */
     @Volatile var onConfirmation: (() -> Unit)? = null
@@ -52,6 +53,8 @@ object UpdateInstallState {
 
     @Synchronized
     fun fail(code: String) {
+        // Chiude la sessione: gli esiti che Android manda ancora non riscrivono l'errore.
+        sessionId = null
         confirmation = null
         errorCode = code
         phase = Phase.FAILED
@@ -63,6 +66,7 @@ object UpdateInstallState {
         if (id != sessionId) return
         when {
             status == PackageInstaller.STATUS_SUCCESS -> {
+                sessionId = null
                 confirmation = null
                 phase = Phase.IDLE
             }
@@ -120,7 +124,8 @@ internal fun updateFile(filesDir: File, fileName: String): File? {
 internal fun isNoSpace(error: Throwable, usableBytes: Long, sizeBytes: Long): Boolean {
     if (error !is IOException) return false
     val message = error.message.orEmpty()
-    return "ENOSPC" in message || "not enough space" in message || usableBytes < sizeBytes
+    return "ENOSPC" in message || "not enough space" in message || "Failed to allocate" in message ||
+        usableBytes < sizeBytes
 }
 
 /** Installa un APK scaricato tramite una sessione di [PackageInstaller]. Da usare fuori dal thread principale. */
@@ -129,7 +134,7 @@ class UpdateInstaller(context: Context) {
     private val installer get() = context.packageManager.packageInstaller
 
     fun install(apk: File, sizeBytes: Long, sha256: String) {
-        var session: PackageInstaller.Session? = null
+        var created: Int? = null
         try {
             if (!apk.isFile) return UpdateInstallState.fail(EngineException.MODEL_MISSING)
             abandonStale()
@@ -140,9 +145,9 @@ class UpdateInstaller(context: Context) {
                 setPackageSource(PackageInstaller.PACKAGE_SOURCE_OTHER)
             }
             val id = installer.createSession(params)
+            created = id
             UpdateInstallState.sessionId = id
             val open = installer.openSession(id)
-            session = open
             apk.inputStream().use { source ->
                 open.openWrite("base.apk", 0, sizeBytes).use { target ->
                     copyVerified(source, target, sizeBytes, sha256)
@@ -159,9 +164,12 @@ class UpdateInstaller(context: Context) {
             open.commit(result.intentSender)
             open.close()
         } catch (error: Exception) {
-            runCatching { session?.abandon() }
+            // Prima di abbandonare, che libera i byte già copiati.
+            val usable = context.filesDir.usableSpace
+            // Per id: vale anche se la sessione è stata creata ma non si è aperta.
+            created?.let { runCatching { installer.abandonSession(it) } }
             val code = (error as? EngineException)?.code
-                ?: if (isNoSpace(error, context.filesDir.usableSpace, sizeBytes)) {
+                ?: if (isNoSpace(error, usable, sizeBytes)) {
                     EngineException.NO_SPACE
                 } else {
                     INSTALL_FAILED

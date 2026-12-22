@@ -75,6 +75,7 @@ class UpdateInstallerTest {
     @Test fun `riconosce lo spazio finito`() {
         assertTrue(isNoSpace(IOException("write failed: ENOSPC (No space left on device)"), Long.MAX_VALUE, 10))
         assertTrue(isNoSpace(IOException("Requested internal only, but not enough space"), Long.MAX_VALUE, 10))
+        assertTrue(isNoSpace(IOException("Failed to allocate 10 because only 5 allocatable"), Long.MAX_VALUE, 10))
         assertTrue(isNoSpace(IOException("altro"), 5, 10))
         assertFalse(isNoSpace(IOException("altro"), Long.MAX_VALUE, 10))
         assertFalse(isNoSpace(SecurityException("space"), 5, 10))
@@ -96,6 +97,16 @@ class UpdateInstallerTest {
         UpdateInstallState.onResult(7, PackageInstaller.STATUS_FAILURE_ABORTED, null)
         assertEquals(UpdateInstallState.Phase.FAILED, UpdateInstallState.phase)
         assertEquals("declined", UpdateInstallState.errorCode)
+    }
+
+    @Test fun `un esito arrivato dopo il fallimento non lo sovrascrive`() {
+        UpdateInstallState.begin("a.apk")
+        UpdateInstallState.sessionId = 10
+        UpdateInstallState.fail("installFailed")
+        // Abbandonando la sessione Android manda ABORTED, a volte due volte.
+        repeat(2) { UpdateInstallState.onResult(10, PackageInstaller.STATUS_FAILURE_ABORTED, null) }
+        assertEquals(UpdateInstallState.Phase.FAILED, UpdateInstallState.phase)
+        assertEquals("installFailed", UpdateInstallState.errorCode)
     }
 
     @Test fun `conferma richiesta senza finestra da aprire, fallisce`() {

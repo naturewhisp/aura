@@ -173,11 +173,9 @@ final class UpdateInstallController extends ChangeNotifier {
   /// Il conto si ferma subito, ma gli ascoltatori si avvisano dopo: chi chiama
   /// può essere una schermata in costruzione o in chiusura.
   void setMenuVisible(bool visible) {
-    // Anche se era già falso: una richiesta fatta mentre si esce non resta in
-    // sospeso fino al ritorno.
-    if (!visible) _cancelLaunch();
     if (_menuVisible == visible) return;
     _menuVisible = visible;
+    if (!visible) _cancelLaunch();
     scheduleMicrotask(_wake);
   }
 
@@ -190,8 +188,11 @@ final class UpdateInstallController extends ChangeNotifier {
 
   /// Installa appena possibile, anche dopo un rifiuto o un fallimento; se il
   /// file non c'è prima lo scarica. Vale solo per questo tentativo.
+  ///
+  /// Con il menu non in vista si ignora: il pulsante si vede ancora mentre si
+  /// apre una partita, e l'installazione partirebbe sopra di essa.
   Future<void> installNow() async {
-    if (_target == null) return;
+    if (_target == null || !_menuVisible) return;
     if (_stage == _Stage.install &&
         _status.phase != UpdateInstallPhase.needsConfirmation) {
       return;
@@ -358,8 +359,9 @@ final class UpdateInstallController extends ChangeNotifier {
     return status;
   }
 
-  /// L'installazione avviata prima di spegnere l'opzione o di cambiare
-  /// versione: finché non finisce, il suo file serve e non si inizia altro.
+  /// Installazione che nessuna fase segue più, perché si è spenta l'opzione o è
+  /// cambiata la versione: finché non finisce, il suo file serve e non si inizia
+  /// altro.
   Future<void> _awaitPrevious(UpdatePackage package, int generation) async {
     if (!_pollDue) return;
     _pollDue = false;
@@ -372,7 +374,9 @@ final class UpdateInstallController extends ChangeNotifier {
     final target = _target;
     final generation = _generation;
     final previous = _installing;
-    if (previous != null && previous.fileName != target?.package.fileName) {
+    // Bloccata: era una richiesta dell'utente, dimenticata spegnendo l'opzione.
+    if (previous != null &&
+        (_isBlocked || previous.fileName != target?.package.fileName)) {
       return _awaitPrevious(previous, generation);
     }
     if (target == null) return _cleanUp();

@@ -76,21 +76,28 @@ void main() {
     await tester.pumpWidget(GameControllerProvider(
       notifier: notifier,
       child: MaterialApp(
-        home: BootMenuScreen(
-          notifier: notifier,
-          dependencyService: const FakeLlamaServerDependencyService(),
-          audioService: _SilentAudio(),
-          initialSubScreen: sub,
-          updateInstall: withController ? controller : null,
-          embeddedEngine: EmbeddedEngine(
-            label: () => 'MOTORE DI PROVA',
-            isConfigured: () async => true,
-            initialize: () async => const ModelInitializationResult(
-              status: ModelInitializationStatus.online,
-              activeProfile: 'prova',
-            ),
-            buildSetup: ({required onComplete, onCancel}) => const SizedBox(),
-          ),
+        // Come in main.dart: aperta la partita, il menu sparisce.
+        home: ListenableBuilder(
+          listenable: notifier,
+          builder: (context, _) => notifier.currentScreen == 'terminal'
+              ? const Text('PARTITA')
+              : BootMenuScreen(
+                  notifier: notifier,
+                  dependencyService: const FakeLlamaServerDependencyService(),
+                  audioService: _SilentAudio(),
+                  initialSubScreen: sub,
+                  updateInstall: withController ? controller : null,
+                  embeddedEngine: EmbeddedEngine(
+                    label: () => 'MOTORE DI PROVA',
+                    isConfigured: () async => true,
+                    initialize: () async => const ModelInitializationResult(
+                      status: ModelInitializationStatus.online,
+                      activeProfile: 'prova',
+                    ),
+                    buildSetup: ({required onComplete, onCancel}) =>
+                        const SizedBox(),
+                  ),
+                ),
         ),
       ),
     ));
@@ -532,6 +539,70 @@ void main() {
       });
     }
 
+    for (final label in [
+      'RIPRISTINA CONNESSIONE',
+      'PROGETTO SINDROME (TUTORIAL)',
+    ]) {
+      for (final duringFlash in [true, false]) {
+        testWidgets(
+            '$label e poi [INSTALLA ORA] '
+            '${duringFlash ? 'nel lampeggio' : 'nel caricamento'}: '
+            'si apre la partita e basta', (tester) async {
+          notifier
+            ..saved = label.startsWith('RIPRISTINA')
+            ..opens = true;
+          final gate = notifier.gate = Completer<void>();
+          ready();
+          await show(tester);
+          await seconds(tester, 3);
+          final counts = <int?>[];
+          controller.addListener(() => counts.add(controller.secondsLeft));
+
+          await tapText(tester, label);
+          if (duringFlash) await tester.tap(find.text(installNow));
+          for (var i = 0; i < 10; i++) {
+            await tester.pump(const Duration(milliseconds: 60));
+          }
+          if (!duringFlash) await tester.tap(find.text(installNow));
+          gate.complete();
+          await tester.pump();
+          await tester.pump();
+          expect(find.text('PARTITA'), findsOneWidget);
+          await seconds(tester, 15);
+          expect(count('install $apk'), 0);
+          // Il menu che sta sparendo non è mai tornato in vista.
+          expect(counts.nonNulls, isEmpty);
+
+          notifier.switchScreen('menu');
+          await tester.pump();
+          await tester.pump();
+          expect(controller.secondsLeft, 10);
+          expect(count('install $apk'), 0);
+          await close(tester);
+        });
+      }
+    }
+
+    testWidgets('controllo spento a metà: la riga spiega le voci disattivate',
+        (tester) async {
+      notifier.saved = true;
+      installer.statuses[apk] = phase(UpdateInstallPhase.installing);
+      await show(tester);
+      await notifier.toggleUpdateCheck(false);
+      notifier
+        ..availableUpdate = null
+        ..notifyListeners();
+      await seconds(tester, 2);
+      expect(find.text('INSTALLAZIONE IN CORSO'), findsOneWidget);
+      expect(find.textContaining('NUOVA VERSIONE'), findsNothing);
+      await choose(tester, 'RIPRISTINA CONNESSIONE');
+      expectInMenu();
+      installer.statuses.clear();
+      await seconds(tester, 2);
+      expect(find.text('INSTALLAZIONE IN CORSO'), findsNothing);
+      await close(tester);
+    });
+
     testWidgets('partita non aperta: il conto ricomincia', (tester) async {
       notifier.saved = true;
       ready();
@@ -811,6 +882,9 @@ class _Notifier extends GameControllerNotifier {
   final _Settings settings;
   bool saved = false;
 
+  /// Vero se l'apertura cambia davvero schermata.
+  bool opens = false;
+
   /// Tiene in sospeso l'apertura di una partita.
   Completer<void>? gate;
 
@@ -837,6 +911,7 @@ class _Notifier extends GameControllerNotifier {
   Future<void> _open(String entry) async {
     settings.log.add(entry);
     await gate?.future;
+    if (opens) switchScreen('terminal');
   }
 
   @override

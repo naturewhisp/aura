@@ -566,7 +566,9 @@ class _BootMenuScreenState extends State<BootMenuScreen>
         setState(() {
           _flashingIndex = null;
         });
-        unawaited(_runOptionAction(index).whenComplete(() {
+        unawaited(_runOptionAction(index).whenComplete(() async {
+          // Una partita aperta toglie questo menu solo al prossimo frame.
+          await WidgetsBinding.instance.endOfFrame;
           _openingOptions--;
           if (mounted) _reportMenuVisible();
         }));
@@ -1190,17 +1192,27 @@ class _BootMenuScreenState extends State<BootMenuScreen>
     final update = widget.notifier.availableUpdate;
     final showNotice = !widget.notifier.updateNoticeSeen &&
         !widget.notifier.isDevelopmentBuild;
-    if (update == null && !showNotice) return const SizedBox.shrink();
+    final install = widget.updateInstall;
+    // Anche senza più una versione da proporre: spiega le voci disattivate.
+    final showInstall =
+        install != null && (update != null || install.isInstalling);
+    if (update == null && !showNotice && !showInstall) {
+      return const SizedBox.shrink();
+    }
     return Padding(
       padding: const EdgeInsets.only(top: 6.0),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          if (update != null && widget.updateInstall != null)
+          if (showInstall)
             UpdateInstallLine(
-              controller: widget.updateInstall!,
-              version: update.manifest.version,
-              onOpenPage: () => unawaited(_openExternalUrl(update.pageUrl)),
+              controller: install,
+              version: update?.manifest.version,
+              onOpenPage: () {
+                if (update != null) {
+                  unawaited(_openExternalUrl(update.pageUrl));
+                }
+              },
               fallback: _buildNewVersionLine(),
             )
           else

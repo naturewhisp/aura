@@ -10,7 +10,10 @@ typedef _Action = (String label, VoidCallback onTap);
 /// Riga del menu con la versione nuova e lo stato della sua installazione.
 class UpdateInstallLine extends StatelessWidget {
   final UpdateInstallController controller;
-  final String version;
+
+  /// `null` se il controllo è stato spento durante l'installazione: resta solo
+  /// la riga che la segnala.
+  final String? version;
   final VoidCallback onOpenPage;
 
   /// Riga con il solo collegamento alla pagina: si mostra finché non c'è nulla
@@ -40,6 +43,7 @@ class UpdateInstallLine extends StatelessWidget {
     );
     // Prima di tutto: prosegue anche con l'opzione appena spenta.
     if (controller.isInstalling) return installing;
+    if (version == null) return null;
     final openPage = ('[APRI PAGINA]', onOpenPage);
     final failed = (
       const Text('AGGIORNAMENTO NON INSTALLATO', style: _style),
@@ -96,8 +100,10 @@ class UpdateInstallLine extends StatelessWidget {
           key: const Key('update_install_line'),
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Text('NUOVA VERSIONE DISPONIBILE: v$version', style: _style),
-            const SizedBox(height: 4.0),
+            if (version != null) ...[
+              Text('NUOVA VERSIONE DISPONIBILE: v$version', style: _style),
+              const SizedBox(height: 4.0),
+            ],
             status,
             if (actions.isNotEmpty)
               Wrap(

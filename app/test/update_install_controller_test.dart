@@ -932,14 +932,48 @@ void main() {
       expect(h.controller.isInstalling, isFalse);
     });
 
-    _test('richiesta fatta mentre si esce dal menu: al ritorno non vale più',
-        (h) async {
+    for (final (name, outcome) in [
+      ('fallita', _failed('installFailed')),
+      (
+        'in attesa della conferma',
+        _phase(UpdateInstallPhase.needsConfirmation, bytes: 1000)
+      ),
+    ]) {
+      _test('ritentata, poi opzione spenta e riaccesa: $name, si sblocca',
+          (h) async {
+        h.notifier.updateSkippedVersion = '0.8.0';
+        await h.start(menuVisible: true);
+        h.installer.afterDownload = _ready;
+        await h.controller.installNow();
+        await h.seconds(1);
+        expect(h.controller.isInstalling, isTrue);
+        await h.controller.setEnabled(false);
+        await h.controller.setEnabled(true);
+        // Finché risulta in corso lo stato si rilegge ogni secondo.
+        for (var i = 0; i < 5; i++) {
+          final before = h.installer.statusCalls;
+          await h.seconds(1);
+          expect(h.controller.isInstalling, isTrue);
+          expect(h.installer.statusCalls, greaterThan(before));
+        }
+        await h.native(_apk1, outcome);
+        await h.seconds(1);
+        expect(h.controller.isInstalling, isFalse);
+        expect(h.controller.canRetry, isTrue);
+        // Resta una versione rifiutata: da sola non riparte.
+        await h.seconds(20);
+        expect(h.count('install $_apk1'), 1);
+        await h.controller.installNow();
+        await h.seconds(2);
+        expect(h.count('install $_apk1'), 2);
+      });
+    }
+
+    _test('richiesta fatta con il menu non in vista: non vale mai', (h) async {
       h.installer.statuses[_apk1] = _ready;
       await h.start(menuVisible: true);
       h.controller.setMenuVisible(false);
       await h.controller.installNow();
-      // La schermata si chiude dopo la richiesta.
-      h.controller.setMenuVisible(false);
       await h.seconds(1);
       h.controller.setMenuVisible(true);
       await h.seconds(1);

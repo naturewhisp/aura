@@ -326,6 +326,89 @@ void main() {
       );
     });
 
+    group('stop() durante l\'avvio', () {
+      const files = FakeFileSystem(
+        existingFiles: {'llama-server.exe', 'model.gguf'},
+      );
+
+      test('in attesa del modello: ferma il processo e non ritenta', () async {
+        final launcher = _CountingLauncher();
+        final probe = _HeldHealthProbe();
+        final supervisor = LlamaServerProcessSupervisor(
+          configuration:
+              config.copyWith(startupTimeout: const Duration(minutes: 5)),
+          processLauncher: launcher,
+          portAllocator: const FakePortAllocator(),
+          healthProbe: probe,
+          fileSystem: files,
+        );
+
+        final start = expectLater(
+          supervisor.start(),
+          throwsA(isA<ManagedLlamaServerException>().having((e) => e.code,
+              'code', ManagedLlamaServerFailureCode.startupCancelled)),
+        );
+        await probe.asked.future;
+
+        await supervisor.stop();
+        expect(launcher.launched.single.isExited, isTrue);
+
+        probe.release();
+        await start;
+        expect(launcher.launched, hasLength(1));
+        expect(supervisor.state, LlamaServerSupervisorState.stopped);
+        expect(supervisor.failureCode, isNull);
+      });
+
+      test('mentre il processo sta nascendo: lo aspetta e lo ferma', () async {
+        final launcher = _CountingLauncher(held: true);
+        final supervisor = LlamaServerProcessSupervisor(
+          configuration: config,
+          processLauncher: launcher,
+          portAllocator: const FakePortAllocator(),
+          healthProbe: FakeLlamaServerHealthProbe(),
+          fileSystem: files,
+        );
+
+        final start = expectLater(
+            supervisor.start(), throwsA(isA<ManagedLlamaServerException>()));
+        await launcher.asked.future;
+
+        var stopped = false;
+        final stop = supervisor.stop().then((_) => stopped = true);
+        await pumpEventQueue();
+        expect(stopped, isFalse);
+
+        launcher.release();
+        await stop;
+        expect(launcher.launched.single.isExited, isTrue);
+        await start;
+        expect(supervisor.state, LlamaServerSupervisorState.stopped);
+      });
+
+      test('prima del lancio: il processo non parte', () async {
+        final launcher = _CountingLauncher();
+        final ports = _HeldPortAllocator();
+        final supervisor = LlamaServerProcessSupervisor(
+          configuration: config,
+          processLauncher: launcher,
+          portAllocator: ports,
+          healthProbe: FakeLlamaServerHealthProbe(),
+          fileSystem: files,
+        );
+
+        final start = expectLater(
+            supervisor.start(), throwsA(isA<ManagedLlamaServerException>()));
+        await ports.asked.future;
+        await supervisor.dispose();
+        ports.release.complete(8080);
+
+        await start;
+        expect(launcher.launched, isEmpty);
+        expect(supervisor.state, LlamaServerSupervisorState.disposed);
+      });
+    });
+
     test('getDiagnostics omits pid and allocatedPort', () async {
       final supervisor = LlamaServerProcessSupervisor(
         configuration: config,
@@ -512,4 +595,58 @@ void main() {
       expect(content, isNot(contains('Artifact ID:')));
     });
   });
+}
+
+/// Launcher che ricorda i processi creati e può restare fermo a metà lancio.
+class _CountingLauncher implements ProcessLauncher {
+  _CountingLauncher({bool held = false}) {
+    if (!held) release();
+  }
+
+  final asked = Completer<void>();
+  final _release = Completer<void>();
+  final launched = <FakeManagedProcess>[];
+
+  void release() => _release.complete();
+
+  @override
+  Future<ManagedProcess> start(ProcessLaunchRequest request) async {
+    if (!asked.isCompleted) asked.complete();
+    await _release.future;
+    final process = FakeManagedProcess(pid: 5000 + launched.length);
+    launched.add(process);
+    return process;
+  }
+}
+
+/// Probe che resta in attesa della prima risposta, come un modello in caricamento.
+class _HeldHealthProbe extends FakeLlamaServerHealthProbe {
+  _HeldHealthProbe() : super(isResponsive: false);
+
+  final asked = Completer<void>();
+  final _release = Completer<void>();
+
+  void release() => _release.complete();
+
+  @override
+  Future<HealthProbeResult> probe({
+    required Uri baseUri,
+    String? expectedModelAlias,
+    Duration timeout = const Duration(seconds: 2),
+  }) async {
+    if (!asked.isCompleted) asked.complete();
+    await _release.future;
+    return super.probe(baseUri: baseUri);
+  }
+}
+
+class _HeldPortAllocator implements PortAllocator {
+  final asked = Completer<void>();
+  final release = Completer<int>();
+
+  @override
+  Future<int> allocatePort({int? preferredPort, String host = '127.0.0.1'}) {
+    asked.complete();
+    return release.future;
+  }
 }

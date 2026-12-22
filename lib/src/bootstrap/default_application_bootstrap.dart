@@ -76,6 +76,7 @@ class DefaultApplicationBootstrap implements ApplicationBootstrap {
       }
 
       final result = await _executeBootstrapPath(request, config);
+      _checkNotDisposed();
       _bootstrapped = true;
       completer.complete(result);
       return result;
@@ -97,6 +98,18 @@ class DefaultApplicationBootstrap implements ApplicationBootstrap {
     } finally {
       _activeBootstrap = null;
     }
+  }
+
+  /// Interrompe il bootstrap se nel frattempo è stata chiesta la dismissione:
+  /// da lì in poi non deve nascere nessun altro processo.
+  void _checkNotDisposed() {
+    if (!_disposed) return;
+    throw const ApplicationBootstrapException(
+      ApplicationBootstrapFailure(
+        code: ApplicationBootstrapFailureCode.alreadyDisposed,
+        message: 'Bootstrap interrotto: il composition root è stato dismesso.',
+      ),
+    );
   }
 
   Future<ApplicationBootstrapResult> _executeBootstrapPath(
@@ -705,6 +718,7 @@ class DefaultApplicationBootstrap implements ApplicationBootstrap {
     await processRegistry.cleanupStaleProcesses(
       currentOwnerInstanceId: sessionId,
     );
+    _checkNotDisposed();
 
     // ---------- ACTOR ----------
     _validateDualRoleConfig(topology.actor.serverConfiguration, fileSystem);
@@ -748,6 +762,8 @@ class DefaultApplicationBootstrap implements ApplicationBootstrap {
         e,
       );
     }
+
+    _checkNotDisposed();
 
     // ---------- MODELLO CONDIVISO ----------
     // Stesso file GGUF per entrambi i ruoli: un solo processo serve Actor ed

@@ -42,6 +42,9 @@ abstract final class UpdateInstallError {
   /// aziendale o per la sua protezione.
   static const String blocked = 'blocked';
 
+  /// L'installazione avviata, anche in un avvio precedente, non è riuscita.
+  static const String notInstalled = 'notInstalled';
+
   /// Sul dispositivo manca spazio: vedi [UpdateInstallStatus.missingBytes].
   static const String noSpace = 'noSpace';
 

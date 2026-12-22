@@ -65,8 +65,9 @@ void main() {
     String sub = 'menu',
     double scale = 1,
     bool withController = true,
+    Size size = const Size(360, 640),
   }) async {
-    tester.view.physicalSize = const Size(360, 640);
+    tester.view.physicalSize = size;
     tester.view.devicePixelRatio = 1;
     tester.platformDispatcher.textScaleFactorTestValue = scale;
     addTearDown(tester.view.reset);
@@ -689,11 +690,57 @@ void main() {
     });
   });
 
+  /// Installatore e pacchetto della copia installata su Windows. La
+  /// disposizione resta quella stretta: i testi dipendono solo dalla
+  /// piattaforma dell'installatore.
+  void createWindows({String version = '0.7.0', bool enabled = true}) {
+    create(
+      version: version,
+      enabled: enabled,
+      platform: UpdatePackagePlatform.windowsInstaller,
+    );
+    installer.platform = UpdatePackagePlatform.windowsInstaller;
+  }
+
+  group('riga del menu su Windows', () {
+    for (final (name, error, text) in [
+      (
+        'installer bloccato',
+        UpdateInstallError.blocked,
+        'AGGIORNAMENTO NON INSTALLATO\nBLOCCATO DA WINDOWS O DALL\'ANTIVIRUS'
+      ),
+      (
+        'installazione non riuscita',
+        UpdateInstallError.notInstalled,
+        'AGGIORNAMENTO NON INSTALLATO'
+      ),
+    ]) {
+      testWidgets('$name: motivo, [RIPROVA] e [APRI PAGINA]', (tester) async {
+        createWindows();
+        installer.statuses[apk] =
+            UpdateInstallStatus(phase: UpdateInstallPhase.failed, error: error);
+        installer.afterDownload =
+            UpdateInstallStatus(phase: UpdateInstallPhase.failed, error: error);
+        await show(tester);
+        await seconds(tester, 2);
+        expect(find.text(text), findsOneWidget);
+        expect(find.text('[RIPROVA]'), findsOneWidget);
+        expect(find.text(openPage), findsOneWidget);
+        await close(tester);
+      });
+    }
+  });
+
   group('impostazioni', () {
     Future<void> settings(WidgetTester tester,
-        {double scale = 1, bool withController = true}) async {
+        {double scale = 1,
+        bool withController = true,
+        Size size = const Size(360, 640)}) async {
       await show(tester,
-          sub: 'settings', scale: scale, withController: withController);
+          sub: 'settings',
+          scale: scale,
+          withController: withController,
+          size: size);
       await tester.scrollUntilVisible(
           find.text('ULTIMA VERSIONE UFFICIALE'), 150,
           scrollable: find.byType(Scrollable).first);
@@ -887,6 +934,55 @@ void main() {
       await settings(tester);
       expect(controller.canInstall, isNull);
       expect(find.text(missing), findsNothing);
+      await close(tester);
+    });
+
+    const windowsOption =
+        'Scarica la versione ufficiale nuova (circa 1 GB) e la installa dal '
+        'menu, mai durante una partita';
+
+    for (final scale in [1.0, 1.3]) {
+      testWidgets('su Windows dice quanto si scarica (testo $scale)',
+          (tester) async {
+        createWindows();
+        await settings(tester, scale: scale);
+        expect(find.text(windowsOption), findsOneWidget);
+        expect(find.textContaining('230 MB'), findsNothing);
+        expect(find.text(missing), findsNothing);
+        await close(tester);
+      });
+    }
+
+    testWidgets('su Windows il testo sta anche nella finestra desktop',
+        (tester) async {
+      createWindows();
+      debugMobileLayoutOverride = false;
+      await settings(tester, size: const Size(600, 900));
+      expect(find.text(windowsOption), findsOneWidget);
+      await close(tester);
+    });
+
+    testWidgets('su Windows si accende senza riquadro né permesso',
+        (tester) async {
+      createWindows(enabled: false);
+      await settings(tester);
+      await toggle(tester);
+      expect(find.text(dialogTitle), findsNothing);
+      expect(find.text(missing), findsNothing);
+      expect(notifier.updateAutoInstall, isTrue);
+      expect(count('requestPermission'), 0);
+      await close(tester);
+    });
+
+    testWidgets('su Windows, versione di prova installata: disattivata',
+        (tester) async {
+      createWindows(version: '0.8.0-rc.1');
+      await settings(tester);
+      expect(readSwitch(tester).onChanged, isNull);
+      expect(readSwitch(tester).value, isFalse);
+      expect(
+          find.text('Non disponibile sulle versioni di prova'), findsOneWidget);
+      expect(find.text(windowsOption), findsNothing);
       await close(tester);
     });
 

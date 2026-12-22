@@ -538,7 +538,7 @@ class _BootMenuScreenState extends State<BootMenuScreen>
     });
   }
 
-  /// Durante un'installazione Android può chiudere l'app: niente partite né
+  /// Durante un'installazione l'app può chiudersi: niente partite né
   /// letture. Impostazioni e uscita restano, per non bloccare l'utente.
   bool _isOptionBlocked(int index) =>
       (index == 2 && !widget.notifier.activeSessionExists) ||
@@ -1932,9 +1932,11 @@ class _BootMenuScreenState extends State<BootMenuScreen>
       children: [
         _buildToggleSetting(
           "INSTALLA AUTOMATICAMENTE",
-          isAllowed
-              ? "Scarica con il Wi-Fi la versione ufficiale nuova (circa 230 MB) e la installa dal menu, mai durante una partita"
-              : "Non disponibile sulle versioni di prova",
+          !isAllowed
+              ? "Non disponibile sulle versioni di prova"
+              : install.platform == UpdatePackagePlatform.windowsInstaller
+                  ? "Scarica la versione ufficiale nuova (circa 1 GB) e la installa dal menu, mai durante una partita"
+                  : "Scarica con il Wi-Fi la versione ufficiale nuova (circa 230 MB) e la installa dal menu, mai durante una partita",
           isOn,
           !isAvailable
               ? null

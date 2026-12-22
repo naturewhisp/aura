@@ -2,6 +2,17 @@ import 'dart:async';
 import 'dart:io';
 import 'provisioning_io_exception.dart';
 
+/// Scrittura in coda a un file tenuto aperto per tutta la sessione.
+///
+/// I byte di [write] sono consegnati al sistema quando il suo `Future` termina;
+/// come [ProvisioningFileSystem.appendBytes], non forza la scrittura sul disco.
+abstract interface class ProvisioningAppendSession {
+  Future<void> write(List<int> bytes);
+
+  /// Chiude il file: solo dopo si può eliminare, troncare o rinominare.
+  Future<void> close();
+}
+
 /// Abilitatore astratto di I/O filesystem per isolamento architetturalmente completo e testabilità.
 abstract class ProvisioningFileSystem {
   /// Ritorna true se il file esiste al percorso specificato.
@@ -72,6 +83,12 @@ abstract class ProvisioningFileSystem {
 
   /// Aggiunge byte in coda ad un file esistente o lo crea se non esiste (append I/O).
   Future<void> appendBytes(String path, List<int> bytes);
+
+  /// Apre [path] per aggiungere byte in coda, creandolo se non esiste.
+  ///
+  /// Da preferire ad [appendBytes] per molti blocchi dello stesso file: riaprirlo
+  /// ogni volta fa riesaminare tutto il file all'antivirus, se è un eseguibile.
+  Future<ProvisioningAppendSession> openAppend(String path);
 
   /// Tronca un file all'esatto numero di byte [length].
   Future<void> truncateFile(String path, int length);
@@ -383,6 +400,17 @@ final class LocalProvisioningFileSystem implements ProvisioningFileSystem {
   }
 
   @override
+  Future<ProvisioningAppendSession> openAppend(String path) async {
+    try {
+      final file = File(path);
+      await file.parent.create(recursive: true);
+      return _LocalAppendSession(await file.open(mode: FileMode.append));
+    } catch (_) {
+      throw const ProvisioningIoException(operation: 'openAppend');
+    }
+  }
+
+  @override
   Future<void> truncateFile(String path, int length) async {
     try {
       final file = File(path);
@@ -417,6 +445,30 @@ final class LocalProvisioningFileSystem implements ProvisioningFileSystem {
       await source.rename(targetPath);
     } catch (_) {
       throw const ProvisioningIoException(operation: 'renameFile');
+    }
+  }
+}
+
+final class _LocalAppendSession implements ProvisioningAppendSession {
+  final RandomAccessFile _file;
+
+  _LocalAppendSession(this._file);
+
+  @override
+  Future<void> write(List<int> bytes) async {
+    try {
+      await _file.writeFrom(bytes);
+    } catch (_) {
+      throw const ProvisioningIoException(operation: 'appendBytes');
+    }
+  }
+
+  @override
+  Future<void> close() async {
+    try {
+      await _file.close();
+    } catch (_) {
+      throw const ProvisioningIoException(operation: 'closeAppend');
     }
   }
 }

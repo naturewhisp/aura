@@ -150,7 +150,15 @@ bool Win32Window::Create(const std::wstring& title,
 }
 
 bool Win32Window::Show() {
-  return ShowWindow(window_handle_, SW_SHOWNORMAL);
+  // Il primo Show() non cambia lo stato gia' dato alla finestra. window_manager
+  // puo' ingrandirla (e renderla visibile) prima che arrivi il primo
+  // fotogramma: SW_SHOWNORMAL la rimpicciolirebbe, con il contenuto bianco.
+  if (IsWindowVisible(window_handle_)) {
+    return true;
+  }
+  // Nascosta ma gia' ingrandita: SW_SHOW la mostra senza ridimensionarla.
+  return ShowWindow(window_handle_,
+                    IsZoomed(window_handle_) ? SW_SHOW : SW_SHOWNORMAL);
 }
 
 // static

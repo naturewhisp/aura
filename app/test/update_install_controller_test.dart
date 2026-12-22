@@ -2,6 +2,8 @@ import 'dart:async';
 
 import 'package:aura_app/src/settings/app_settings.dart';
 import 'package:aura_app/src/settings/settings_repository.dart';
+import 'package:aura_app/src/state_management/application_shutdown_coordinator.dart';
+import 'package:aura_app/src/state_management/desktop_shell_controller.dart';
 import 'package:aura_app/src/state_management/game_controller_notifier.dart';
 import 'package:aura_app/src/updates/update_install_controller.dart';
 import 'package:aura_app/src/updates/update_installer.dart';
@@ -190,7 +192,93 @@ void _test(
   });
 }
 
+/// Il vero coordinatore dello spegnimento sul notifier della regia. La
+/// persistenza è già chiusa: nel test non c'è I/O su disco.
+ApplicationShutdownCoordinator _coordinator(_Harness h) {
+  final window = FakeDesktopWindowController();
+  final persistence = WindowGeometryPersistenceCoordinator(
+    repository:
+        const WindowPreferencesRepository(storeDirectoryPath: 'non-usata'),
+  )..dispose();
+  return ApplicationShutdownCoordinator(
+    notifier: h.notifier,
+    shellController: DesktopShellController(
+      windowController: window,
+      persistenceCoordinator: persistence,
+    ),
+    persistenceCoordinator: persistence,
+    windowController: window,
+    onNativeExit: () {},
+  );
+}
+
 void main() {
+  group('chiusura dell\'app', () {
+    _test('durante il conto, con uno spegnimento lento: non installa',
+        (h) async {
+      h.installer.statuses[_apk1] = _ready;
+      final gate = Completer<void>();
+      h.notifier.onDispose = () => gate.future;
+      final coordinator = _coordinator(h);
+      await h.start(menuVisible: true);
+      await h.seconds(3);
+      expect(h.controller.secondsLeft, isNotNull);
+
+      final closing = coordinator.requestShutdown();
+      expect(h.controller.secondsLeft, isNull);
+      expect(identical(coordinator.requestShutdown(), closing), isTrue);
+      await h.seconds(20);
+      await h.controller.installNow();
+      h.controller.setMenuVisible(false);
+      h.controller.setMenuVisible(true);
+      await h.seconds(20);
+      expect(h.count('install $_apk1'), 0);
+      expect(h.activeTimers, 0);
+
+      gate.complete();
+      await closing;
+      await coordinator.requestShutdown();
+    });
+
+    _test('durante il salvataggio che precede l\'installazione: non installa',
+        (h) async {
+      h.installer.statuses[_apk1] = _ready;
+      final gate = Completer<void>();
+      h.notifier.onDispose = () => gate.future;
+      final coordinator = _coordinator(h);
+      h.settings.gate = Completer<void>();
+      await h.start(menuVisible: true);
+      await h.seconds(UpdateInstallController.countdown.inSeconds + 1);
+      expect(h.count('save'), greaterThan(0));
+
+      final closing = coordinator.requestShutdown();
+      h.settings.gate!.complete();
+      await h.seconds(3);
+      expect(h.count('install $_apk1'), 0);
+
+      gate.complete();
+      await closing;
+    });
+
+    _test('chiesta dall\'installazione: invariata', (h) async {
+      h.installer.statuses[_apk1] = _ready;
+      h.notifier.onDispose = () async => h.close();
+      final coordinator = _coordinator(h);
+      var closed = false;
+      h.installer.onInstall = () async {
+        await coordinator.requestShutdown();
+        closed = true;
+      };
+      await h.start(menuVisible: true);
+      await h.seconds(UpdateInstallController.countdown.inSeconds + 1);
+
+      expect(h.count('install $_apk1'), 1);
+      expect(closed, isTrue);
+      expect(h.notifier.updateSkippedVersion, isNull);
+      expect(h.tester.takeException(), isNull);
+    });
+  });
+
   group('quando scaricare', () {
     _test('tiene solo il pacchetto nuovo, poi scarica', (h) async {
       await h.start();
@@ -944,6 +1032,29 @@ void main() {
       expect(h.count('download $_apk1'), 1);
     });
 
+    _test(
+        'bloccato mentre si segue il download: versione saltata, non si '
+        'riscarica da sola, a richiesta sì', (h) async {
+      await h.start();
+      await h.native(_apk1, _failed(UpdateInstallError.blocked));
+      expect(h.controller.status, _failed(UpdateInstallError.blocked));
+      expect(h.controller.canRetry, isTrue);
+      expect(h.settings.saved!.updateSkippedVersion, '0.8.0');
+      await h.seconds(60);
+      expect(h.count('download $_apk1'), 1);
+
+      await h.relaunch();
+      await h.seconds(60);
+      expect(h.count('download $_apk1'), 0);
+
+      h.controller.setMenuVisible(true);
+      await h.tester.pump();
+      await h.controller.installNow();
+      await h.tester.pump();
+      expect(h.count('download $_apk1'), 1);
+      expect(h.controller.status, _downloading);
+    });
+
     _test('spazio finito a metà download: dice quanto', (h) async {
       await h.start();
       const failed = UpdateInstallStatus(
@@ -1033,6 +1144,39 @@ void main() {
       expect(h.count('install $_apk1'), 1);
       expect(h.controller.status.error, UpdateInstallError.unavailable);
       expect(h.notifier.updateSkippedVersion, '0.8.0');
+    });
+
+    _test('file pronto bloccato durante il conto: nessun secondo download',
+        (h) async {
+      h.installer.statuses[_apk1] = _ready;
+      await h.start(menuVisible: true);
+      await h.native(_apk1, _failed(UpdateInstallError.blocked));
+      await h.seconds(30);
+      expect(h.commands, ['discard $_apk1']);
+      expect(h.controller.status.error, UpdateInstallError.blocked);
+      expect(h.settings.saved!.updateSkippedVersion, '0.8.0');
+    });
+
+    _test('installazione non riuscita: al riavvio non riprova da sola',
+        (h) async {
+      h.installer.statuses[_apk1] = _failed(UpdateInstallError.notInstalled);
+      await h.start(menuVisible: true);
+      await h.seconds(30);
+      expect(h.commands, ['discard $_apk1']);
+      expect(h.controller.status.error, UpdateInstallError.notInstalled);
+      expect(h.controller.canRetry, isTrue);
+      expect(h.settings.saved!.updateSkippedVersion, '0.8.0');
+    });
+
+    _test('installazione non riuscita: installNow riprova', (h) async {
+      h.installer.statuses[_apk1] = _failed(UpdateInstallError.notInstalled);
+      await h.start(menuVisible: true);
+      h.installer.afterDownload = _ready;
+      await h.controller.installNow();
+      await h.seconds(2);
+      expect(
+          h.commands, ['discard $_apk1', 'download $_apk1', 'install $_apk1']);
+      expect(h.controller.status, _installing);
     });
 
     _test('rifiuto arrivato mentre la regia non c\'era: vale lo stesso',

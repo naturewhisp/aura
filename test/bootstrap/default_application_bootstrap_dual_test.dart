@@ -1,3 +1,6 @@
+import 'dart:async';
+import 'dart:io';
+
 import 'package:aura_core/aura_offline.dart';
 import 'package:aura_core/aura_testing.dart';
 import 'package:test/test.dart';
@@ -177,4 +180,105 @@ void main() {
       }
     });
   });
+
+  group('DefaultApplicationBootstrap - dispose durante l\'avvio', () {
+    late Directory store;
+
+    setUp(() async {
+      store = await Directory.systemTemp.createTemp('aura_bootstrap_dispose_');
+    });
+    tearDown(() => store.delete(recursive: true));
+
+    ApplicationBootstrapRequest request(
+      FakeProcessLauncher launcher,
+      HealthProbe probe,
+    ) {
+      ManagedRoleRuntimeConfiguration role(
+              InferenceModelRole role, String name) =>
+          ManagedRoleRuntimeConfiguration(
+            role: role,
+            modelId: name,
+            serverConfiguration: ManagedLlamaServerConfiguration(
+              executablePath: 'llama-server.exe',
+              modelPath: '$name.gguf',
+              modelAlias: name,
+              startupTimeout: const Duration(minutes: 5),
+            ),
+          );
+      return ApplicationBootstrapRequest(
+        appManagedRoot: store.path,
+        bundledRoot: '${store.path}${Platform.pathSeparator}bundled',
+        configuration: ApplicationRuntimeConfiguration(
+          runtimeMode: ApplicationRuntimeMode.managedLlamaServer,
+          managedInferenceTopology: ManagedInferenceTopology(
+            actor: role(InferenceModelRole.actor, 'actor'),
+            evaluator: role(InferenceModelRole.evaluator, 'evaluator'),
+          ),
+        ),
+        customProcessLauncher: launcher,
+        customPortAllocator: const FakePortAllocator(),
+        customHealthProbe: probe,
+        customFileSystem: const FakeFileSystem(
+          existingFiles: {'llama-server.exe', 'actor.gguf', 'evaluator.gguf'},
+        ),
+      );
+    }
+
+    test('mentre si carica l\'Actor: lo ferma e non avvia l\'Evaluator',
+        () async {
+      final launched = <FakeManagedProcess>[];
+      final launcher = FakeProcessLauncher(processFactory: () {
+        launched.add(FakeManagedProcess());
+        return launched.last;
+      });
+      final probe = _LoadingHealthProbe();
+      final bootstrap = DefaultApplicationBootstrap();
+      final outcome = expectLater(
+          bootstrap.bootstrap(request(launcher, probe)), throwsException);
+      await probe.asked.future;
+
+      await bootstrap.dispose();
+
+      expect(launched.single.isExited, isTrue);
+      await outcome;
+      expect(launched, hasLength(1));
+    });
+
+    test('prima dell\'avvio dei processi: non ne parte nessuno', () async {
+      var launches = 0;
+      final launcher = FakeProcessLauncher(processFactory: () {
+        launches++;
+        return FakeManagedProcess();
+      });
+      final bootstrap = DefaultApplicationBootstrap();
+      final outcome = expectLater(
+          bootstrap.bootstrap(request(launcher, _LoadingHealthProbe())),
+          throwsA(isA<ApplicationBootstrapException>().having(
+              (e) => e.failure.code,
+              'code',
+              ApplicationBootstrapFailureCode.alreadyDisposed)));
+
+      await bootstrap.dispose();
+
+      await outcome;
+      expect(launches, 0);
+    });
+  });
+}
+
+/// Probe di un server che sta ancora caricando il modello.
+class _LoadingHealthProbe extends FakeLlamaServerHealthProbe {
+  _LoadingHealthProbe() : super(isResponsive: false);
+
+  final asked = Completer<void>();
+
+  @override
+  Future<HealthProbeResult> probe({
+    required Uri baseUri,
+    String? expectedModelAlias,
+    Duration timeout = const Duration(seconds: 2),
+  }) {
+    if (!asked.isCompleted) asked.complete();
+    return super.probe(baseUri: baseUri);
+  }
 }

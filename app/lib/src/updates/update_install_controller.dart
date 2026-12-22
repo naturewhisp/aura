@@ -91,7 +91,7 @@ final class UpdateInstallController extends ChangeNotifier {
   /// La richiesta vale subito, senza conto, finché non si lascia il menu.
   bool _installNow = false;
 
-  /// Pacchetto consegnato ad Android e ancora senza esito. Resta anche se nel
+  /// Pacchetto consegnato al sistema e ancora senza esito. Resta anche se nel
   /// frattempo si spegne l'opzione o esce un'altra versione.
   UpdatePackage? _installing;
 
@@ -128,8 +128,8 @@ final class UpdateInstallController extends ChangeNotifier {
   /// ([isPostponed]), oppure in attesa di un modello (`waitsFor`).
   UpdateInstallStatus get status => _status;
 
-  /// Vero mentre Android installa o sta per farlo: può chiudere l'app da un
-  /// momento all'altro. Non dipende dall'opzione, che non ferma Android.
+  /// Vero mentre il sistema installa o sta per farlo: l'app può chiudersi da un
+  /// momento all'altro. Non dipende dall'opzione, che non ferma l'installazione.
   bool get isInstalling =>
       _installing != null || _status.phase == UpdateInstallPhase.installing;
 
@@ -148,6 +148,10 @@ final class UpdateInstallController extends ChangeNotifier {
 
   /// Vero se la versione è stata rifiutata o è fallita: resta [installNow].
   bool get canRetry => _target != null && _isBlocked;
+
+  /// Piattaforma dell'installatore: i testi dell'interfaccia dipendono da
+  /// questa.
+  UpdatePackagePlatform get platform => _installer.platform;
 
   /// Permesso di installare; `null` finché non è stato letto.
   bool? get canInstall => _canInstall;
@@ -289,7 +293,7 @@ final class UpdateInstallController extends ChangeNotifier {
   /// Il timer gira solo durante trasferimento, conto, attesa di un modello o
   /// installazione, oppure se lo stato è da rileggere.
   void _updateTimer() {
-    final needed = !_disposed &&
+    final needed = !_isHalted &&
         (_secondsLeft != null ||
             _readErrors > 0 ||
             _installing != null ||
@@ -324,6 +328,12 @@ final class UpdateInstallController extends ChangeNotifier {
 
   void _wake() {
     if (_disposed || !isAllowedOnThisVersion) return;
+    if (_notifier.isClosing) {
+      _cancelLaunch();
+      _updateTimer();
+      _publish();
+      return;
+    }
     _wakeUp = true;
     if (!_running) unawaited(_run());
     _updateTimer();
@@ -333,7 +343,7 @@ final class UpdateInstallController extends ChangeNotifier {
   Future<void> _run() async {
     _running = true;
     try {
-      while (_wakeUp && !_disposed) {
+      while (_wakeUp && !_isHalted) {
         _wakeUp = false;
         await _step();
         _updateTimer();
@@ -435,7 +445,10 @@ final class UpdateInstallController extends ChangeNotifier {
     }
   }
 
-  bool _isStale(int generation) => _disposed || generation != _generation;
+  /// Con la regia chiusa o l'app in chiusura non si fa più nessuna mossa.
+  bool get _isHalted => _disposed || _notifier.isClosing;
+
+  bool _isStale(int generation) => _isHalted || generation != _generation;
 
   /// Nessuna versione da installare: ferma il download e toglie i file.
   Future<void> _cleanUp() async {
@@ -470,9 +483,11 @@ final class UpdateInstallController extends ChangeNotifier {
         _status = status;
         _stage = _Stage.install;
       case UpdateInstallPhase.failed
-          when status.error == UpdateInstallError.declined && !_requested:
-        // Rifiuto mai registrato: arrivato con la regia spenta o chiusa.
-        await _fail(target, UpdateInstallError.declined, skip: true);
+          when (status.error == UpdateInstallError.declined ||
+                  status.error == UpdateInstallError.notInstalled) &&
+              !_requested:
+        // Esito mai registrato: arrivato con la regia spenta o chiusa.
+        await _fail(target, status.error!, skip: true);
       default:
         // Un altro fallimento è di prima: `download` lo cancella.
         await _requestDownload(target, generation, status);
@@ -542,7 +557,10 @@ final class UpdateInstallController extends ChangeNotifier {
         _stage = _Stage.install;
       case UpdateInstallPhase.failed when retryIn == null:
         _status = status;
-        await _fail(target, status.error ?? UpdateInstallError.unknown);
+        // Bloccato: qualcuno ha tolto il file appena scaricato. Senza saltare
+        // la versione lo si riscaricherebbe a ogni avvio.
+        await _fail(target, status.error ?? UpdateInstallError.unknown,
+            skip: !_unreadable && status.error == UpdateInstallError.blocked);
       case UpdateInstallPhase.failed:
       case UpdateInstallPhase.idle:
         // Richiesta non ancora accettata, oppure un modello ha preso il posto.
@@ -578,14 +596,14 @@ final class UpdateInstallController extends ChangeNotifier {
         await _fail(target, status.error ?? UpdateInstallError.unknown,
             skip: !_unreadable);
       default:
-        // Il file non c'è più, oppure Android sta già installando.
+        // Il file non c'è più, oppure il sistema sta già installando.
         _cancelLaunch();
         _stage = _Stage.unknown;
         _wakeUp = true;
     }
   }
 
-  /// Salva e installa. Android chiude il processo: senza salvataggio si
+  /// Salva e installa. L'installazione chiude l'app: senza salvataggio si
   /// perderebbero le impostazioni di questa sessione. Se il salvataggio
   /// fallisce non si installa da soli e resta il pulsante; una richiesta
   /// esplicita invece prosegue, o su un disco pieno non si aggiornerebbe mai.

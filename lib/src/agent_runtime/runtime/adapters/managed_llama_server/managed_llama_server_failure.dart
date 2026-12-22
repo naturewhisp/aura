@@ -10,6 +10,9 @@ enum ManagedLlamaServerFailureCode {
   processLaunchFailed,
   processExitedEarly,
   startupTimeout,
+
+  /// Avvio interrotto da una richiesta di arresto: non è un guasto.
+  startupCancelled,
   healthCheckFailed,
   shutdownTimeout,
   forcedTerminationFailed,

@@ -718,6 +718,7 @@ Componenti implementati:
    - Avvio deterministico con monitoraggio di `processExitedEarly` e timeout di avvio (`startupTimeout`).
    - Shutdown graceful tramite `SIGTERM` con fallback deterministico a `SIGKILL` in caso di timeout (`shutdownTimeout`). Dispose single-flight ed idempotente.
    - Ownership rigorosa del processo: il supervisor interagisce esclusivamente ed unicamente con il processo da esso direttamente avviato.
+   - **Arresto durante l'avvio:** `stop()` interrompe anche uno `start()` in corso: aspetta il processo che sta nascendo, lo ferma e impedisce altri tentativi (`startupCancelled`). L'app consegna allo spegnimento la chiusura del bootstrap prima di avviarlo, così chiudere durante il caricamento dei modelli non lascia `llama-server` accesi.
 
 5. **Integrazione Composition Root & CLI**:
    - Estensione di `ApplicationRuntimeMode` con il valore `managedLlamaServer`.
@@ -910,6 +911,16 @@ Tutte le sottofasi della Fase 6 (da 6.0 a 6.10) sono interamente implementate, t
 - **Dopo l'aggiornamento:** il segnaposto `updates/installing` dice alla versione nuova che l'aggiornamento è partito da A.U.R.A. Se Android non ha riaperto l'app, `UpdatedReceiver` mostra una notifica per farlo, se le notifiche sono permesse.
 
 **Installazione senza conferma: che cosa è verificato.** Sul Pixel 10 Pro con Android 17 l'aggiornamento è silenzioso se l'utente ha concesso ad A.U.R.A. il permesso di installare app; senza permesso Android chiede conferma ogni volta. Con l'app in primo piano Android la chiude e la riapre da solo. Android limita anche gli aggiornamenti silenziosi ravvicinati: nelle prove, con il permesso concesso, un secondo aggiornamento dopo 23 secondi ha chiesto conferma e uno dopo 84 secondi no. Su Android 14, 15 e 16 non è stato provato nulla: né l'installazione silenziosa né la riapertura. In ogni caso A.U.R.A. mostra la conferma quando Android la chiede. Gli APK devono avere tutti la stessa firma; per l'installazione silenziosa serve anche un `targetSdk` abbastanza recente (almeno 35 su Android 17, secondo la documentazione di Android).
+
+**Aggiornamenti (tranche 3, 2026-12): installazione automatica su Windows.** Vale per le versioni ufficiali messe con l'installer; sullo ZIP portatile e su macOS l'opzione non compare. La regia è la stessa di Android (`UpdateInstallController`), dietro la stessa interfaccia `UpdateInstaller`.
+
+- **Divisione dei compiti:** `UpdatePackageStore` ([update_package_store.dart](lib/src/updates/update_package_store.dart)) scarica con ripresa e verifica l'installer (circa 1 GB) in `%LOCALAPPDATA%\AURA\updates`; `WindowsUpdateInstaller` ([windows_update_installer.dart](app/lib/src/platform/windows/windows_update_installer.dart)) ricalcola l'impronta, avvia l'installer senza shell e chiede la chiusura dell'app; [aura_installer.iss](tool/aura_installer.iss) aspetta, sostituisce i file e riapre l'app.
+- **Flusso:** elenco firmato valido → download → verifica → conto alla rovescia nel menu → salvataggio delle impostazioni → avvio dell'installer → chiusura tramite il coordinatore → copia → riapertura con `--after-update`.
+- **Protezioni:** finché esiste `AURA_UPDATE_IN_PROGRESS_MUTEX` l'app aperta a mano esce subito; un file bloccato ferma tutto prima della copia; un aggiornamento non riuscito non si ritenta da solo.
+- **Chiusura dell'app:** appena comincia uno spegnimento, da qualunque strada, il coordinatore chiama `beginShutdown` sul notifier: il conto si ferma e la regia non avvia più nulla. Su Windows un installer ancora in verifica non parte. Su Android un'installazione già consegnata al sistema prosegue. Vale su entrambe le piattaforme.
+- **Limiti:** nessuna distinzione delle reti a consumo; con il Controllo intelligente delle app Windows può bloccare l'installer, che non è firmato; se il PC si spegne durante la copia va rieseguito a mano; dalla 0.7.0 si passa a mano.
+
+Parametri e file sono nella [specifica dell'installer](docs/phase6/WINDOWS_INSTALLER_AND_UPDATE_SPEC.md#61-application-upgrade); come si prova, nella [guida al rilascio](docs/RELEASE_PROCESS.md#83-prova-dellaggiornamento-automatico-su-windows).
 
 **Chiusura (2026-12-10):** Collaudo multi-hardware e smoke test della `0.6.13-rc.1` dichiarati completati dall'utente il 2026-12-10: **la Fase 6 è chiusa**.
 

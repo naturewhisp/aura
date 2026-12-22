@@ -1,3 +1,4 @@
+import 'package:aura_core/aura_core.dart';
 import 'package:flutter/material.dart';
 
 import '../audio/audio_manager.dart';
@@ -47,7 +48,10 @@ class UpdateInstallLine extends StatelessWidget {
       UpdateInstallError.noSpace when megabytes > 0 =>
         '\nSPAZIO INSUFFICIENTE: LIBERA CIRCA $megabytes MB',
       UpdateInstallError.noSpace => '\nSPAZIO INSUFFICIENTE',
-      UpdateInstallError.blocked => '\nBLOCCATO DA ANDROID',
+      UpdateInstallError.blocked =>
+        controller.platform == UpdatePackagePlatform.windowsInstaller
+            ? '\nBLOCCATO DA WINDOWS O DALL\'ANTIVIRUS'
+            : '\nBLOCCATO DA ANDROID',
       _ => '',
     };
   }

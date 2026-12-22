@@ -8,6 +8,7 @@ import 'src/state_management/game_controller_notifier.dart';
 import 'src/state_management/desktop_shell_controller.dart';
 import 'src/state_management/application_shutdown_coordinator.dart';
 import 'src/platform/android/android_app.dart';
+import 'src/platform/desktop_app.dart';
 import 'src/platform/desktop_shell_provider.dart';
 import 'src/platform/desktop_shortcuts.dart';
 import 'src/platform/desktop_window_controller_factory.dart';
@@ -29,25 +30,7 @@ Future<void> main() async {
     return;
   }
 
-  // Inizializza lo stato di gioco iniziale
-  final initialState = GameState.initial(
-    sessionId: "app-session-${DateTime.now().millisecondsSinceEpoch}",
-    aiIdentityId: "panopticon",
-    targetObjectiveId: "containment_grid_override",
-  );
-
-  final updateVerifier =
-      UpdateManifestVerifier(trustStore: BundledCatalogTrustStore());
-  final controllerNotifier = GameControllerNotifier(
-    initialState: initialState,
-    updateChecker: UpdateChecker(
-      transport: IoUpdateHttpTransport(),
-      verifier: updateVerifier,
-    ),
-    updateVerifier: updateVerifier,
-  );
-
-  runApp(AuraApp(notifier: controllerNotifier));
+  runApp(createDesktopApp());
 }
 
 /// Widget radice dell'applicazione A.U.R.A.
@@ -87,7 +70,8 @@ class AuraApp extends StatefulWidget {
   /// Motore interno all'app (Android); se assente si usa `llama-server`.
   final EmbeddedEngine? embeddedEngine;
 
-  /// Installazione automatica degli aggiornamenti (Android); `null` su desktop.
+  /// Installazione automatica degli aggiornamenti (Android e copia installata
+  /// su Windows); `null` altrove.
   final UpdateInstallController? updateInstall;
 
   /// Crea un'istanza di [AuraApp].

@@ -193,3 +193,5 @@ export 'src/updates/update_manifest_builder.dart';
 export 'src/updates/update_http_transport.dart';
 export 'src/updates/release_feed.dart';
 export 'src/updates/update_checker.dart';
+export 'src/updates/free_disk_space.dart';
+export 'src/updates/update_package_store.dart';

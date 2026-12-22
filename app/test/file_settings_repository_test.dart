@@ -187,6 +187,25 @@ void main() {
         expect(names(), ['settings.json']);
       });
 
+      test('file tenuto aperto da un altro programma: errore, poi si riprende',
+          () async {
+        await repo.save(numbered(1));
+        final reader = await settingsFile().open();
+        try {
+          await expectLater(
+              repo.save(numbered(2)), throwsA(isA<PathAccessException>()));
+          expect((await repo.load())!.evaluatorModelId, 'modello-1');
+        } finally {
+          await reader.close();
+        }
+        await repo.save(numbered(3));
+        expect((await repo.load())!.evaluatorModelId, 'modello-3');
+        expect(names(), ['settings.json']);
+      },
+          skip: Platform.isWindows
+              ? false
+              : 'Solo Windows impedisce di sostituire un file aperto');
+
       test('un file temporaneo rimasto da un\'interruzione è innocuo',
           () async {
         await repo.save(numbered(1));

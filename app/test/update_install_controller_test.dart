@@ -875,6 +875,78 @@ void main() {
       expect(h.controller.canRetry, isTrue);
     });
 
+    _test('stato illeggibile durante l\'installazione: versione non saltata',
+        (h) async {
+      h.installer.statuses[_apk1] = _ready;
+      await h.start(menuVisible: true);
+      await h.seconds(10);
+      expect(h.controller.isInstalling, isTrue);
+      h.installer.errors['status'] = 'engine';
+      await h.seconds(3);
+      expect(h.controller.canRetry, isTrue);
+      expect(h.controller.isInstalling, isFalse);
+      // L'utente non ha rifiutato nulla: il prossimo avvio può riprovare.
+      expect(h.notifier.updateSkippedVersion, isNull);
+    });
+
+    for (final (name, change) in <(String, void Function(_Harness))>[
+      ('opzione spenta', (h) => h.controller.setEnabled(false)),
+      ('versione nuova', (h) => h.notifier.publish(_update('0.9.0'))),
+    ]) {
+      _test('$name durante l\'installazione: resta in corso fino all\'esito',
+          (h) async {
+        h.installer.statuses[_apk1] = _ready;
+        await h.start(menuVisible: true);
+        await h.seconds(10);
+        final before = h.commands.length;
+        change(h);
+        await h.seconds(3);
+        expect(h.controller.isInstalling, isTrue);
+        // Il file serve ancora ad Android.
+        expect(h.commands.length, before);
+        await h.native(_apk1, _failed('installFailed'));
+        expect(h.controller.isInstalling, isFalse);
+        await h.seconds(1);
+        expect(h.commands.length, greaterThan(before));
+      });
+    }
+
+    _test('spenta e riaccesa durante l\'installazione: la riprende', (h) async {
+      h.installer.statuses[_apk1] = _ready;
+      await h.start(menuVisible: true);
+      await h.seconds(10);
+      await h.controller.setEnabled(false);
+      await h.seconds(1);
+      await h.controller.setEnabled(true);
+      await h.seconds(1);
+      expect(h.controller.status, _installing);
+      expect(h.controller.isInstalling, isTrue);
+    });
+
+    _test('in attesa della conferma non è in corso', (h) async {
+      h.installer.statuses[_apk1] = _ready;
+      await h.start(menuVisible: true);
+      await h.seconds(10);
+      await h.native(
+          _apk1, _phase(UpdateInstallPhase.needsConfirmation, bytes: 1000));
+      expect(h.controller.isInstalling, isFalse);
+    });
+
+    _test('richiesta fatta mentre si esce dal menu: al ritorno non vale più',
+        (h) async {
+      h.installer.statuses[_apk1] = _ready;
+      await h.start(menuVisible: true);
+      h.controller.setMenuVisible(false);
+      await h.controller.installNow();
+      // La schermata si chiude dopo la richiesta.
+      h.controller.setMenuVisible(false);
+      await h.seconds(1);
+      h.controller.setMenuVisible(true);
+      await h.seconds(1);
+      expect(h.commands, isNot(contains('install $_apk1')));
+      expect(h.controller.secondsLeft, isNotNull);
+    });
+
     _test('installazione svanita senza esito: resta solo il pulsante',
         (h) async {
       h.installer

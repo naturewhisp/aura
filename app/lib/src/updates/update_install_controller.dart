@@ -72,6 +72,9 @@ final class UpdateInstallController extends ChangeNotifier {
   bool _pollDue = false;
   int _readErrors = 0;
 
+  /// Vero se l'ultimo fallimento letto è della lettura, non dell'operazione.
+  bool _unreadable = false;
+
   /// Secondi alla prossima richiesta di download; `null` se è stata accettata.
   int? _retryIn;
 
@@ -87,6 +90,10 @@ final class UpdateInstallController extends ChangeNotifier {
 
   /// La richiesta vale subito, senza conto, finché non si lascia il menu.
   bool _installNow = false;
+
+  /// Pacchetto consegnato ad Android e ancora senza esito. Resta anche se nel
+  /// frattempo si spegne l'opzione o esce un'altra versione.
+  UpdatePackage? _installing;
 
   /// Versione fallita in questo avvio, con lo stato da mostrare.
   String? _failedVersion;
@@ -119,6 +126,11 @@ final class UpdateInstallController extends ChangeNotifier {
 
   /// Stato da mostrare. `ready` senza [secondsLeft] vuol dire rimandato.
   UpdateInstallStatus get status => _status;
+
+  /// Vero mentre Android installa o sta per farlo: può chiudere l'app da un
+  /// momento all'altro. Non dipende dall'opzione, che non ferma Android.
+  bool get isInstalling =>
+      _installing != null || _status.phase == UpdateInstallPhase.installing;
 
   /// Avanzamento del download, da 0 a 100.
   int get downloadPercent {
@@ -161,9 +173,11 @@ final class UpdateInstallController extends ChangeNotifier {
   /// Il conto si ferma subito, ma gli ascoltatori si avvisano dopo: chi chiama
   /// può essere una schermata in costruzione o in chiusura.
   void setMenuVisible(bool visible) {
+    // Anche se era già falso: una richiesta fatta mentre si esce non resta in
+    // sospeso fino al ritorno.
+    if (!visible) _cancelLaunch();
     if (_menuVisible == visible) return;
     _menuVisible = visible;
-    if (!visible) _cancelLaunch();
     scheduleMicrotask(_wake);
   }
 
@@ -268,6 +282,7 @@ final class UpdateInstallController extends ChangeNotifier {
     final needed = !_disposed &&
         (_secondsLeft != null ||
             _readErrors > 0 ||
+            _installing != null ||
             _stage == _Stage.transfer ||
             _stage == _Stage.install);
     if (!needed) {
@@ -281,7 +296,8 @@ final class UpdateInstallController extends ChangeNotifier {
   /// Avvisa gli ascoltatori solo se è cambiato qualcosa che possono leggere.
   void _publish() {
     if (_disposed) return;
-    final visible = (_status, _secondsLeft, canRetry, _canInstall);
+    final visible =
+        (_status, _secondsLeft, canRetry, _canInstall, isInstalling);
     if (visible == _published) return;
     _published = visible;
     notifyListeners();
@@ -322,25 +338,44 @@ final class UpdateInstallController extends ChangeNotifier {
   }
 
   /// `null` se la lettura non è riuscita o non serve più: si rilegge al
-  /// prossimo secondo. Solo un errore che si ripete vale come fallimento.
+  /// prossimo secondo. Solo un errore che si ripete vale come fallimento, e
+  /// [_unreadable] lo distingue da quelli dichiarati dalla piattaforma.
   Future<UpdateInstallStatus?> _readStatus(
-      _Target target, int generation) async {
+      UpdatePackage package, int generation) async {
     var status = UpdateInstallStatus.idle;
-    final error = await _command(
-        () async => status = await _installer.status(target.package));
+    final error =
+        await _command(() async => status = await _installer.status(package));
     if (_isStale(generation)) return null;
     if (error != null && ++_readErrors < _maxReadErrors) return null;
     _readErrors = 0;
-    return error == null
-        ? status
-        : UpdateInstallStatus(phase: UpdateInstallPhase.failed, error: error);
+    _unreadable = error != null;
+    if (error != null) {
+      status =
+          UpdateInstallStatus(phase: UpdateInstallPhase.failed, error: error);
+    }
+    _installing =
+        status.phase == UpdateInstallPhase.installing ? package : null;
+    return status;
+  }
+
+  /// L'installazione avviata prima di spegnere l'opzione o di cambiare
+  /// versione: finché non finisce, il suo file serve e non si inizia altro.
+  Future<void> _awaitPrevious(UpdatePackage package, int generation) async {
+    if (!_pollDue) return;
+    _pollDue = false;
+    await _readStatus(package, generation);
+    if (_installing == null) _wakeUp = true;
   }
 
   /// Una sola mossa; chi ne lascia un'altra da fare alza [_wakeUp].
   Future<void> _step() async {
     final target = _target;
-    if (target == null) return _cleanUp();
     final generation = _generation;
+    final previous = _installing;
+    if (previous != null && previous.fileName != target?.package.fileName) {
+      return _awaitPrevious(previous, generation);
+    }
+    if (target == null) return _cleanUp();
     final fileName = target.package.fileName;
 
     if (_corrupt && !(_isBlocked && _corruptDiscardTried)) {
@@ -401,7 +436,7 @@ final class UpdateInstallController extends ChangeNotifier {
     // Dopo una lettura fallita si aspetta il prossimo secondo.
     if (_readErrors > 0 && !_pollDue) return;
     _pollDue = false;
-    final status = await _readStatus(target, generation);
+    final status = await _readStatus(target.package, generation);
     if (status == null) return;
     switch (status.phase) {
       case UpdateInstallPhase.ready:
@@ -455,7 +490,7 @@ final class UpdateInstallController extends ChangeNotifier {
   Future<void> _followTransfer(_Target target, int generation) async {
     if (!_pollDue) return;
     _pollDue = false;
-    final status = await _readStatus(target, generation);
+    final status = await _readStatus(target.package, generation);
     if (status == null) return;
     final retryIn = _retryIn;
     switch (status.phase) {
@@ -506,7 +541,7 @@ final class UpdateInstallController extends ChangeNotifier {
     _publish();
     final saved = await _notifier.saveSettings();
     if (_isStale(generation)) return;
-    final leftMenu = !_installNow && !_countdownOver;
+    final leftMenu = !_menuVisible || (!_installNow && !_countdownOver);
     if (leftMenu || (!saved && !_installNow)) {
       if (!leftMenu) _postponed = true;
       _countdownOver = false;
@@ -516,7 +551,9 @@ final class UpdateInstallController extends ChangeNotifier {
     }
     _cancelLaunch();
     _stage = _Stage.install;
+    _installing = target.package;
     final error = await _command(() => _installer.install(target.package));
+    if (error != null) _installing = null;
     if (_isStale(generation)) return;
     if (error != null) return _fail(target, error, skip: true);
     _pollDue = true;
@@ -532,7 +569,7 @@ final class UpdateInstallController extends ChangeNotifier {
     }
     if (!_pollDue) return;
     _pollDue = false;
-    final status = await _readStatus(target, generation);
+    final status = await _readStatus(target.package, generation);
     if (status == null) return;
     switch (status.phase) {
       case UpdateInstallPhase.installing:
@@ -541,7 +578,7 @@ final class UpdateInstallController extends ChangeNotifier {
       case UpdateInstallPhase.failed:
         _status = status;
         await _fail(target, status.error ?? UpdateInstallError.unknown,
-            skip: true);
+            skip: !_unreadable);
       default:
         // Finita senza un esito: riprovare da soli rischia un ciclo.
         _postponed = true;

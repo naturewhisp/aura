@@ -136,6 +136,9 @@ class _BootMenuScreenState extends State<BootMenuScreen>
   // Indici e chiavi globali per la navigazione del menu ed effetti di lampeggiamento
   int _selectedMenuIndex = 0;
   int? _flashingIndex;
+
+  /// Voci scelte e non ancora aperte: lampeggio, conferma, caricamento.
+  int _openingOptions = 0;
   final List<GlobalKey> _menuKeys = List.generate(7, (index) => GlobalKey());
 
   LlamaServerDetectionResult? _detectionResult;
@@ -210,12 +213,12 @@ class _BootMenuScreenState extends State<BootMenuScreen>
   }
 
   /// L'aggiornamento chiude l'app: parte solo se l'utente sta guardando il menu.
-  /// Una voce appena scelta conta già come uscita, anche se ancora lampeggia.
+  /// Una voce scelta conta già come uscita, dal tocco fino a quando si è aperta.
   void _reportMenuVisible() {
     final state = WidgetsBinding.instance.lifecycleState;
     widget.updateInstall?.setMenuVisible(_currentSubScreen == "menu" &&
         _isRouteOnTop &&
-        _flashingIndex == null &&
+        _openingOptions == 0 &&
         (state == null || state == AppLifecycleState.resumed));
   }
 
@@ -497,9 +500,8 @@ class _BootMenuScreenState extends State<BootMenuScreen>
     int prev = _selectedMenuIndex;
     do {
       _selectedMenuIndex = (_selectedMenuIndex - 1 + 7) % 7;
-    } while (_selectedMenuIndex == 2 &&
-        !widget.notifier.activeSessionExists &&
-        _selectedMenuIndex != prev);
+    } while (
+        _isOptionBlocked(_selectedMenuIndex) && _selectedMenuIndex != prev);
     setState(() {});
     _ensureSelectedVisible();
     AudioManager().playClick();
@@ -510,9 +512,8 @@ class _BootMenuScreenState extends State<BootMenuScreen>
     int prev = _selectedMenuIndex;
     do {
       _selectedMenuIndex = (_selectedMenuIndex + 1) % 7;
-    } while (_selectedMenuIndex == 2 &&
-        !widget.notifier.activeSessionExists &&
-        _selectedMenuIndex != prev);
+    } while (
+        _isOptionBlocked(_selectedMenuIndex) && _selectedMenuIndex != prev);
     setState(() {});
     _ensureSelectedVisible();
     AudioManager().playClick();
@@ -535,14 +536,23 @@ class _BootMenuScreenState extends State<BootMenuScreen>
     });
   }
 
+  /// Durante un'installazione Android può chiudere l'app: niente partite né
+  /// letture. Impostazioni e uscita restano, per non bloccare l'utente.
+  bool _isOptionBlocked(int index) =>
+      (index == 2 && !widget.notifier.activeSessionExists) ||
+      ((widget.updateInstall?.isInstalling ?? false) &&
+          index != 4 &&
+          index != 6);
+
   void _executeOption(int index) {
-    if (index == 2 && !widget.notifier.activeSessionExists) return; // disabled
+    if (_isOptionBlocked(index)) return;
     if (_flashingIndex != null) return; // already executing
 
     AudioManager().playClick();
     setState(() {
       _flashingIndex = index;
     });
+    _openingOptions++;
     _reportMenuVisible();
 
     int blinks = 0;
@@ -556,8 +566,10 @@ class _BootMenuScreenState extends State<BootMenuScreen>
         setState(() {
           _flashingIndex = null;
         });
-        _reportMenuVisible();
-        unawaited(_runOptionAction(index));
+        unawaited(_runOptionAction(index).whenComplete(() {
+          _openingOptions--;
+          if (mounted) _reportMenuVisible();
+        }));
       } else {
         setState(() {
           _flashingIndex = _flashingIndex == index ? -1 : index;
@@ -580,7 +592,7 @@ class _BootMenuScreenState extends State<BootMenuScreen>
     switch (index) {
       case 0:
         if (!await _confirmSessionOverwrite('IL TUTORIAL')) return;
-        widget.notifier.startTutorial();
+        await widget.notifier.startTutorial();
         break;
       case 1:
         if (!await _confirmSessionOverwrite('UNA NUOVA CONNESSIONE')) return;
@@ -590,7 +602,7 @@ class _BootMenuScreenState extends State<BootMenuScreen>
         });
         break;
       case 2:
-        widget.notifier.resumeGame();
+        await widget.notifier.resumeGame();
         break;
       case 3:
         _loadReplays();
@@ -613,7 +625,7 @@ class _BootMenuScreenState extends State<BootMenuScreen>
         });
         break;
       case 6:
-        unawaited(_disconnect());
+        await _disconnect();
     }
   }
 
@@ -1260,9 +1272,7 @@ class _BootMenuScreenState extends State<BootMenuScreen>
                         "$index",
                         title,
                         showDescriptions ? desc : "",
-                        index == 2 && !resumable
-                            ? null
-                            : () => _executeOption(index),
+                        _optionHandler(index),
                         isActiveSession: resumable,
                       ),
                     ),
@@ -1285,8 +1295,18 @@ class _BootMenuScreenState extends State<BootMenuScreen>
     });
   }
 
-  Widget _buildMainMenuScreen() {
-    if (isMobileLayout) return _buildMobileMenu();
+  /// Azione della voce [index]; `null` la mostra disattivata.
+  VoidCallback? _optionHandler(int index) =>
+      _isOptionBlocked(index) ? null : () => _executeOption(index);
+
+  Widget _buildMainMenuScreen() => ListenableBuilder(
+        // Le voci dipendono anche dall'installazione in corso.
+        listenable: Listenable.merge([widget.updateInstall]),
+        builder: (context, _) =>
+            isMobileLayout ? _buildMobileMenu() : _buildDesktopMenu(),
+      );
+
+  Widget _buildDesktopMenu() {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -1316,7 +1336,7 @@ class _BootMenuScreenState extends State<BootMenuScreen>
                   "0",
                   "PROGETTO SINDROME (TUTORIAL)",
                   "Simulazione guidata per apprendere le meccaniche di persuasione dell'IA",
-                  () => _executeOption(0),
+                  _optionHandler(0),
                 ),
                 const SizedBox(height: 12.0),
                 _buildMenuButton(
@@ -1324,7 +1344,7 @@ class _BootMenuScreenState extends State<BootMenuScreen>
                   "1",
                   "NUOVA CONNESSIONE",
                   "Inizia una nuova sessione e sovrascrivi la cache",
-                  () => _executeOption(1),
+                  _optionHandler(1),
                 ),
                 const SizedBox(height: 12.0),
                 _buildMenuButton(
@@ -1332,9 +1352,7 @@ class _BootMenuScreenState extends State<BootMenuScreen>
                   "2",
                   "RIPRISTINA CONNESSIONE",
                   "Ripristina la sessione interrotta dall'ultimo checkpoint",
-                  widget.notifier.activeSessionExists
-                      ? () => _executeOption(2)
-                      : null,
+                  _optionHandler(2),
                   isActiveSession: widget.notifier.activeSessionExists,
                 ),
                 const SizedBox(height: 12.0),
@@ -1343,7 +1361,7 @@ class _BootMenuScreenState extends State<BootMenuScreen>
                   "3",
                   "ARMED LOGS REPLAY",
                   "Esplora i log e la cronologia delle sessioni precedenti",
-                  () => _executeOption(3),
+                  _optionHandler(3),
                 ),
                 const SizedBox(height: 12.0),
                 _buildMenuButton(
@@ -1351,7 +1369,7 @@ class _BootMenuScreenState extends State<BootMenuScreen>
                   "4",
                   "CONFIGURA CANALE",
                   "Runtime, modelli neurali, profilo, audio e grafica",
-                  () => _executeOption(4),
+                  _optionHandler(4),
                 ),
                 const SizedBox(height: 12.0),
                 _buildMenuButton(
@@ -1359,7 +1377,7 @@ class _BootMenuScreenState extends State<BootMenuScreen>
                   "5",
                   "MANUALE OPERATIVO",
                   "Cosa significano gli eventi del canale: allerta, pilastri, override",
-                  () => _executeOption(5),
+                  _optionHandler(5),
                 ),
                 const SizedBox(height: 12.0),
                 _buildMenuButton(
@@ -1367,7 +1385,7 @@ class _BootMenuScreenState extends State<BootMenuScreen>
                   "6",
                   "DISCONNETTI",
                   "Chiudi il terminale e disconnetti il link neurale",
-                  () => _executeOption(6),
+                  _optionHandler(6),
                 ),
               ],
             ),

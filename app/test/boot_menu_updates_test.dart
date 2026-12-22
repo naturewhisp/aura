@@ -12,6 +12,7 @@ import 'package:aura_app/src/updates/update_installer.dart';
 import 'package:aura_core/aura_testing.dart' hide BootstrapFallbackPolicy;
 import 'package:flutter/material.dart';
 import 'package:flutter/semantics.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'support/fake_update_installer.dart';
@@ -106,6 +107,8 @@ void main() {
   Future<void> close(WidgetTester tester) async {
     await tester.pumpWidget(const SizedBox());
     controller.setMenuVisible(false);
+    // Un'installazione in corso si segue fino all'esito.
+    installer.statuses.clear();
     notifier
       ..availableUpdate = null
       ..notifyListeners();
@@ -416,6 +419,134 @@ void main() {
     });
   });
 
+  group('nessuna partita durante l\'installazione', () {
+    const blocked = {
+      'PROGETTO SINDROME (TUTORIAL)': LogicalKeyboardKey.digit0,
+      'NUOVA CONNESSIONE': LogicalKeyboardKey.digit1,
+      'RIPRISTINA CONNESSIONE': LogicalKeyboardKey.digit2,
+      'ARMED LOGS REPLAY': LogicalKeyboardKey.digit3,
+      'MANUALE OPERATIVO': LogicalKeyboardKey.digit5,
+    };
+    const games = ['startTutorial', 'resumeGame'];
+
+    Color? titleColor(WidgetTester tester, String label) =>
+        tester.widget<Text>(find.text(label)).style!.color;
+
+    void expectInMenu() {
+      expect(find.text('DISCONNETTI'), findsOneWidget);
+      expect(find.byType(AlertDialog), findsNothing);
+      expect(log.where(games.contains), isEmpty);
+    }
+
+    for (final MapEntry(key: label, value: key) in blocked.entries) {
+      testWidgets('$label: né tocco né tastiera, finché non fallisce',
+          (tester) async {
+        // Con una sessione salvata: la conferma di sovrascrittura si vedrebbe.
+        notifier.saved = true;
+        installer.statuses[apk] = phase(UpdateInstallPhase.installing);
+        await show(tester);
+        final disabled = titleColor(tester, label);
+        await choose(tester, label);
+        expectInMenu();
+        await tester.sendKeyEvent(key);
+        await seconds(tester, 1);
+        expectInMenu();
+
+        installer.statuses[apk] = const UpdateInstallStatus(
+            phase: UpdateInstallPhase.failed, error: 'installFailed');
+        await seconds(tester, 2);
+        expect(titleColor(tester, label), isNot(disabled));
+        await choose(tester, label);
+        await tester.pump();
+        final opened = find.text('DISCONNETTI').evaluate().isEmpty ||
+            find.byType(AlertDialog).evaluate().isNotEmpty ||
+            log.any(games.contains);
+        expect(opened, isTrue);
+        await close(tester);
+      });
+    }
+
+    testWidgets('spegnere l\'opzione a metà non riapre le partite',
+        (tester) async {
+      notifier.saved = true;
+      installer.statuses[apk] = phase(UpdateInstallPhase.installing);
+      await show(tester);
+      await controller.setEnabled(false);
+      await seconds(tester, 2);
+      expect(find.text('INSTALLAZIONE IN CORSO'), findsOneWidget);
+      await choose(tester, 'RIPRISTINA CONNESSIONE');
+      expectInMenu();
+      installer.statuses.remove(apk);
+      await seconds(tester, 2);
+      await choose(tester, 'RIPRISTINA CONNESSIONE');
+      expect(log, contains('resumeGame'));
+      await close(tester);
+    });
+
+    testWidgets('le impostazioni si aprono lo stesso', (tester) async {
+      installer.statuses[apk] = phase(UpdateInstallPhase.installing);
+      await show(tester);
+      await choose(tester, 'CONFIGURA CANALE');
+      expect(find.text('DISCONNETTI'), findsNothing);
+      expect(find.text('CONFIGURA CANALE'), findsOneWidget);
+      await close(tester);
+    });
+
+    testWidgets('in attesa della conferma si può giocare', (tester) async {
+      notifier.saved = true;
+      installer.statuses[apk] = phase(UpdateInstallPhase.needsConfirmation);
+      await show(tester);
+      await choose(tester, 'RIPRISTINA CONNESSIONE');
+      expect(log, contains('resumeGame'));
+      await close(tester);
+    });
+
+    for (final (label, entry) in [
+      ('RIPRISTINA CONNESSIONE', 'resumeGame'),
+      ('PROGETTO SINDROME (TUTORIAL)', 'startTutorial'),
+    ]) {
+      testWidgets('$label ancora in apertura: nessuna installazione',
+          (tester) async {
+        notifier.saved = label.startsWith('RIPRISTINA');
+        ready();
+        await show(tester);
+        await seconds(tester, 3);
+        final gate = notifier.gate = Completer<void>();
+        await choose(tester, label);
+        expect(log, contains(entry));
+        expect(controller.secondsLeft, isNull);
+        // Tornare nell'app a metà non rende di nuovo visibile il menu.
+        lifecycle(tester, toBackground);
+        lifecycle(tester, toForeground);
+        await tester.tap(find.text(installNow));
+        await seconds(tester, 15);
+        expect(count('install $apk'), 0);
+        expect(controller.secondsLeft, isNull);
+        // Aperta la partita, il menu sparisce: la richiesta non resta in sospeso.
+        await tester.pumpWidget(const SizedBox());
+        gate.complete();
+        controller.setMenuVisible(true);
+        await seconds(tester, 1);
+        expect(count('install $apk'), 0);
+        await close(tester);
+      });
+    }
+
+    testWidgets('partita non aperta: il conto ricomincia', (tester) async {
+      notifier.saved = true;
+      ready();
+      await show(tester);
+      final gate = notifier.gate = Completer<void>();
+      await choose(tester, 'RIPRISTINA CONNESSIONE');
+      expect(controller.secondsLeft, isNull);
+      gate.complete();
+      await tester.pump();
+      await tester.pump();
+      expect(controller.secondsLeft, 10);
+      await close(tester);
+    });
+  });
+
   group('impostazioni', () {
     Future<void> settings(WidgetTester tester,
         {double scale = 1, bool withController = true}) async {
@@ -680,6 +811,9 @@ class _Notifier extends GameControllerNotifier {
   final _Settings settings;
   bool saved = false;
 
+  /// Tiene in sospeso l'apertura di una partita.
+  Completer<void>? gate;
+
   _Notifier(List<String> log, String version) : this._(_Settings(log), version);
 
   _Notifier._(this.settings, String version)
@@ -699,6 +833,17 @@ class _Notifier extends GameControllerNotifier {
 
   @override
   bool get activeSessionExists => saved;
+
+  Future<void> _open(String entry) async {
+    settings.log.add(entry);
+    await gate?.future;
+  }
+
+  @override
+  Future<void> resumeGame() => _open('resumeGame');
+
+  @override
+  Future<void> startTutorial() => _open('startTutorial');
 }
 
 class _SilentAudio implements BootAudioService {

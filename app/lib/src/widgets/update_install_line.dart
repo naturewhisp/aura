@@ -34,6 +34,12 @@ class UpdateInstallLine extends StatelessWidget {
 
   /// Testo e azioni dello stato attuale; `null` se non c'è nulla da mostrare.
   (Widget, List<_Action>)? _content() {
+    const installing = (
+      Text('INSTALLAZIONE IN CORSO', style: _style),
+      <_Action>[],
+    );
+    // Prima di tutto: prosegue anche con l'opzione appena spenta.
+    if (controller.isInstalling) return installing;
     final openPage = ('[APRI PAGINA]', onOpenPage);
     final failed = (
       const Text('AGGIORNAMENTO NON INSTALLATO', style: _style),
@@ -68,10 +74,7 @@ class UpdateInstallLine extends StatelessWidget {
               ],
             ),
         },
-      UpdateInstallPhase.installing => (
-          const Text('INSTALLAZIONE IN CORSO', style: _style),
-          const [],
-        ),
+      UpdateInstallPhase.installing => installing,
       // Chi ha lasciato la finestra di Android senza rispondere la riapre qui.
       UpdateInstallPhase.needsConfirmation => (
           const Text('ANDROID CHIEDE LA TUA CONFERMA', style: _style),

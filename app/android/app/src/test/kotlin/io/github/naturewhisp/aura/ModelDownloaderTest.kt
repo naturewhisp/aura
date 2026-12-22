@@ -163,6 +163,42 @@ class ModelDownloaderTest {
         assertArrayEquals(content, installed().readBytes())
     }
 
+    @Test fun `scarica nella cartella updates`() {
+        val spec = store.spec.copy(fileName = "a.apk", folder = ModelSpec.UPDATES)
+        assertTrue(downloader(ModelStore(File(folder.root, "files"), cache, spec)).run())
+        assertArrayEquals(content, File(folder.root, "files/updates/a.apk").readBytes())
+        assertFalse(installed().parentFile!!.exists())
+    }
+
+    @Test fun `il modello ferma l'aggiornamento, che poi riprende da meta'`() {
+        val spec = store.spec.copy(fileName = "a.apk", folder = ModelSpec.UPDATES)
+        val update = ModelStore(File(folder.root, "files"), cache, spec)
+        val transfers = Transfers()
+        val first = transfers.startJob(spec, 0)!!
+        val task = downloader(update, onBytes = {
+            first.progress(it)
+            transfers.claim(store.spec, 0)
+        })
+        first.onStop = task::stop
+        assertEquals(false, transfers.writing(first) { task.run() })
+        first.enter(TransferPhase.IDLE)
+        assertEquals("m.bin", transfers.state(ModelSpec.MODELS).fileName)
+        val kept = update.partBytes
+        assertTrue(kept in 1 until content.size)
+        assertTrue(downloader(update).run())
+        assertEquals("bytes=$kept-", ranges.last())
+        assertTrue(update.isPresent)
+    }
+
+    @Test fun `accetta solo nomi semplici nelle due cartelle previste`() {
+        for (bad in listOf("", ".", "..", "../a", "a/b", "a\\b", "a..b")) {
+            assertThrows(bad, IllegalArgumentException::class.java) { ModelSpec("", bad, 1, "") }
+        }
+        for (bad in listOf("", "altro", "../updates", "models/x")) {
+            assertThrows(bad, IllegalArgumentException::class.java) { ModelSpec("", "a", 1, "", bad) }
+        }
+    }
+
     @Test fun `importazione, sostituisce la parte e pulisce la vecchia cache`() {
         writePart(content.copyOf(10))
         val stale = File(cache, "m.bin_1_2_cache.bin").apply { writeText("x") }

@@ -51,6 +51,14 @@ object UpdateInstallState {
         return true
     }
 
+    /** Un nuovo download di [file] supera il fallimento precedente; un'installazione in corso resta. */
+    @Synchronized
+    fun clearFailure(file: String) {
+        if (phase != Phase.FAILED || fileName != file) return
+        phase = Phase.IDLE
+        errorCode = null
+    }
+
     @Synchronized
     fun fail(code: String) {
         // Chiude la sessione: gli esiti che Android manda ancora non riscrivono l'errore.
@@ -114,11 +122,9 @@ fun installFailureCode(status: Int): String = when (status) {
     else -> INSTALL_FAILED
 }
 
-/** Il nome arriva da Dart: vale solo un file dentro `updates`. Null se prova a uscirne. */
-internal fun updateFile(filesDir: File, fileName: String): File? {
-    if (fileName.isEmpty() || fileName == "." || ".." in fileName || '/' in fileName || '\\' in fileName) return null
-    return File(File(filesDir, "updates"), fileName)
-}
+/** File dentro `updates`, o null se [fileName] prova a uscirne. */
+internal fun updateFile(filesDir: File, fileName: String): File? =
+    if (isPlainFileName(fileName)) File(File(filesDir, ModelSpec.UPDATES), fileName) else null
 
 /** Android non ha un errore dedicato allo spazio finito: si guarda il messaggio e lo spazio rimasto. */
 internal fun isNoSpace(error: Throwable, usableBytes: Long, sizeBytes: Long): Boolean {

@@ -128,4 +128,16 @@ class UpdateInstallerTest {
         // Mostrata e rimasta senza esito: non deve bloccare un nuovo tentativo.
         assertTrue(UpdateInstallState.begin("a.apk"))
     }
+
+    @Test fun `un nuovo download toglie solo il fallimento del suo file`() {
+        UpdateInstallState.begin("a.apk")
+        UpdateInstallState.clearFailure("a.apk")
+        assertEquals(UpdateInstallState.Phase.INSTALLING, UpdateInstallState.phase)
+        UpdateInstallState.fail("declined")
+        UpdateInstallState.clearFailure("b.apk")
+        assertEquals("declined", UpdateInstallState.errorCode)
+        UpdateInstallState.clearFailure("a.apk")
+        assertEquals(UpdateInstallState.Phase.IDLE, UpdateInstallState.phase)
+        assertNull(UpdateInstallState.errorCode)
+    }
 }

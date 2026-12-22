@@ -40,16 +40,23 @@ class _ProbeState extends State<_Probe> {
   }
 
   Future<void> _refresh() async {
-    final canInstall = await _update.invokeMethod<bool>('canInstall');
-    final status = await _update.invokeMapMethod<String, Object?>(
-      'installStatus',
-    );
-    if (!mounted) return;
-    setState(() {
-      _canInstall = '$canInstall';
-      _status =
-          '${status?['phase']} / ${status?['error']} / ${status?['fileName']}';
-    });
+    try {
+      final canInstall = await _update.invokeMethod<bool>('canInstall');
+      final package = await _package();
+      final status = await _update.invokeMapMethod<String, Object?>(
+        'status',
+        package,
+      );
+      if (!mounted) return;
+      setState(() {
+        _canInstall = '$canInstall';
+        _status = '${status?['phase']} / ${status?['error']} / '
+            '${package['fileName']}';
+      });
+    } catch (e) {
+      if (!mounted) return;
+      setState(() => _status = 'non leggibile (${e.runtimeType})');
+    }
   }
 
   /// La versione installata va informata di quella successiva: il file

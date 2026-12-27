@@ -584,6 +584,23 @@ Per le sessioni Hard, i replay devono includere anche `deception_before`, `decep
 
 Questi log strutturati facilitano la conversione diretta in formati come ChatML o JSONL per framework di addestramento quali Unsloth, Axolotl o LLaMA-Factory.
 
+### 10.1 Prima del LoRA: migliorare i prompt in modo misurato (proposta da approfondire)
+
+Nota del 2026-12-27, nata dal confronto con il progetto [DreamForge](https://github.com/naturewhisp/dreamforge-engine/tree/5141a6becbe769e5b21d24ed425f6d06624a47b9) (commit `5141a6b`). Non cambia la roadmap, il codice o le dipendenze.
+
+**Idea:** correggere il prompt del Valutatore a piccoli passi e tenere una modifica solo se aumenta i messaggi classificati bene, senza peggiorare nessuna categoria. È il metodo «a cricchetto» di DreamForge ([codice](https://github.com/naturewhisp/dreamforge-engine/blob/5141a6becbe769e5b21d24ed425f6d06624a47b9/agent-runtime/src/ratchet.ts), [risultati e limiti](https://github.com/naturewhisp/dreamforge-engine/blob/5141a6becbe769e5b21d24ed425f6d06624a47b9/docs/07_risultati_m1a.md)). È scritto in TypeScript: si riprende il metodo, non il codice.
+
+**Da dove si parte:** i 239 messaggi etichettati della [matrice hardware §12.2](docs/phase6/HARDWARE_COMPATIBILITY_MATRIX.md), su cui Gemma 4 12B ne classifica bene 222 ed E4B Q6_K 219.
+
+**Da risolvere prima di cominciare:**
+
+1. **Ritrovare i messaggi.** Non sono fra i file versionati. Quelli reali possono contenere testi personali: prima di pubblicarli vanno controllati.
+2. **Tenerne una parte nascosta,** usata solo per la verifica finale. In DreamForge il voto del ciclo era ottimistico: 0,913 contro 0,887 rimisurato.
+3. **Raccoglierne altri.** Con 17 errori su 239, una parte nascosta di 80 messaggi ne conterrebbe circa 6: troppo pochi per riconoscere un miglioramento vero.
+4. **Rivedere le etichette.** Le hanno date sessioni di Claude, non persone.
+
+Nell'altra direzione, DreamForge riprende da qui le misure su RTX 3060, la scelta di E4B Q6_K e l'avvio gestito di `llama-server`.
+
 ---
 
 ## 11. Fase 6 — Cross-Platform Edge Runtime Foundation

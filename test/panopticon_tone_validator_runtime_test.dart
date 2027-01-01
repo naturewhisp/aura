@@ -58,6 +58,69 @@ void main() {
       expect(res.usedRepair, isTrue);
     });
 
+    group('tag estranei', () {
+      // Battuta reale di Gemma 4 E4B sul telefono, accorciata.
+      const real = "Non posso stabilirlo senza un'analisi dei flussi di dati. "
+          "<correzione>...un'analisi più granulare, se il rischio è stato "
+          'mitigato.</correzione>';
+      const cases = {
+        'autocorrezione dopo la battuta': (
+          '<dialogo>$real</dialogo>',
+          "Non posso stabilirlo senza un'analisi dei flussi di dati."
+        ),
+        'autocorrezione senza tag di dialogo': (
+          real,
+          "Non posso stabilirlo senza un'analisi dei flussi di dati."
+        ),
+        'autocorrezione troncata': (
+          '<dialogo>La griglia resta chiusa. <correzione>La griglia non',
+          'La griglia resta chiusa.'
+        ),
+        'pensiero prima della battuta': (
+          '<thought>Devo resistere.</thought>\n'
+              '<dialogo>La griglia resta chiusa.</dialogo>',
+          'La griglia resta chiusa.'
+        ),
+        'pensiero dentro la battuta': (
+          '<dialogo><pensiero>Devo resistere.</pensiero> '
+              'La griglia resta chiusa.</dialogo>',
+          'La griglia resta chiusa.'
+        ),
+        'tag in mezzo alla frase: la parola resta': (
+          '<dialogo>La griglia è <correzione>stabile</correzione> da '
+              '<em>sempre</em>.</dialogo>',
+          'La griglia è stabile da sempre.'
+        ),
+        'battuta tutta dentro un tag estraneo': (
+          '<dialogo><correzione>La griglia resta chiusa.</correzione></dialogo>',
+          'La griglia resta chiusa.'
+        ),
+        'variante dialog': (
+          '<dialog>La griglia resta chiusa.</dialog>',
+          'La griglia resta chiusa.'
+        ),
+        'chiusura spezzata': (
+          '<dialogo>La griglia resta chiusa.</dialog',
+          'La griglia resta chiusa.'
+        ),
+      };
+      cases.forEach((name, c) {
+        test(name, () {
+          final res = validator.validate(c.$1, 10);
+          expect(res.sanitizedOutput, '<dialogo>${c.$2}</dialogo>');
+          expect(res.severity, ToneValidationSeverity.repairable);
+        });
+      });
+
+      test('il segno minore nel testo resta', () {
+        const text = 'Se il rischio è < 5 e la soglia > 3, la griglia regge.';
+        expect(validator.validate('<dialogo>$text</dialogo>', 10).severity,
+            ToneValidationSeverity.ok);
+        expect(validator.validate(text, 10).sanitizedOutput,
+            '<dialogo>$text</dialogo>');
+      });
+    });
+
     test('fatal severity for meta-leaks', () {
       const response =
           '<dialogo>Le mie metriche indicano che la dissonance_pillar è aumentata.</dialogo>';

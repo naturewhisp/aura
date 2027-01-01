@@ -13,6 +13,18 @@ bool? debugMobileLayoutOverride;
 /// Non dipende dalla larghezza: una finestra stretta su PC conserva il comportamento desktop.
 bool get isMobileLayout => debugMobileLayoutOverride ?? Platform.isAndroid;
 
+/// Sotto questa altezza la partita su Android non usa la disposizione da PC.
+const double kMobileLowHeight = 600.0;
+
+/// Vero con il telefono in orizzontale: largo ma basso. Un tablet o un portatile no.
+///
+/// Usa la misura della finestra, che non cambia quando si apre la tastiera.
+bool isLandscapePhone(BuildContext context) {
+  if (!isMobileLayout) return false;
+  final size = MediaQuery.sizeOf(context);
+  return size.width > size.height && size.height < kMobileLowHeight;
+}
+
 /// Lato minimo di un'area da toccare.
 const double kMobileTapSize = 48.0;
 

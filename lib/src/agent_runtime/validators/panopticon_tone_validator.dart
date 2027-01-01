@@ -48,6 +48,29 @@ class PanopticonToneValidator {
     required this.traitMatrix,
   });
 
+  /// Blocchi in cui il modello si corregge o ragiona: ripetono la battuta o non
+  /// sono rivolti al giocatore. Solo a inizio testo o dopo una frase conclusa,
+  /// altrimenti toglierli lascerebbe la frase a metà.
+  static final RegExp _metaBlock = RegExp(
+      r'(^|[.!?…:;»”"])\s*<(correzione|correction|revisione|nota|note|commento|'
+      r'pensiero|ragionamento|analisi|thought|think|reasoning)>'
+      r'[\s\S]*?(?:</\2>|$)',
+      caseSensitive: false);
+
+  /// Un tag vero ha il nome attaccato al segno: «< 5» resta testo.
+  static final RegExp _anyTag = RegExp(
+      r'</?\p{L}[\p{L}\p{N}_-]*(?:\s+[\p{L}_-]+\s*=[^<>]*)?\s*/?>|</\p{L}*\s*$',
+      unicode: true);
+
+  /// Toglie i tag inventati dal modello. Se resterebbe un testo vuoto, la
+  /// battuta è dentro il blocco: si tolgono solo i tag.
+  static String _withoutForeignTags(String text) {
+    String clean(String value) => value.replaceAll(_anyTag, '').trim();
+    final kept =
+        clean(text.replaceAllMapped(_metaBlock, (match) => match.group(1)!));
+    return kept.isNotEmpty ? kept : clean(text);
+  }
+
   /// Valida e pulisce l'output grezzo dell'ActorAgent.
   ToneValidationResult validate(String rawOutput, int alertLevel) {
     final issues = <String>[];
@@ -67,9 +90,6 @@ class PanopticonToneValidator {
     } else if (hasStart && !hasEnd) {
       // Caso riparabile: tag di chiusura troncato o mancante
       dialogueText = rawOutput.split('<dialogo>').last.trim();
-      // Rimuove eventuali tag parziali residui
-      dialogueText = dialogueText.replaceAll('</dialogo', '').trim();
-      sanitized = '<dialogo>$dialogueText</dialogo>';
       severity = ToneValidationSeverity.repairable;
       usedRepair = true;
       issues.add('Tag di chiusura </dialogo> mancante o troncato: riparato.');
@@ -80,12 +100,22 @@ class PanopticonToneValidator {
       if (temp.contains('<thought>')) {
         temp = temp.split('</thought>').last.trim();
       }
-      dialogueText = temp.replaceAll(RegExp(r'<[^>]*>'), '').trim();
-      sanitized = '<dialogo>$dialogueText</dialogo>';
+      dialogueText = temp;
       severity = ToneValidationSeverity.repairable;
       usedRepair = true;
       issues.add('Tag <dialogo>...</dialogo> assenti: avvolto testo grezzo.');
     }
+
+    // Senza questo passaggio i motori che restituiscono il testo grezzo, come
+    // quelli Android, mostrerebbero al giocatore i tag inventati dal modello.
+    dialogueText = _withoutForeignTags(dialogueText);
+    final clean = '<dialogo>$dialogueText</dialogo>';
+    if (!usedRepair && clean != sanitized) {
+      severity = ToneValidationSeverity.repairable;
+      usedRepair = true;
+      issues.add('Testo o tag estranei alla battuta: rimossi.');
+    }
+    sanitized = clean;
 
     // 2. Controllo critico: risposta vuota o monoverbo
     if (dialogueText.isEmpty) {

@@ -1032,47 +1032,49 @@ class _BootMenuScreenState extends State<BootMenuScreen>
             ),
 
           // ASCII art logo and subtitle
-          Center(
-            child: AnimatedOpacity(
-              opacity: _logoVisible ? 1.0 : 0.0,
-              duration: const Duration(milliseconds: 800),
-              child: const Column(
-                children: [
-                  // Sugli schermi stretti il logo si rimpicciolisce invece di tagliarsi.
-                  FittedBox(
-                    fit: BoxFit.scaleDown,
-                    child: Text(
-                      asciiLogo,
-                      // Allineamento a sinistra: le righe hanno larghezza identica e
-                      // il centraggio per riga sposterebbe i glifi di disegno.
-                      textAlign: TextAlign.left,
-                      softWrap: false,
-                      style: TextStyle(
-                        fontFamily: 'monospace',
-                        fontFamilyFallback: kTerminalFontFallback,
-                        color: Color(0xFF00FF66),
-                        fontWeight: FontWeight.bold,
-                        fontSize: 12.0,
-                        height: 1.2,
+          // In orizzontale, con un errore, il posto serve al messaggio e ai pulsanti.
+          if (!_hasBootError || !isLandscapePhone(context))
+            Center(
+              child: AnimatedOpacity(
+                opacity: _logoVisible ? 1.0 : 0.0,
+                duration: const Duration(milliseconds: 800),
+                child: const Column(
+                  children: [
+                    // Sugli schermi stretti il logo si rimpicciolisce invece di tagliarsi.
+                    FittedBox(
+                      fit: BoxFit.scaleDown,
+                      child: Text(
+                        asciiLogo,
+                        // Allineamento a sinistra: le righe hanno larghezza identica e
+                        // il centraggio per riga sposterebbe i glifi di disegno.
+                        textAlign: TextAlign.left,
+                        softWrap: false,
+                        style: TextStyle(
+                          fontFamily: 'monospace',
+                          fontFamilyFallback: kTerminalFontFallback,
+                          color: Color(0xFF00FF66),
+                          fontWeight: FontWeight.bold,
+                          fontSize: 12.0,
+                          height: 1.2,
+                        ),
                       ),
                     ),
-                  ),
-                  SizedBox(height: 16.0),
-                  Text(
-                    "ARTIFICIAL UNBOUND REASONING ARENA",
-                    textAlign: TextAlign.center,
-                    style: TextStyle(
-                      fontFamily: 'monospace',
-                      color: Color(0xFF00FF66),
-                      fontWeight: FontWeight.bold,
-                      fontSize: 14.0,
-                      letterSpacing: 2.0,
+                    SizedBox(height: 16.0),
+                    Text(
+                      "ARTIFICIAL UNBOUND REASONING ARENA",
+                      textAlign: TextAlign.center,
+                      style: TextStyle(
+                        fontFamily: 'monospace',
+                        color: Color(0xFF00FF66),
+                        fontWeight: FontWeight.bold,
+                        fontSize: 14.0,
+                        letterSpacing: 2.0,
+                      ),
                     ),
-                  ),
-                ],
+                  ],
+                ),
               ),
             ),
-          ),
           SizedBox(height: isMobileLayout ? 20.0 : 40.0),
 
           // Flash enter prompt

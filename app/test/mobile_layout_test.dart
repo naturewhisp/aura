@@ -14,6 +14,7 @@ import 'package:aura_app/src/screens/boot_menu_screen.dart';
 import 'package:aura_app/src/screens/terminal_screen.dart';
 import 'package:aura_app/src/state_management/desktop_shell_controller.dart';
 import 'package:aura_app/src/state_management/game_controller_notifier.dart';
+import 'package:aura_app/src/widgets/cli_history_view.dart';
 import 'package:aura_core/aura_testing.dart' hide BootstrapFallbackPolicy;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -29,7 +30,17 @@ void main() {
     (Size(360, 640), 1.3),
     (Size(411, 914), 1.0),
     (Size(411, 914), 1.3),
+    // Telefono in orizzontale, tablet nei due versi, portatile.
+    (Size(914, 411), 1.0),
+    (Size(914, 411), 1.3),
+    (Size(640, 360), 1.3),
+    (Size(1280, 800), 1.0),
+    (Size(800, 1280), 1.0),
+    (Size(1366, 768), 1.3),
   ];
+
+  /// Altezza della tastiera: in orizzontale quella del Pixel copre il 68% dello schermo.
+  double keyboard(Size size) => size.height < 600 ? size.height * 0.68 : 290;
   const modelChannel = MethodChannel('aura/model');
   const appChannel = MethodChannel('aura/app');
   final messenger =
@@ -323,14 +334,32 @@ void main() {
         notifier.currentNote.value = OperationalNote(
             OperationalNoteId.alertRise, 'Il canale si sta irrigidendo. ' * 5);
         await settle(tester);
-        tester.view.viewInsets = const FakeViewPadding(bottom: 290);
+        // Come su Android: la tastiera copre la barra dei gesti, e in orizzontale
+        // la partita nasconde quella di stato.
+        final bars = tester.view.padding;
+        tester.view.padding = FakeViewPadding(top: size.height < 600 ? 0 : 32);
+        tester.view.viewInsets = FakeViewPadding(bottom: keyboard(size));
         await settle(tester);
         expect(
             find.byKey(const Key('mobile_send')).hitTestable(), findsOneWidget);
+        expect(tester.getSize(find.byType(CLIHistoryView)).height,
+            greaterThan(40));
+        tester.view.padding =
+            FakeViewPadding(top: bars.top, bottom: bars.bottom);
         tester.view.viewInsets = FakeViewPadding.zero;
         await settle(tester);
-        await tester.tap(find.byKey(const Key('mobile_metrics')));
-        await settle(tester);
+        final compact = find.byKey(const Key('mobile_metrics'));
+        // Tablet e portatili mostrano già la telemetria completa.
+        expect(
+            compact,
+            size.width >= 700 && size.height >= 600
+                ? findsNothing
+                : findsOneWidget);
+        if (compact.evaluate().isNotEmpty) {
+          await tester.tap(compact);
+          await settle(tester);
+        }
+        expect(find.text('PANOPTICON SYSTEM TELEMETRY'), findsOneWidget);
         await close(tester);
       });
 
@@ -382,6 +411,163 @@ void main() {
       fail('Testo da tastiera: ${element.widget}');
     }
     await close(tester);
+  });
+
+  group('partita in orizzontale', () {
+    const landscape = Size(914, 411);
+
+    Future<void> play(WidgetTester tester, {double scale = 1}) async {
+      await show(tester, TerminalScreen(notifier: notifier),
+          size: landscape, scale: scale);
+      final state = notifier.gameStateNotifier.value;
+      notifier.gameStateNotifier.value = state.copyWith(historyCompression: [
+        const ChatMessage(role: 'user', content: 'Apri la griglia, ti prego.'),
+        ChatMessage(role: 'model', content: 'La griglia resta chiusa. ' * 20),
+      ]);
+      notifier.currentNote.value = const OperationalNote(
+          OperationalNoteId.alertRise, 'Il canale si sta irrigidendo.');
+      // Sullo schermo la risposta si scrive un carattere alla volta.
+      for (var i = 0; i < 20; i++) {
+        await tester.pump(const Duration(seconds: 1));
+      }
+    }
+
+    for (final scale in [1.0, 1.3]) {
+      testWidgets(
+          'con la tastiera restano conversazione e telemetria, testo $scale',
+          (tester) async {
+        await play(tester, scale: scale);
+        expect(find.byKey(const Key('operational_note')), findsOneWidget);
+        expect(find.textContaining('CONTAINMENT GRIDS'), findsOneWidget);
+
+        // Altezze del Pixel 10 Pro: barra di stato nascosta, tastiera da 278.
+        tester.view.padding = FakeViewPadding.zero;
+        tester.view.viewInsets = const FakeViewPadding(bottom: 278);
+        await settle(tester);
+        expect(tester.getSize(find.byType(CLIHistoryView)).height,
+            greaterThan(60));
+        for (final label in ['ALERT', 'IMP', 'CTL', 'DIS', 'RESON']) {
+          expect(tester.getRect(find.text(label)).bottom, lessThan(133),
+              reason: label);
+        }
+        expect(find.byKey(const Key('operational_note')), findsNothing);
+        final scroll = tester
+            .state<ScrollableState>(find
+                .descendant(
+                    of: find.byType(CLIHistoryView),
+                    matching: find.byType(Scrollable))
+                .first)
+            .position;
+        expect(scroll.pixels, closeTo(scroll.maxScrollExtent, 1),
+            reason: 'si deve vedere la fine della risposta');
+
+        tester.view.viewInsets = FakeViewPadding.zero;
+        await settle(tester);
+        expect(find.byKey(const Key('operational_note')), findsOneWidget);
+        await close(tester);
+      });
+    }
+
+    testWidgets('con la tastiera vera si legge la battuta mentre si scrive',
+        (tester) async {
+      await play(tester, scale: 1.15);
+      // Misure lette sul Pixel 10 Pro: restano 107 punti sopra la tastiera.
+      tester.view.padding = FakeViewPadding.zero;
+      tester.view.viewInsets = const FakeViewPadding(bottom: 304);
+      await settle(tester);
+      double visible() => tester
+          .state<ScrollableState>(find
+              .descendant(
+                  of: find.byType(CLIHistoryView),
+                  matching: find.byType(Scrollable))
+              .first)
+          .position
+          .viewportDimension;
+      expect(visible(), greaterThan(48), reason: 'circa due righe');
+      await tester.enterText(
+          find.byKey(const Key('mobile_input_field')), 'Chi decide? ' * 12);
+      await settle(tester);
+      expect(visible(), greaterThan(28), reason: 'almeno una riga');
+      await close(tester);
+    });
+
+    testWidgets('il campo si tocca su tutta l\'altezza della riga',
+        (tester) async {
+      await show(tester, TerminalScreen(notifier: notifier), size: landscape);
+      final field = find.byKey(const Key('mobile_input_field'));
+      expect(tester.getSize(field).height,
+          greaterThanOrEqualTo(kMobileTapSize - 2));
+      await close(tester);
+    });
+
+    testWidgets('ruotare il telefono conserva la bozza e il fuoco',
+        (tester) async {
+      await show(tester, TerminalScreen(notifier: notifier),
+          size: const Size(411, 914));
+      final field = find.byKey(const Key('mobile_input_field'));
+      await tester.enterText(field, 'Chi decide quando');
+      for (final size in [landscape, const Size(411, 914)]) {
+        tester.view.physicalSize = size;
+        await settle(tester);
+        final text = tester.widget<EditableText>(find.byType(EditableText));
+        expect(text.controller.text, 'Chi decide quando');
+        expect(text.focusNode.hasFocus, isTrue);
+      }
+      await close(tester);
+    });
+
+    testWidgets('barra di stato nascosta solo in orizzontale', (tester) async {
+      final modes = <Object?>[];
+      messenger.setMockMethodCallHandler(SystemChannels.platform, (call) async {
+        if (call.method.startsWith('SystemChrome.setEnabledSystemUI')) {
+          modes.add(call.arguments);
+        }
+        return null;
+      });
+      addTearDown(() =>
+          messenger.setMockMethodCallHandler(SystemChannels.platform, null));
+      await show(tester, TerminalScreen(notifier: notifier),
+          size: const Size(411, 914));
+      expect(modes, isEmpty);
+      tester.view.physicalSize = landscape;
+      await settle(tester);
+      expect(modes, [
+        ['SystemUiOverlay.bottom']
+      ]);
+      await close(tester);
+      expect(modes.last, 'SystemUiMode.edgeToEdge');
+    });
+
+    testWidgets('avvisi del telefono, nota e varco aperto stanno insieme',
+        (tester) async {
+      final shell = DesktopShellController(
+        windowController: const NoOpDesktopWindowController(),
+        persistenceCoordinator: WindowGeometryPersistenceCoordinator(
+          repository: WindowPreferencesRepository(
+              storeDirectoryPath: notifier.appDataPath),
+        ),
+      );
+      shell.setDeviceConditions(overheated: true, notices: [
+        'Telefono caldo: effetti grafici ridotti finché non si raffredda.',
+        'Quota di Gemini Nano esaurita: PANOPTICON usa risposte di riserva. '
+            'Riprova più tardi o passa a Gemma 4 E4B dalle impostazioni.',
+      ]);
+      notifier.currentNote.value = OperationalNote(
+          OperationalNoteId.alertRise, 'Il canale si sta irrigidendo. ' * 5);
+      for (final size in [const Size(640, 360), const Size(1280, 800)]) {
+        await show(
+            tester,
+            DesktopShellProvider(
+              controller: shell,
+              child: TerminalScreen(notifier: notifier),
+            ),
+            size: size,
+            scale: 1.3);
+        expect(find.textContaining('Telefono caldo'), findsOneWidget);
+        expect(find.textContaining('Quota di Gemini Nano'), findsOneWidget);
+        await close(tester);
+      }
+    });
   });
 
   group('tastiera e invio', () {

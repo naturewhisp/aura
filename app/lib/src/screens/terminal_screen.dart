@@ -84,6 +84,30 @@ class _TerminalScreenState extends State<TerminalScreen>
   int? _prevImperative;
   int? _prevControl;
 
+  /// Conversazione e bozza restano le stesse quando cambia la disposizione,
+  /// per esempio ruotando il telefono.
+  final GlobalKey _historyKey = GlobalKey();
+  final GlobalKey _inputKey = GlobalKey();
+
+  /// Vero se questa schermata ha nascosto la barra di stato di Android.
+  bool _statusBarHidden = false;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _setStatusBarHidden(isLandscapePhone(context));
+  }
+
+  /// In orizzontale l'altezza è poca: la barra di stato lascia posto alla partita.
+  void _setStatusBarHidden(bool hidden) {
+    if (hidden == _statusBarHidden) return;
+    _statusBarHidden = hidden;
+    unawaited(hidden
+        ? SystemChrome.setEnabledSystemUIMode(SystemUiMode.manual,
+            overlays: const [SystemUiOverlay.bottom])
+        : SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge));
+  }
+
   @override
   void initState() {
     super.initState();
@@ -102,6 +126,7 @@ class _TerminalScreenState extends State<TerminalScreen>
 
   @override
   void dispose() {
+    _setStatusBarHidden(false);
     _hexScrollTimer?.cancel();
     _lockoutTimer?.cancel();
     _manualFocus.dispose();
@@ -359,9 +384,11 @@ class _TerminalScreenState extends State<TerminalScreen>
     _handleInput("/menu");
   }
 
-  /// Telemetria in alto sugli schermi stretti; sul telefono un tocco apre quella completa.
-  Widget _buildCompactMetrics(GameState state) {
-    final metrics = _metricsDashboard(state, isCompact: true);
+  /// Telemetria ridotta: in alto sugli schermi stretti, di fianco sul telefono in
+  /// orizzontale. Sul telefono un tocco apre quella completa.
+  Widget _buildCompactMetrics(GameState state, {bool isColumn = false}) {
+    final metrics =
+        _metricsDashboard(state, isCompact: true, isColumn: isColumn);
     if (!isMobileLayout) return metrics;
     return Semantics(
       button: true,
@@ -388,7 +415,8 @@ class _TerminalScreenState extends State<TerminalScreen>
     );
   }
 
-  Widget _metricsDashboard(GameState state, {required bool isCompact}) {
+  Widget _metricsDashboard(GameState state,
+      {required bool isCompact, bool isColumn = false}) {
     final notifier = widget.notifier;
     return MetricsDashboard(
       metrics: notifier.telemetryMetrics(state.metrics),
@@ -399,6 +427,7 @@ class _TerminalScreenState extends State<TerminalScreen>
       conciseReasoning: notifier.conciseReasoning,
       onConciseReasoningChanged: notifier.toggleConciseReasoning,
       isCompact: isCompact,
+      isColumn: isColumn,
       isVictoryOverload: _victorySequenceActive,
       pillarVisibility:
           DifficultyConfig.getPreset(notifier.difficultyLevel).pillarVisibility,
@@ -459,6 +488,8 @@ class _TerminalScreenState extends State<TerminalScreen>
         final outcome = widget.notifier.controller.checkOutcome(state);
         final isGameOver = outcome != GameOutcome.ongoing;
         final breachOpen = widget.notifier.controller.isBreachWindowOpen(state);
+        // Letto qui: dentro lo Scaffold l'altezza della tastiera è già stata tolta.
+        final keyboardOpen = MediaQuery.viewInsetsOf(context).bottom > 0;
         // Durante l'elaborazione la scritta non giudica il messaggio appena inviato.
         final unclearOrder = breachOpen &&
             !widget.notifier.isLoading &&
@@ -551,11 +582,19 @@ class _TerminalScreenState extends State<TerminalScreen>
                               color: Colors.black.withValues(alpha: bgAlpha),
                               child: SafeArea(child: LayoutBuilder(
                                 builder: (context, constraints) {
-                                  final isDesktop = constraints.maxWidth >= 700;
+                                  final isLandscape = isLandscapePhone(context);
+                                  final isDesktop = !isLandscape &&
+                                      constraints.maxWidth >= 700 &&
+                                      (!isMobileLayout ||
+                                          MediaQuery.sizeOf(context).height >=
+                                              kMobileLowHeight);
                                   final Widget rawTerminalBody =
                                       _victorySequenceActive
                                           ? _buildHexScroller()
                                           : CLIHistoryView(
+                                              key: _historyKey,
+                                              isTight:
+                                                  isLandscape && keyboardOpen,
                                               history: state.historyCompression,
                                               isLoading:
                                                   widget.notifier.isLoading,
@@ -566,6 +605,22 @@ class _TerminalScreenState extends State<TerminalScreen>
                                               voiceReveal: widget.notifier
                                                   .voiceService?.reveal,
                                             );
+                                  final lines = _buildChannelLines(
+                                    breachOpen: breachOpen,
+                                    unclearOrder: unclearOrder,
+                                    noteMaxHeight: isLandscape
+                                        ? null
+                                        : constraints.maxHeight * 0.3,
+                                  );
+                                  final deviceNotices = [
+                                    if (isMobileLayout || !isDesktop)
+                                      for (final notice
+                                          in DesktopShellProvider.maybeOf(
+                                                      context)
+                                                  ?.deviceNotices ??
+                                              const <String>[])
+                                        _DeviceNotice(notice),
+                                  ];
                                   // Velo di leggibilità solo sulla colonna del
                                   // testo: dashboard e margini restano trasparenti
                                   // e mostrano gli effetti di avvicinamento alla vittoria.
@@ -576,50 +631,64 @@ class _TerminalScreenState extends State<TerminalScreen>
                                     child: Column(
                                       children: [
                                         Expanded(child: rawTerminalBody),
-                                        // Nota operativa del turno (TGDD §7.9)
-                                        ValueListenableBuilder<
-                                            OperationalNote?>(
-                                          valueListenable:
-                                              widget.notifier.currentNote,
-                                          builder: (context, note, _) => note ==
-                                                      null ||
-                                                  _victorySequenceActive
-                                              ? const SizedBox.shrink()
-                                              : isMobileLayout
-                                                  // Con la tastiera aperta la nota
-                                                  // non deve coprire la risposta.
-                                                  ? ConstrainedBox(
-                                                      constraints: BoxConstraints(
-                                                          maxHeight: constraints
-                                                                  .maxHeight *
-                                                              0.3),
-                                                      child:
-                                                          SingleChildScrollView(
-                                                        child:
-                                                            OperationalNoteLine(
-                                                                note: note),
-                                                      ),
-                                                    )
-                                                  : OperationalNoteLine(
-                                                      note: note),
-                                        ),
-                                        ValueListenableBuilder<String?>(
-                                          valueListenable:
-                                              widget.notifier.channelNotice,
-                                          builder: (context, notice, _) =>
-                                              notice == null
-                                                  ? const SizedBox.shrink()
-                                                  : ChannelNoticeLine(
-                                                      notice: notice),
-                                        ),
-                                        if (breachOpen)
-                                          BreachWindowBanner(
-                                              unclearOrder: unclearOrder),
+                                        if (!isLandscape)
+                                          ...lines
+                                        // In orizzontale gli avvisi scorrono in metà
+                                        // altezza; mentre si scrive lasciano il posto
+                                        // alla conversazione.
+                                        else if (!keyboardOpen)
+                                          ConstrainedBox(
+                                            constraints: BoxConstraints(
+                                                maxHeight:
+                                                    constraints.maxHeight *
+                                                        0.45),
+                                            child: SingleChildScrollView(
+                                              reverse: true,
+                                              child: Column(children: [
+                                                ...deviceNotices,
+                                                ...lines
+                                              ]),
+                                            ),
+                                          ),
                                       ],
                                     ),
                                   );
+                                  final inputBar = _buildInputBar(
+                                    state,
+                                    isGameOver: isGameOver,
+                                    breachOpen: breachOpen,
+                                    isLandscape: isLandscape,
+                                    keyboardOpen: keyboardOpen,
+                                  );
 
+                                  if (isLandscape) {
+                                    return Row(
+                                      crossAxisAlignment:
+                                          CrossAxisAlignment.stretch,
+                                      children: [
+                                        Expanded(
+                                          child: Column(
+                                            children: [
+                                              Expanded(child: terminalBody),
+                                              inputBar,
+                                            ],
+                                          ),
+                                        ),
+                                        Container(
+                                          width: 2.0,
+                                          color: const Color(0xFF222222),
+                                        ),
+                                        SizedBox(
+                                          width: 190.0,
+                                          child: _buildCompactMetrics(state,
+                                              isColumn: true),
+                                        ),
+                                      ],
+                                    );
+                                  }
                                   if (isDesktop) {
+                                    final dashboard = _metricsDashboard(state,
+                                        isCompact: false);
                                     return Row(
                                       children: [
                                         // Left panel (60%)
@@ -627,30 +696,9 @@ class _TerminalScreenState extends State<TerminalScreen>
                                           flex: 6,
                                           child: Column(
                                             children: [
+                                              ...deviceNotices,
                                               Expanded(child: terminalBody),
-                                              CLIInputBar(
-                                                isDisabled:
-                                                    widget.notifier.isLoading ||
-                                                        _victorySequenceActive,
-                                                isGameOver: isGameOver ||
-                                                    _victorySequenceActive,
-                                                userDisplayName: widget
-                                                    .notifier.userDisplayName,
-                                                autocompleteEnabled:
-                                                    DifficultyConfig.getPreset(
-                                                            widget.notifier
-                                                                .difficultyLevel)
-                                                        .autocompleteEnabled,
-                                                historyNavigationEnabled:
-                                                    DifficultyConfig.getPreset(
-                                                            widget.notifier
-                                                                .difficultyLevel)
-                                                        .historyNavigationEnabled,
-                                                inputHint: breachOpen
-                                                    ? kBreachInputHint
-                                                    : null,
-                                                onSubmit: _handleInput,
-                                              ),
+                                              inputBar,
                                             ],
                                           ),
                                         ),
@@ -662,40 +710,11 @@ class _TerminalScreenState extends State<TerminalScreen>
                                         // Right dashboard (40%)
                                         Expanded(
                                           flex: 4,
-                                          child: MetricsDashboard(
-                                            metrics: widget.notifier
-                                                .telemetryMetrics(
-                                                    state.metrics),
-                                            deEscalation: widget.notifier
-                                                .isDeEscalating(state.metrics),
-                                            breachOpen: breachOpen,
-                                            reasoningEnabled: widget
-                                                .notifier.reasoningEnabled,
-                                            onReasoningChanged: (val) => widget
-                                                .notifier
-                                                .toggleReasoning(val),
-                                            conciseReasoning: widget
-                                                .notifier.conciseReasoning,
-                                            onConciseReasoningChanged: (val) =>
-                                                widget.notifier
-                                                    .toggleConciseReasoning(
-                                                        val),
-                                            isVictoryOverload:
-                                                _victorySequenceActive,
-                                            pillarVisibility:
-                                                DifficultyConfig.getPreset(
-                                                        widget.notifier
-                                                            .difficultyLevel)
-                                                    .pillarVisibility,
-                                            lastInferenceDuration: widget
-                                                .notifier.lastInferenceDuration,
-                                            lastTokensPerSecond: widget
-                                                .notifier.lastTokensPerSecond,
-                                            defeatAlertThreshold: widget
-                                                .notifier
-                                                .controller
-                                                .defeatAlertThreshold,
-                                          ),
+                                          // Su un tablet la tastiera toglie altezza.
+                                          child: isMobileLayout
+                                              ? SingleChildScrollView(
+                                                  child: dashboard)
+                                              : dashboard,
                                         ),
                                       ],
                                     );
@@ -715,42 +734,10 @@ class _TerminalScreenState extends State<TerminalScreen>
                                           ),
                                           child: _buildCompactMetrics(state),
                                         ),
-                                        for (final notice
-                                            in DesktopShellProvider.maybeOf(
-                                                        context)
-                                                    ?.deviceNotices ??
-                                                const <String>[])
-                                          _DeviceNotice(notice),
+                                        ...deviceNotices,
                                         // Terminal body
                                         Expanded(child: terminalBody),
-                                        CLIInputBar(
-                                          isDisabled:
-                                              widget.notifier.isLoading ||
-                                                  _victorySequenceActive,
-                                          isGameOver: isGameOver ||
-                                              _victorySequenceActive,
-                                          userDisplayName:
-                                              widget.notifier.userDisplayName,
-                                          autocompleteEnabled:
-                                              DifficultyConfig.getPreset(widget
-                                                      .notifier.difficultyLevel)
-                                                  .autocompleteEnabled,
-                                          historyNavigationEnabled:
-                                              DifficultyConfig.getPreset(widget
-                                                      .notifier.difficultyLevel)
-                                                  .historyNavigationEnabled,
-                                          suggestedText: state
-                                                      .targetObjectiveId ==
-                                                  'sindrome_tutorial'
-                                              ? TutorialSessionController
-                                                  .suggestedPhrase(
-                                                      state.historyCompression)
-                                              : null,
-                                          inputHint: breachOpen
-                                              ? kBreachInputHint
-                                              : null,
-                                          onSubmit: _handleInput,
-                                        ),
+                                        inputBar,
                                       ],
                                     );
                                   }
@@ -817,7 +804,72 @@ class _TerminalScreenState extends State<TerminalScreen>
     );
   }
 
+  /// Nota operativa, avviso del canale e varco aperto, sotto la conversazione.
+  ///
+  /// Sul telefono la nota scorre entro [noteMaxHeight]; `null` la lascia intera.
+  List<Widget> _buildChannelLines({
+    required bool breachOpen,
+    required bool unclearOrder,
+    required double? noteMaxHeight,
+  }) {
+    return [
+      // Nota operativa del turno (TGDD §7.9)
+      ValueListenableBuilder<OperationalNote?>(
+        valueListenable: widget.notifier.currentNote,
+        builder: (context, note, _) {
+          if (note == null || _victorySequenceActive) {
+            return const SizedBox.shrink();
+          }
+          final line = OperationalNoteLine(note: note);
+          if (!isMobileLayout || noteMaxHeight == null) return line;
+          // Con la tastiera aperta la nota non deve coprire la risposta.
+          return ConstrainedBox(
+            constraints: BoxConstraints(maxHeight: noteMaxHeight),
+            child: SingleChildScrollView(child: line),
+          );
+        },
+      ),
+      ValueListenableBuilder<String?>(
+        valueListenable: widget.notifier.channelNotice,
+        builder: (context, notice, _) => notice == null
+            ? const SizedBox.shrink()
+            : ChannelNoticeLine(notice: notice),
+      ),
+      if (breachOpen) BreachWindowBanner(unclearOrder: unclearOrder),
+    ];
+  }
+
+  Widget _buildInputBar(
+    GameState state, {
+    required bool isGameOver,
+    required bool breachOpen,
+    required bool isLandscape,
+    required bool keyboardOpen,
+  }) {
+    final notifier = widget.notifier;
+    final preset = DifficultyConfig.getPreset(notifier.difficultyLevel);
+    // In orizzontale, con la tastiera, il pulsante toglierebbe la conversazione.
+    final showSuggestion = state.targetObjectiveId == 'sindrome_tutorial' &&
+        !(isLandscape && keyboardOpen);
+    return CLIInputBar(
+      key: _inputKey,
+      isDisabled: notifier.isLoading || _victorySequenceActive,
+      isGameOver: isGameOver || _victorySequenceActive,
+      userDisplayName: notifier.userDisplayName,
+      autocompleteEnabled: preset.autocompleteEnabled,
+      historyNavigationEnabled: preset.historyNavigationEnabled,
+      suggestedText: showSuggestion
+          ? TutorialSessionController.suggestedPhrase(state.historyCompression)
+          : null,
+      inputHint: breachOpen ? kBreachInputHint : null,
+      isLow: isLandscape,
+      isTight: isLandscape && keyboardOpen,
+      onSubmit: _handleInput,
+    );
+  }
+
   Widget _buildHexScroller() {
+    final isLandscape = isLandscapePhone(context);
     const message = Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -864,7 +916,7 @@ class _TerminalScreenState extends State<TerminalScreen>
     );
     return Container(
       color: Colors.transparent,
-      padding: const EdgeInsets.all(16.0),
+      padding: EdgeInsets.all(isLandscape ? 8.0 : 16.0),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -909,7 +961,18 @@ class _TerminalScreenState extends State<TerminalScreen>
             child: isMobileLayout
                 ? Column(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [message, const SizedBox(height: 8.0), button],
+                    children: [
+                      if (isLandscape)
+                        const FittedBox(
+                          fit: BoxFit.scaleDown,
+                          alignment: Alignment.centerLeft,
+                          child: message,
+                        )
+                      else
+                        message,
+                      const SizedBox(height: 8.0),
+                      button,
+                    ],
                   )
                 : Row(
                     mainAxisAlignment: MainAxisAlignment.spaceBetween,
@@ -1132,6 +1195,8 @@ class _TerminalScreenState extends State<TerminalScreen>
       BuildContext context, GameState state, bool isVictory) {
     final themeColor =
         isVictory ? const Color(0xFF00FF66) : const Color(0xFFFF003C);
+    // In orizzontale titolo e pulsante lasciano spazio al resoconto.
+    final isLow = isLandscapePhone(context);
 
     // Calculate Style
     final pillars = {
@@ -1172,7 +1237,11 @@ class _TerminalScreenState extends State<TerminalScreen>
 
     return Container(
       color: Colors.black.withValues(alpha: 0.65),
-      padding: EdgeInsets.all(isMobileLayout ? 16.0 : 24.0),
+      padding: EdgeInsets.all(isLow
+          ? 8.0
+          : isMobileLayout
+              ? 16.0
+              : 24.0),
       child: SafeArea(
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
@@ -1185,7 +1254,7 @@ class _TerminalScreenState extends State<TerminalScreen>
                       ? Icons.check_circle_outline_rounded
                       : Icons.cancel_outlined,
                   color: themeColor,
-                  size: 36.0,
+                  size: isLow ? 24.0 : 36.0,
                 ),
                 const SizedBox(width: 12.0),
                 Expanded(
@@ -1193,7 +1262,7 @@ class _TerminalScreenState extends State<TerminalScreen>
                     endingTitle,
                     style: TextStyle(
                       fontFamily: 'monospace',
-                      fontSize: 20.0,
+                      fontSize: isLow ? 16.0 : 20.0,
                       fontWeight: FontWeight.bold,
                       color: themeColor,
                       letterSpacing: 1.0,
@@ -1202,9 +1271,9 @@ class _TerminalScreenState extends State<TerminalScreen>
                 ),
               ],
             ),
-            const SizedBox(height: 16.0),
+            SizedBox(height: isLow ? 6.0 : 16.0),
             Container(height: 2.0, color: themeColor),
-            const SizedBox(height: 24.0),
+            SizedBox(height: isLow ? 8.0 : 24.0),
 
             // Corpo scorrevole: statistiche, analisi e valutazione restano
             // leggibili anche in finestre basse.
@@ -1324,7 +1393,7 @@ class _TerminalScreenState extends State<TerminalScreen>
               ),
             ),
 
-            const SizedBox(height: 24.0),
+            SizedBox(height: isLow ? 8.0 : 24.0),
 
             // Action button
             Center(
@@ -1335,8 +1404,8 @@ class _TerminalScreenState extends State<TerminalScreen>
                 style: ElevatedButton.styleFrom(
                   backgroundColor: themeColor,
                   foregroundColor: Colors.black,
-                  padding: const EdgeInsets.symmetric(
-                      horizontal: 40.0, vertical: 18.0),
+                  padding: EdgeInsets.symmetric(
+                      horizontal: 40.0, vertical: isLow ? 8.0 : 18.0),
                   shape: const RoundedRectangleBorder(),
                 ),
                 child: const Text(

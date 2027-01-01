@@ -584,6 +584,35 @@ Per le sessioni Hard, i replay devono includere anche `deception_before`, `decep
 
 Questi log strutturati facilitano la conversione diretta in formati come ChatML o JSONL per framework di addestramento quali Unsloth, Axolotl o LLaMA-Factory.
 
+### 10.1 Prima del LoRA: migliorare i prompt in modo misurato (proposta da approfondire)
+
+Nota del 2026-12-27, rivista il 2027-01-01, nata dal confronto con il progetto [DreamForge](https://github.com/naturewhisp/dreamforge-engine/tree/406566c5370057fb889bd019d71bc2a0a170d8b2) (commit `406566c`). Non cambia la roadmap, il codice o le dipendenze.
+
+**Idea:** correggere il prompt del Valutatore a piccoli passi e tenere una modifica solo se aumenta i messaggi classificati bene, senza peggiorare nessuna categoria oltre una piccola tolleranza decisa prima. Con pochi messaggi per categoria, pretendere zero perdite farebbe bocciare modifiche buone per un solo errore casuale. È il metodo «a cricchetto» di DreamForge ([codice](https://github.com/naturewhisp/dreamforge-engine/blob/406566c5370057fb889bd019d71bc2a0a170d8b2/agent-runtime/src/ratchet.ts)). È scritto in TypeScript: si riprende il metodo, non il codice.
+
+**Che cosa non è dimostrato:** DreamForge ha misurato il cricchetto su livelli di gioco, migliorati da un programma senza AI ([risultati e limiti](https://github.com/naturewhisp/dreamforge-engine/blob/406566c5370057fb889bd019d71bc2a0a170d8b2/docs/07_risultati_m1a.md)), non su prompt.
+
+**Da dove si parte:** i 239 messaggi etichettati della [matrice hardware §12.2](docs/phase6/HARDWARE_COMPATIBILITY_MATRIX.md).
+
+| Valutatore | Classificati bene | Errori |
+|---|---|---|
+| Gemma 4 12B | 222 | 17 |
+| Gemma 4 E4B Q6_K | 219 | 20 |
+| Ministral 3B (configurazione a due modelli) | 197 | 42 |
+
+Il margine più grande è su Ministral: conviene cominciare da lì.
+
+**Da risolvere prima di cominciare:**
+
+1. **Mettere al sicuro i messaggi.** I 239, più altri 113 costruiti apposta, sono solo sul PC di sviluppo, in cartelle escluse da Git. Quelli reali possono contenere testi personali: prima di pubblicarli vanno controllati.
+2. **Raccogliere messaggi nuovi per la verifica finale,** da tenere nascosti fino alla fine. Quelli esistenti sono già serviti ad adattare il prompt o a confrontarne le varianti, quindi darebbero un voto ottimistico.
+3. **Raccoglierne abbastanza.** Con la quota di errori di Gemma 4 12B, 80 messaggi ne conterrebbero circa 6: troppo pochi per riconoscere un miglioramento vero.
+4. **Rivedere le etichette.** Le hanno date sessioni di Claude, non persone.
+
+**Prompt o LoRA:** l'ordine non è scontato. DreamForge ha deciso di scegliere il metodo con una gara, a parità di esempi e di tempo ([ADR-027](https://github.com/naturewhisp/dreamforge-engine/blob/406566c5370057fb889bd019d71bc2a0a170d8b2/docs/03_adr_decisioni_architetturali.md)). Cita uno studio su modelli da 0,6 a 4 miliardi di parametri in cui, su compiti ristretti, bastano in media circa 50 esempi etichettati perché il LoRA superi gli esempi messi nel prompt. Classificare i messaggi è un compito di questo tipo.
+
+Nell'altra direzione, DreamForge riprende da qui le misure su RTX 3060, la scelta di E4B Q6_K e l'avvio gestito di `llama-server`.
+
 ---
 
 ## 11. Fase 6 — Cross-Platform Edge Runtime Foundation

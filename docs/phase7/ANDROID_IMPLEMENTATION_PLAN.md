@@ -24,7 +24,7 @@ disposizione dello schermo.
 | Valutatore | Gemini Nano; se manca, E4B fa entrambi i ruoli | Circa 10 s a turno con Nano, circa 15 senza |
 | Modalità veloce | A scelta del giocatore, Nano per entrambi i ruoli: nessun download, risposte meno curate. Mai attivata di nascosto | Circa 3,5 s a turno; decisa dall'utente il 2026-12-15 |
 | Distribuzione | APK da installare a mano, niente Play Store | Progetto sperimentale e non commerciale |
-| Orientamento | Solo verticale | L'orizzontale non è provato e con la tastiera resta poco spazio |
+| Orientamento | Verticale e orizzontale (dal 2027-01-01) | Nella 0.7.1 solo verticale: in orizzontale la tastiera lascia poco spazio. Ora c'è una disposizione dedicata |
 | Voce | Fuori da questo piano | Serve una prova tecnica a parte su memoria e velocità |
 | Testo mentre viene scritto | Rinviato | L'app controlla la risposta intera prima di mostrarla (lingua, ripetizioni, tag): mostrarla prima farebbe vedere testi poi scartati |
 
@@ -304,7 +304,7 @@ su Windows resta com'era.
 - [x] Logo, barra di avvio e finali adattati alla larghezza. Testo di sistema seguito fino al 130%.
 - [x] Note «Analisi canale» riducibili a una riga con un tocco, anche su Windows; ogni nota nuova compare intera.
 - [x] Freccia sui pilastri; nel tutorial un pulsante mette nel campo la frase suggerita, senza inviarla.
-- [x] Orientamento fissato in verticale: in orizzontale la tastiera coprirebbe quasi tutta la conversazione.
+- [x] Orientamento fissato in verticale: in orizzontale la tastiera coprirebbe quasi tutta la conversazione. Superato il 2027-01-01 dalla [disposizione in orizzontale](../../ARCHITECTURE.md#1116-stato-di-avanzamento-e-transizione-verso-la-fase-7).
 - [x] Clic dei tasti con il lettore a bassa latenza di Android. Provato dall'utente.
 - [x] Test: `app/test/mobile_layout_test.dart`, 360 x 640 e 411 x 914 dp con testo al 100% e al 130%.
 - [x] Pixel 10 Pro, 2026-12-15, copia separata con solo Nano e testo di sistema al 115%: viste tutte le schermate. La vittoria è stata

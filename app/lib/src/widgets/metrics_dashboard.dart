@@ -28,6 +28,9 @@ class MetricsDashboard extends StatelessWidget {
   /// Abilita la modalità di visualizzazione ridotta (utilizzata in layout compatti).
   final bool isCompact;
 
+  /// Versione ridotta in colonna, di fianco alla conversazione (telefono in orizzontale).
+  final bool isColumn;
+
   /// Specifica se forzare uno stato di sovraccarico critico (Victory Sequence).
   final bool isVictoryOverload;
 
@@ -52,6 +55,7 @@ class MetricsDashboard extends StatelessWidget {
     this.conciseReasoning = true,
     this.onConciseReasoningChanged,
     this.isCompact = false,
+    this.isColumn = false,
     this.isVictoryOverload = false,
     this.pillarVisibility = "fully_visible",
     this.lastInferenceDuration = 0.0,
@@ -142,6 +146,9 @@ class MetricsDashboard extends StatelessWidget {
       statusText = "CONTAINMENT DEVIATION DETECTED";
     }
 
+    if (isColumn) {
+      return _buildColumnDashboard(systemColor, statusText);
+    }
     if (isCompact) {
       return _buildCompactDashboard(context, systemColor, statusText);
     }
@@ -455,6 +462,124 @@ class MetricsDashboard extends StatelessWidget {
     return compactContent;
   }
 
+  /// Altezza sotto cui la colonna mostra solo i valori (tastiera aperta).
+  static const double _columnTightHeight = 200.0;
+
+  /// Costruisce la telemetria in colonna: gli stessi valori di quella ridotta.
+  Widget _buildColumnDashboard(Color systemColor, String statusText) {
+    Text text(String value, Color color) => Text(
+          value,
+          maxLines: 1,
+          style: TextStyle(
+            fontFamily: 'monospace',
+            fontSize: 11.0,
+            fontWeight: FontWeight.bold,
+            color: color,
+          ),
+        );
+    const grey = Color(0xFF888888);
+
+    final Widget content = LayoutBuilder(
+      builder: (context, constraints) {
+        final tight = constraints.maxHeight < _columnTightHeight;
+        Widget row(String label, String value, Color color) => Row(
+              children: [
+                text(label, grey),
+                const SizedBox(width: 8.0),
+                Expanded(
+                  child: FittedBox(
+                    fit: BoxFit.scaleDown,
+                    alignment: Alignment.centerRight,
+                    child: text(value, color),
+                  ),
+                ),
+              ],
+            );
+        Widget gauge(String label, int value, Color color) {
+          final (displayValue, labelVal) =
+              _compactReading(label, value.toDouble(), isVictoryOverload);
+          return Padding(
+            padding: EdgeInsets.only(bottom: tight ? 2.0 : 12.0),
+            child: Column(
+              children: [
+                row(label, labelVal, color),
+                SizedBox(height: tight ? 1.0 : 3.0),
+                _compactBar(displayValue, color),
+              ],
+            ),
+          );
+        }
+
+        // Se non c'è posto si rimpicciolisce: i valori restano tutti in vista.
+        return FittedBox(
+          fit: BoxFit.scaleDown,
+          alignment: Alignment.topCenter,
+          child: SizedBox(
+            width: constraints.maxWidth,
+            child: Padding(
+              padding: EdgeInsets.symmetric(
+                  horizontal: 12.0, vertical: tight ? 2.0 : 8.0),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  if (!tight) ...[
+                    Row(
+                      children: [
+                        Expanded(
+                          child: _shrinking(text(
+                              deEscalation ? deEscalationText : statusText,
+                              systemColor)),
+                        ),
+                        // Un tocco apre la telemetria completa.
+                        Icon(Icons.expand_more, size: 20.0, color: systemColor),
+                      ],
+                    ),
+                    const SizedBox(height: 8.0),
+                  ],
+                  gauge('ALERT', metrics.alertLevel, systemColor),
+                  gauge(
+                      'IMP', metrics.imperativePillar, const Color(0xFF00BFFF)),
+                  gauge('CTL', metrics.controlPillar, const Color(0xFF00FF66)),
+                  gauge(
+                      'DIS', metrics.dissonancePillar, const Color(0xFFFF00FF)),
+                  row(
+                      'RESON',
+                      isVictoryOverload ? 'OVERFLOW' : '${metrics.resonance}x',
+                      const Color(0xFF00FFFF)),
+                ],
+              ),
+            ),
+          ),
+        );
+      },
+    );
+    return isVictoryOverload ? _BlinkingWidget(child: content) : content;
+  }
+
+  /// Percentuale ed etichetta di un indicatore ridotto.
+  (double, String) _compactReading(
+      String label, double value, bool isOverloaded) {
+    if (isOverloaded) return (100.0, "OVERLOAD");
+    final double displayValue =
+        label.contains("ALERT") || label.contains("SYSTEM")
+            ? (value / defeatAlertThreshold * 100.0).clamp(0.0, 100.0)
+            : value;
+    return (
+      displayValue,
+      getPillarLabel(label, displayValue, pillarVisibility)
+    );
+  }
+
+  Widget _compactBar(double displayValue, Color color) => ClipRRect(
+        borderRadius: BorderRadius.circular(1.0),
+        child: LinearProgressIndicator(
+          value: displayValue / 100.0,
+          backgroundColor: const Color(0xFF111111),
+          valueColor: AlwaysStoppedAnimation<Color>(color),
+          minHeight: 4.0,
+        ),
+      );
+
   /// Rimpicciolisce un'etichetta su una riga invece di troncarla.
   Widget _shrinking(Widget child) => FittedBox(
         fit: BoxFit.scaleDown,
@@ -465,14 +590,8 @@ class MetricsDashboard extends StatelessWidget {
   /// Costruisce l'indicatore lineare compatto per un singolo pilastro.
   Widget _buildCompactIndicator(String label, double value, Color color,
       {bool isOverloaded = false}) {
-    final double displayValue = isOverloaded
-        ? 100.0
-        : (label.contains("ALERT") || label.contains("SYSTEM")
-            ? (value / defeatAlertThreshold * 100.0).clamp(0.0, 100.0)
-            : value);
-    final String labelVal = isOverloaded
-        ? "OVERLOAD"
-        : getPillarLabel(label, displayValue, pillarVisibility);
+    final (displayValue, labelVal) =
+        _compactReading(label, value, isOverloaded);
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -532,15 +651,7 @@ class MetricsDashboard extends StatelessWidget {
             ],
           ),
         const SizedBox(height: 2.0),
-        ClipRRect(
-          borderRadius: BorderRadius.circular(1.0),
-          child: LinearProgressIndicator(
-            value: displayValue / 100.0,
-            backgroundColor: const Color(0xFF111111),
-            valueColor: AlwaysStoppedAnimation<Color>(color),
-            minHeight: 4.0,
-          ),
-        ),
+        _compactBar(displayValue, color),
       ],
     );
   }

@@ -27,6 +27,9 @@ class CLIHistoryView extends StatefulWidget {
   /// pronuncia, il testo la segue invece della macchina da scrivere.
   final ValueListenable<VoiceReveal?>? voiceReveal;
 
+  /// Senza margini sopra e sotto, per il telefono in orizzontale con la tastiera.
+  final bool isTight;
+
   /// Costruisce una vista della cronologia [CLIHistoryView].
   const CLIHistoryView({
     super.key,
@@ -35,6 +38,7 @@ class CLIHistoryView extends StatefulWidget {
     required this.currentLoadingMessage,
     required this.loadingLogs,
     this.voiceReveal,
+    this.isTight = false,
   });
 
   @override
@@ -272,7 +276,8 @@ class _CLIHistoryViewState extends State<CLIHistoryView> {
     }
     return Container(
       color: Colors.transparent,
-      padding: const EdgeInsets.all(16.0),
+      padding: EdgeInsets.symmetric(
+          horizontal: 16.0, vertical: widget.isTight ? 0.0 : 16.0),
       // L'altezza dei messaggi è animata (AnimatedCrossFade): il fondo si sposta
       // anche dopo l'ultimo carattere e va seguito ad ogni cambio di metriche.
       child: NotificationListener<ScrollMetricsNotification>(

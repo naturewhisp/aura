@@ -31,6 +31,13 @@ class CLIInputBar extends StatefulWidget {
   /// Testo guida del campo vuoto, al posto di quello abituale.
   final String? inputHint;
 
+  /// Riga più bassa, per il telefono in orizzontale.
+  final bool isLow;
+
+  /// Campo senza margini: con la tastiera aperta in orizzontale lo spazio
+  /// serve alla conversazione.
+  final bool isTight;
+
   /// Callback invocato alla sottomissione del testo inserito.
   final ValueChanged<String> onSubmit;
 
@@ -44,6 +51,8 @@ class CLIInputBar extends StatefulWidget {
     this.userDisplayName,
     this.suggestedText,
     this.inputHint,
+    this.isLow = false,
+    this.isTight = false,
     required this.onSubmit,
   });
 
@@ -162,7 +171,8 @@ class _CLIInputBarState extends State<CLIInputBar> {
     );
 
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 16.0, vertical: 8.0),
+      padding: EdgeInsets.symmetric(
+          horizontal: 16.0, vertical: widget.isLow ? 0.0 : 8.0),
       decoration: BoxDecoration(
         color: Colors.black,
         border: Border(
@@ -376,7 +386,7 @@ class _CLIInputBarState extends State<CLIInputBar> {
     );
   }
 
-  /// Campo da telefono: cresce fino a quattro righe e ha un pulsante di invio.
+  /// Campo da telefono: cresce fino a quattro righe (due se è basso) e ha un pulsante di invio.
   List<Widget> _buildMobileField(TextStyle textStyle) {
     final enabled = !widget.isDisabled && !widget.isGameOver;
     final hint = widget.isGameOver
@@ -392,7 +402,7 @@ class _CLIInputBarState extends State<CLIInputBar> {
           focusNode: _focusNode,
           enabled: enabled,
           minLines: 1,
-          maxLines: 4,
+          maxLines: widget.isLow ? 2 : 4,
           keyboardType: TextInputType.text,
           textInputAction: TextInputAction.send,
           textCapitalization: TextCapitalization.sentences,
@@ -401,7 +411,8 @@ class _CLIInputBarState extends State<CLIInputBar> {
           decoration: InputDecoration(
             border: InputBorder.none,
             isDense: true,
-            contentPadding: const EdgeInsets.symmetric(vertical: 14.0),
+            contentPadding:
+                EdgeInsets.symmetric(vertical: widget.isTight ? 4.0 : 14.0),
             hintText: hint,
             hintMaxLines: 1,
             hintStyle: textStyle.copyWith(

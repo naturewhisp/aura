@@ -2973,7 +2973,7 @@ Obiettivi:
 - tutorial guidato per Imperativo, Dissonanza e Allerta;
 - input lock e hint contestuali;
 - onboarding senza documentazione esterna;
-- telemetria sempre leggibile: il tutorial usa il profilo Standard qualunque sia la difficoltà predefinita;
+- telemetria sempre leggibile: il tutorial usa il profilo Standard qualunque sia la difficoltà predefinita, anche quando si riprende un tutorial salvato;
 - uscita verso partita normale.
 
 #### 4.9 Advanced Endgame Sequences (Breach & Lockout) — Stato: completata

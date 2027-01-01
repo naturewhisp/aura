@@ -2017,10 +2017,14 @@ class GameControllerNotifier extends ChangeNotifier {
       }
 
       final state = session.state;
-      difficultyLevel = session.difficultyLevel;
       hintsUsed = session.hintsUsed;
-
-      controller = _buildControllerForDifficulty(difficultyLevel);
+      if (state.targetObjectiveId == 'sindrome_tutorial') {
+        // Fino alla 0.7.0 il tutorial si salvava con la difficoltà predefinita.
+        _useTutorialProfile();
+      } else {
+        difficultyLevel = session.difficultyLevel;
+        controller = _buildControllerForDifficulty(difficultyLevel);
+      }
       gameStateNotifier.value = state;
 
       // La provenance salvata non viene mai sovrascritta né integrata: un replay
@@ -2099,6 +2103,13 @@ class GameControllerNotifier extends ChangeNotifier {
     switchScreen("terminal");
   }
 
+  /// Chi impara deve leggere bene la telemetria, qualunque sia la difficoltà
+  /// scelta per le partite.
+  void _useTutorialProfile() {
+    difficultyLevel = 'standard';
+    controller = const GameController();
+  }
+
   /// Starts the guided tutorial session.
   Future<void> startTutorial() async {
     _metricsBeforeLastTurn = null;
@@ -2114,10 +2125,7 @@ class GameControllerNotifier extends ChangeNotifier {
     _isGridStable = true;
     _hasExceededControl50 = false;
 
-    // Chi impara deve leggere bene la telemetria, qualunque sia la difficoltà
-    // scelta per le partite.
-    difficultyLevel = 'standard';
-    controller = const GameController();
+    _useTutorialProfile();
 
     final sessionId =
         "tutorial-session-${DateTime.now().millisecondsSinceEpoch}";

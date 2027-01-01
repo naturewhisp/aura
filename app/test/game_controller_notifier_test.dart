@@ -2047,6 +2047,30 @@ void _sessionTests() {
       expect(notifier.difficultyLevel, 'hard');
     });
 
+    test(
+        'un tutorial salvato in Difficile si riprende con telemetria leggibile',
+        () async {
+      // Fino alla 0.7.0 il tutorial si salvava con la difficoltà predefinita.
+      final repo = FakeSessionRepository()
+        ..loaded = ActiveSession.current(
+          state: baseState.copyWith(targetObjectiveId: 'sindrome_tutorial'),
+          difficultyLevel: 'hard',
+          hintsUsed: 0,
+        );
+      final notifier = makeNotifier(sessionRepo: repo)
+        ..defaultDifficulty = 'hard';
+
+      expect(await notifier.resumeGame(), isTrue);
+      expect(
+          DifficultyConfig.getPreset(notifier.difficultyLevel).pillarVisibility,
+          isNot('corrupted'));
+      expect(notifier.controller.defeatAlertThreshold,
+          const GameController().defeatAlertThreshold);
+
+      await notifier.startNewGame();
+      expect(notifier.difficultyLevel, 'hard');
+    });
+
     test('12. startTutorial chiama delete sul repository e avvia il tutorial',
         () async {
       final repo = FakeSessionRepository();

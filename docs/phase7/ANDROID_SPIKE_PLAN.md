@@ -405,7 +405,7 @@ Il JSON di Nano, senza vincolo, è stato valido in tutti i turni osservati. L'an
 
 | Problema | Rimedio |
 |---|---|
-| Compilazione: `file_picker` e `audioplayers` chiedono impostazioni opposte con AGP 9 | AGP 8.13 nella prova; poi aggiornare i componenti |
+| Compilazione: `file_picker` e `audioplayers` chiedono impostazioni opposte con AGP 9 | AGP 8.13 nella prova; risolto il 2027-01-01 con AGP 9.1.1, attivando il compilatore Kotlin per `file_picker` |
 | L'avvio cerca cartelle desktop e `llama-server` | Avvio Android separato, con la cartella dati dell'app |
 | GPU non visibile a LiteRT-LM | Dichiarare `libOpenCL.so` nel manifesto |
 | Il tasto indietro esce dall'app e fa ripetere l'avvio; la partita resta salvata | Indietro = schermata precedente, con conferma in partita |

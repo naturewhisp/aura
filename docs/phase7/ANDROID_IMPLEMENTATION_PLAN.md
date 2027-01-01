@@ -40,7 +40,8 @@ disposizione dello schermo.
   non risultano mai playtest umani.
 - Download solo dopo un sì esplicito, con nome del file, fonte e dimensione. SHA-256 sempre controllata.
 
-**Versioni:** LiteRT-LM 0.20.1, ML Kit GenAI Prompt 1.0.0, AGP 8.13.0, `minSdk` 34.
+**Versioni:** LiteRT-LM 0.20.1, ML Kit GenAI Prompt 1.0.0, `minSdk` 34. AGP 8.13.0 fino alla 0.7.1; dal 2027-01-01 AGP 9.1.1,
+Gradle 9.3.1 e SDK 37 (Android 17), vedi [ARCHITECTURE.md](../../ARCHITECTURE.md).
 
 **Modello** (verificato su Hugging Face il 2026-12-15, accesso libero, Apache 2.0):
 

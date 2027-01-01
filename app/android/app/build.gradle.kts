@@ -1,3 +1,5 @@
+import javax.inject.Inject
+
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.android")
@@ -7,7 +9,8 @@ plugins {
 
 android {
     namespace = "io.github.naturewhisp.aura"
-    compileSdk = flutter.compileSdkVersion
+    // Android 17: il Flutter in uso propone ancora 36.
+    compileSdk = 37
     ndkVersion = flutter.ndkVersion
 
     compileOptions {
@@ -19,7 +22,7 @@ android {
         applicationId = "io.github.naturewhisp.aura"
         // Android 14: serve al download del modello avviato dall'utente.
         minSdk = 34
-        targetSdk = flutter.targetSdkVersion
+        targetSdk = 37
         versionCode = flutter.versionCode
         versionName = flutter.versionName
         ndk { abiFilters += "arm64-v8a" }
@@ -40,18 +43,13 @@ android {
 
 // Licenze leggibili nell'app: quelle del repository e quelle dentro la libreria LiteRT-LM.
 val licenseSources: Configuration by configurations.creating { isTransitive = false }
-val copyLicenses by tasks.registering(Sync::class) {
-    into(layout.buildDirectory.dir("generated/aura_licenses"))
-    into("flutter_assets/licenses") {
-        from("../../../distribution/THIRD_PARTY_NOTICES.txt", "../../../distribution/licenses")
-        from(provider { zipTree(licenseSources.singleFile) }) {
-            include("LICENSE", "THIRD_PARTY_NOTICE.txt")
-            rename { "LiteRT-LM-${it.removeSuffix(".txt")}.txt" }
-        }
-    }
+val copyLicenses by tasks.registering(CopyLicenses::class) {
+    notices.from("../../../distribution/THIRD_PARTY_NOTICES.txt", "../../../distribution/licenses")
+    liteRtLm.from(licenseSources)
 }
-android.sourceSets.getByName("main").assets.srcDir(layout.buildDirectory.dir("generated/aura_licenses"))
-tasks.named("preBuild") { dependsOn(copyLicenses) }
+androidComponents.onVariants { variant ->
+    variant.sources.assets?.addGeneratedSourceDirectory(copyLicenses, CopyLicenses::output)
+}
 
 kotlin {
     compilerOptions {
@@ -70,4 +68,35 @@ dependencies {
     // Voce di PANOPTICON: si usa solo la libreria nativa, chiamata da Dart.
     implementation("com.microsoft.onnxruntime:onnxruntime-android:1.32.0")
     testImplementation("junit:junit:4.13.2")
+}
+
+/** Riunisce le licenze in una cartella che Gradle aggiunge alle risorse dell'app. */
+abstract class CopyLicenses @Inject constructor(
+    private val files: FileSystemOperations,
+    private val archives: ArchiveOperations,
+) : DefaultTask() {
+    @get:InputFiles
+    @get:PathSensitive(PathSensitivity.RELATIVE)
+    abstract val notices: ConfigurableFileCollection
+
+    @get:InputFiles
+    @get:PathSensitive(PathSensitivity.NONE)
+    abstract val liteRtLm: ConfigurableFileCollection
+
+    @get:OutputDirectory
+    abstract val output: DirectoryProperty
+
+    @TaskAction
+    fun copy() {
+        files.sync {
+            into(output)
+            into("flutter_assets/licenses") {
+                from(notices)
+                from(archives.zipTree(liteRtLm.singleFile)) {
+                    include("LICENSE", "THIRD_PARTY_NOTICE.txt")
+                    rename { "LiteRT-LM-${it.removeSuffix(".txt")}.txt" }
+                }
+            }
+        }
+    }
 }

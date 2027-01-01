@@ -357,6 +357,9 @@ pwsh -File tool/android/build_release_apk.ps1 -Version 0.7.0-dev.1 -OutFile buil
 pwsh -File tool/android/sign_release_apk.ps1 -Version 0.7.0-dev.1 -InFile build/android/da-firmare.apk -OutFile build/android/aura.apk
 ```
 
+Dopo ogni aggiornamento di AGP, Gradle o delle librerie Android, avviare su un telefono proprio questo APK: gli errori di R8 (per esempio
+la chiusura all'avvio) non compaiono nella build di sviluppo né nella CI.
+
 Le partite giocate con queste build non contano come playtest umani: `human_playtest` vale solo nei pacchetti della procedura.
 
 ### 12.4 Registrazione presso Google
